@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.22.5';
+  var VERSION = '1.22.6';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -5617,8 +5617,8 @@
   //  「配上了」那层点「发消息」就去和 TA 聊——第一句由{{user}}自己开口，TA 不会先发。没配上：卡片离开，什么都不发生。
   //  主页照片（照 SB / SD 卡的翻糖搬回来）：照片先定、人照着照片写。刷之前先从我们的图库（photos.json）给这一批每个位置挑一张，
   //  把照片的文字说明写进名单，模型照着照片写这个人；网址和图片本身从不进提示词。配上的人拿这张照片当头像（联系人 avatar 存的是网址）。
-  //  第一次打开先问两件事（存在玩家这张卡的设置 authorCfg().swipe = {who, photos}，页头的小胶囊随时改）：想刷到谁（男生 / 女生 / 都看）、
-  //  照片（图库照片 true / AI 现画 'ai' / 卡片颜色 false；12-08 加了中间那个，以前存的 true / false 照旧）。
+  //  第一次打开先问「推荐偏好」两件事（存在玩家这张卡的设置 authorCfg().swipe = {who, photos}，页头右上角的「筛选」随时改）：想认识谁（男生 / 女生 / 不限）、
+  //  主页照片（翻糖云图库 true / AI 后台全画 'ai' / 纯色文字卡 false；12-08 加了中间那个，以前存的 true / false 照旧；12-08 晚改了叫法和样子，存的值没变）。
   //  存档在聊天变量 phoneData().swipe：
   //    deck  还没划的主页 [{id,name,age,job,pic,bio,tags,q,a,match,cat, ph:照片 id, phd:照片说明（进人设）, phu:照片网址}]（没照片的人没有 ph*）
   //          没照片的人可能多三样（12-08）：sx 名单上定的男女（m / f / nn）；dev 玩家点「冲洗」画出来的那张（酒馆文件网址，见下面「冲洗」一节）；
@@ -5648,15 +5648,26 @@
     matchH: '打个招呼吧，第一句由你来说',
     limT: { R: '今天的喜欢用完了', S: '今天的超级喜欢用完了' },
     limS: '每天 ' + SW_DAY_LIKES + ' 个喜欢、' + SW_DAY_SUPERS + ' 个超级喜欢，故事走到下一天就恢复。不喜欢的照样可以左滑。',
-    // 第一次打开问的两件事（页头的小胶囊点开也是这一块）
-    cfgFirst: '先选两样，选好就开始刷', cfgT: '刷到什么样的人',
-    whoK: '想刷到谁', who: { m: '男生', f: '女生', all: '都看' },
-    phK: '照片', phOn: '图库照片', phAi: 'AI 现画', phOff: '卡片颜色',   // 12-08 三选一（以前是 用图库 / 不用）
-    phNote: '不想看照片，或者图库连不上，选「卡片颜色」。「AI 现画」用相册里设好的画图，照每个人的主页在后台一张一张画。',
-    phAiNeed: '想用「AI 现画」，先去「相册」把画图设好。',
-    cfgLater: '想刷到谁从下一批人开始算。',
-    cfgGo: '开始刷', cfgOk: '好了', cfgNo: '算了', cfgBusy: '存着…', cfgErr: '没存上，再点一次试试',
-    phMiss: '照片这次没连上，这一批先用卡片颜色'
+    // 推荐偏好：第一次打开问一次（占住牌堆那块）；之后点页头右上角的「筛选」改（盖在牌堆上）。12-08 改版（Fan 定的样子）
+    cfgT: '推荐偏好', cfgFirstS: '选好就开始找附近的人，之后点右上角「筛选」随时能改',
+    setK: '筛选',                                                        // 页头右上角的入口：「筛选：女生 ▾」
+    whoK: '想认识谁', who: { m: '男生', f: '女生', all: '不限' },
+    // 主页照片：三行单选 [名字, 灰字一行]。'1' 翻糖云图库（存 true）/ 'ai' AI 后台全画（存 'ai'）/ '0' 纯色文字卡（存 false）；以前存的 true / false 照旧
+    phK: '主页照片',
+    ph: {
+      '1': ['翻糖云图库', '自带照片，秒出，不耗画图额度'],
+      ai: ['AI 后台全画', '每刷一批，后台照资料画满 ' + SW_N + ' 张'],
+      '0': ['纯色文字卡', '只看资料；看中谁再点「画TA」']
+    },
+    phOffNoDraw: '只看资料，不加载照片',                                   // 画不了的时候「纯色文字卡」那一行（卡上没有「画TA」可点）
+    phAiNeed: '先在「相册」里设好画图', phAiGo: '去相册开启',               // 画不了的时候「AI 后台全画」那一行 + 小按钮
+    cfgGo: '开始刷', cfgOk: '保存（下一批生效）', cfgNo: '不保存，关掉', cfgBusy: '存着…', cfgErr: '没存上，再点一次试试',
+    phMiss: '照片这次没连上，这一批先看文字卡',
+    // 没照片的人卡上那个小按钮（12-08 以前叫「冲洗」）和它的提示
+    dev: '画TA', devBusy: '在画…', devWait: '排队中',
+    devTip: '照主页上写的样子画一张照片', devBusyTip: '正在照主页画这张照片', devWaitTip: '排着队，一张一张画',
+    devDone: '画好了：{n} 的主页照，相册里也有一张', devAgain: '上一张还在画，等它好了再点',
+    devStop: '后台画图停下了：{e}（剩下的人下次打开' + SW_APP + '接着画）', devNoSave: '照片画好了，但没记进主页，再点一次试试', devFail: '没画出来'
   };
 
   // ─── 卡里没有人群池（世界书没有「随机NPC / 群像」条目，或者条目里切不出类）：三堆料现拼人（12-08）───
@@ -5785,9 +5796,9 @@
     P + ' .sw-ph{position:absolute;inset:0;overflow:hidden}',
     P + ' .sw-ph .sw-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 28%;pointer-events:none;-webkit-user-drag:none;user-select:none}',
     P + ' .sw-ph.has-img .sw-ring,' + P + ' .sw-ph.has-img .sw-ini{display:none}',
-    // 没照片：首字底下、圈里面一个淡淡的小「冲洗」（照相册 / 朋友圈配图那个冲洗的样子：细边小胶囊）；有图时藏起来，图没加载出来才露出来
+    // 没照片：首字底下、圈里面一个淡淡的小「画TA」（12-08 以前叫冲洗，样子照相册 / 朋友圈配图那个冲洗：细边小胶囊）；有图时藏起来，图没加载出来才露出来
     P + ' .sw-dev{position:absolute;left:50%;top:calc(36% + min(64px,15cqh));transform:translateX(-50%);z-index:2;margin:0;padding:0 11px;height:22px;line-height:20px;border:1px solid rgba(255,255,255,.66);border-radius:11px;' +
-      'background:rgba(20,12,20,.12);color:#fff;-webkit-text-fill-color:#fff;font-family:inherit;font-size:11px;letter-spacing:2px;white-space:nowrap;opacity:.72;cursor:pointer;transition:opacity .15s,background .15s;-webkit-tap-highlight-color:transparent;touch-action:manipulation}',
+      'background:rgba(20,12,20,.12);color:#fff;-webkit-text-fill-color:#fff;font-family:inherit;font-size:11px;letter-spacing:1px;white-space:nowrap;opacity:.72;cursor:pointer;transition:opacity .15s,background .15s;-webkit-tap-highlight-color:transparent;touch-action:manipulation}',
     P + ' .sw-dev:hover,' + P + ' .sw-dev:focus-visible{opacity:1;background:rgba(20,12,20,.24)}',
     P + ' .sw-dev.busy{cursor:default;animation:' + NS + '-swdev 1.2s ease-in-out infinite}',
     P + ' .sw-dev.wait{cursor:default;opacity:.5;border-style:dashed}',   // AI 现画排着队、还没轮到（12-08）
@@ -5878,24 +5889,55 @@
     P + ' .sw-lim-c b{display:block;font-weight:700;font-size:15.5px;color:var(--ink)}',
     P + ' .sw-lim-c small{display:block;font-size:12.5px;line-height:1.7;color:var(--ink2);margin:8px 0 4px}',
     P + ' button.sw-mb.ok{margin:12px auto 0;border:none;background:var(--ink);color:#FBF7EF;-webkit-text-fill-color:#FBF7EF}',
-    // 想刷到谁 / 照片：第一次打开时占住牌堆那块；之后从页头的小胶囊点开，盖在牌堆上（和「今天的喜欢用完了」一样的一层）
-    P + ' .tk-nav .sw-set{flex:none;cursor:pointer;padding:3px 9px;border-radius:999px;border:1px solid var(--line);background:rgba(255,255,255,.7);color:var(--ink2);font-size:11px;white-space:nowrap}',
+    // 推荐偏好：第一次打开时占住牌堆那块；之后点页头右上角的「筛选」，盖在牌堆上（和「今天的喜欢用完了」一样的一层）
+    // 页头入口（12-08 改版）：滑杆小图标 +「筛选：女生」+ 小三角，翻糖的玫瑰色细边胶囊，一看就能点；挤的时候先收副标题（「附近 · 还有 N 人」省略号），标题不缩
+    P + ' .sw-hd h2{flex:1 0 auto}',
+    P + ' .sw-hd small{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    P + ' .tk-nav button.sw-set{flex:none;display:inline-flex;align-items:center;gap:3px;height:26px;box-sizing:border-box;margin:0 0 0 2px;padding:0 8px 0 7px;border-radius:999px;border:1px solid rgba(224,96,126,.42);background:rgba(224,96,126,.08);' +
+      'color:#c24d6c;-webkit-text-fill-color:#c24d6c;font-family:inherit;font-size:11.5px;font-weight:600;line-height:1;white-space:nowrap;cursor:pointer;transition:background .15s,border-color .15s,transform .15s;-webkit-tap-highlight-color:transparent;touch-action:manipulation}',
+    P + ' .tk-nav button.sw-set:hover,' + P + ' .tk-nav button.sw-set:focus-visible{background:rgba(224,96,126,.16);border-color:rgba(224,96,126,.7);outline:none}',
+    P + ' .tk-nav button.sw-set:active{transform:scale(.95)}',
+    P + ' .tk-nav button.sw-set svg{flex:none;display:block}',
+    P + ' .tk-nav button.sw-set svg:last-child{margin-left:1px;opacity:.85}',
     P + ' .sw-cfgw{position:absolute;inset:0;display:flex;padding:6px 0;overflow-y:auto}',
     P + ' .sw-cfgo{position:absolute;inset:0;z-index:15;display:flex;padding:16px 14px;overflow-y:auto;background:rgba(20,14,18,.5);animation:' + NS + '-swfade .2s ease-out}',
-    P + ' .sw-cfg{margin:auto;width:100%;max-width:290px;box-sizing:border-box;padding:18px 16px 16px;border-radius:18px;background:#FBF7EF;border:1px solid rgba(120,80,40,.10);box-shadow:0 12px 28px rgba(40,25,12,.16);color:var(--ink)}',
+    P + ' .sw-cfg{position:relative;margin:auto;width:100%;max-width:290px;box-sizing:border-box;padding:18px 16px 16px;border-radius:18px;background:#FBF7EF;border:1px solid rgba(120,80,40,.10);box-shadow:0 12px 28px rgba(40,25,12,.16);color:var(--ink)}',
     P + ' .sw-cfgo .sw-cfg{box-shadow:0 18px 50px rgba(0,0,0,.35)}',
     P + ' .sw-cfg-t{display:block;text-align:center;font-weight:600;font-size:15px;line-height:1.5;color:var(--ink)}',
+    P + ' .sw-cfg-s{display:block;text-align:center;font-size:11.5px;line-height:1.6;color:var(--ink2);margin:3px 4px 0}',   // 第一次打开才有的那句
     P + ' .sw-cfg-k{font-size:10.5px;font-weight:700;letter-spacing:2px;color:var(--sw-acc);margin:14px 0 7px}',
     P + ' .sw-seg{display:flex;gap:6px}',
     P + ' button.sw-opt{flex:1;min-width:0;padding:9px 4px;border-radius:12px;border:1px solid var(--line);background:#fff;color:var(--ink);-webkit-text-fill-color:var(--ink);font-family:inherit;font-size:13.5px;line-height:1.3;cursor:pointer;transition:background .15s,border-color .15s,color .15s;-webkit-tap-highlight-color:transparent;touch-action:manipulation}',
     P + ' button.sw-opt.on{border-color:var(--sw-acc);background:rgba(224,96,126,.1);color:var(--sw-acc);-webkit-text-fill-color:var(--sw-acc);font-weight:600;box-shadow:inset 0 0 0 1px var(--sw-acc)}',
-    P + ' button.sw-opt[disabled]{opacity:.42;cursor:default}',   // AI 现画：画图还没设好（12-08）
-    P + ' .sw-cfg-n{display:block;font-size:11.5px;line-height:1.65;color:var(--ink2);margin-top:9px}',
-    P + ' .sw-cfg-n.sw-cfg-ai{color:var(--sw-acc)}',
+    // 主页照片：一块白底圆角的单选列表（交友 app 设置页那种），每行左边圆点、名字、底下一行灰字；行间细线从文字那里开始
+    P + ' .sw-rows{border-radius:14px;background:#fff;border:1px solid var(--line);overflow:hidden}',
+    P + ' .sw-row{position:relative}',
+    P + ' .sw-row+.sw-row::before{content:"";position:absolute;left:41px;right:0;top:0;height:1px;background:var(--line);z-index:1}',
+    P + ' button.sw-rowb{display:flex;align-items:center;gap:11px;width:100%;box-sizing:border-box;margin:0;padding:10px 12px;border:none;border-radius:0;background:transparent;text-align:left;' +
+      'color:var(--ink);-webkit-text-fill-color:var(--ink);font-family:inherit;cursor:pointer;transition:background .15s;-webkit-tap-highlight-color:transparent;touch-action:manipulation}',
+    P + ' button.sw-rowb:focus-visible{outline:2px solid var(--sw-acc);outline-offset:-2px}',
+    P + ' .sw-row.on button.sw-rowb{background:rgba(224,96,126,.07)}',
+    P + ' .sw-rad{flex:none;position:relative;width:18px;height:18px;box-sizing:border-box;border-radius:50%;border:1.5px solid rgba(42,34,26,.24);background:#fff;transition:border-color .15s}',
+    P + ' .sw-rad::after{content:"";position:absolute;inset:3px;border-radius:50%;background:var(--sw-acc);transform:scale(0);transition:transform .15s}',
+    P + ' .sw-row.on .sw-rad{border-color:var(--sw-acc)}', P + ' .sw-row.on .sw-rad::after{transform:scale(1)}',
+    P + ' .sw-rowt{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}',
+    P + ' .sw-rowt b{display:block;font-size:13.5px;font-weight:600;line-height:1.35;color:var(--ink);-webkit-text-fill-color:var(--ink)}',
+    P + ' .sw-row.on .sw-rowt b{color:var(--sw-acc);-webkit-text-fill-color:var(--sw-acc)}',
+    P + ' .sw-rowt small{display:block;font-size:11px;line-height:1.45;color:var(--ink2);-webkit-text-fill-color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+    // 画图没设好：「AI 后台全画」名字和圆点淡下去、点不了（已经选着的照样亮着，能换成别的）；名字那一行右边一个「去相册开启」
+    P + ' button.sw-rowb[disabled]{cursor:default}',
+    P + ' .sw-row.off .sw-rowt b,' + P + ' .sw-row.off .sw-rad{opacity:.45}',
+    P + ' .sw-row.go .sw-rowt b{margin-right:76px}',
+    P + ' button.sw-rowgo{position:absolute;right:10px;top:8px;z-index:2;height:22px;box-sizing:border-box;margin:0;padding:0 9px;border-radius:11px;border:1px solid var(--sw-acc);background:#fff;' +
+      'color:var(--sw-acc);-webkit-text-fill-color:var(--sw-acc);font-family:inherit;font-size:11px;font-weight:600;line-height:20px;white-space:nowrap;cursor:pointer;transition:background .15s;-webkit-tap-highlight-color:transparent;touch-action:manipulation}',
+    P + ' button.sw-rowgo:hover,' + P + ' button.sw-rowgo:focus-visible{background:rgba(224,96,126,.1)}',
     P + ' .sw-cfg-e{display:block;font-size:12px;line-height:1.6;color:var(--sw-nope);margin-top:9px;text-align:center}',
-    P + ' .sw-cfg-b{display:flex;justify-content:center;align-items:center;gap:10px;margin-top:4px}',
-    P + ' .sw-cfg-b button.sw-go{margin-top:12px;padding:10px 26px}',
-    P + ' button.sw-cfgx{margin-top:12px;padding:10px 18px;border-radius:999px;border:1px solid var(--line);background:#fff;color:var(--ink2);-webkit-text-fill-color:var(--ink2);font-family:inherit;font-size:13.5px;cursor:pointer}',
+    P + ' .sw-cfg-b{display:flex;justify-content:center;align-items:center;margin-top:4px}',
+    P + ' .sw-cfg-b button.sw-go{margin-top:16px;width:100%;padding:11px 16px;letter-spacing:1px}',
+    // 之后点开的那一层：右上角一个小 ✕，不存就关掉
+    P + ' button.sw-cfgx{position:absolute;right:8px;top:8px;width:30px;height:30px;margin:0;padding:0;border:none;border-radius:50%;background:transparent;color:var(--ink3);-webkit-text-fill-color:var(--ink3);' +
+      'display:flex;align-items:center;justify-content:center;cursor:pointer;transition:background .15s,color .15s;-webkit-tap-highlight-color:transparent;touch-action:manipulation}',
+    P + ' button.sw-cfgx:hover,' + P + ' button.sw-cfgx:focus-visible{background:rgba(42,34,26,.07);color:var(--ink2);-webkit-text-fill-color:var(--ink2);outline:none}',
     // 这一批想放照片、图库没连上：牌堆上面一行小字（点一下收起）
     P + ' .sw-note{flex:none;align-self:center;max-width:calc(100% - 24px);box-sizing:border-box;margin:8px 12px 0;padding:4px 12px;border-radius:999px;background:rgba(255,251,246,.95);border:1px solid rgba(224,96,126,.3);box-shadow:0 2px 8px rgba(40,25,12,.12);color:var(--ink2);font-size:11.5px;line-height:1.5;text-align:center;cursor:pointer}',
     '@keyframes ' + NS + '-swfade{from{opacity:0}to{opacity:1}}',
@@ -5911,7 +5953,9 @@
     star: '<path d="M12 3.3l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.7l-5.2 2.8 1-5.9-4.3-4.1 5.9-.8z"/>',
     heart: '<path d="M12 20s-7.6-4.5-7.6-10.2A4.3 4.3 0 0 1 12 7.3a4.3 4.3 0 0 1 7.6 2.5C19.6 15.5 12 20 12 20z"/>',
     brief: '<rect x="3.5" y="7.5" width="17" height="12" rx="2"/><path d="M9 7.5V6a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 6v1.5"/><line x1="3.5" y1="12.5" x2="20.5" y2="12.5"/>',
-    up: '<polyline points="7 14.5 12 9.5 17 14.5"/>'
+    up: '<polyline points="7 14.5 12 9.5 17 14.5"/>',
+    tune: '<path d="M4 7.5h8.5M16.5 7.5H20M4 16.5h3.5M11.5 16.5H20"/><circle cx="14.5" cy="7.5" r="2.2"/><circle cx="9.5" cy="16.5" r="2.2"/>',   // 页头「筛选」：两根滑杆（12-08）
+    tri: '<path d="M7.5 9.5h9L12 15z" fill="currentColor" stroke-width="1.4"/>'   // 页头「筛选」后面的小三角（▾）
   };
   function swIco(n, px) {
     return '<svg viewBox="0 0 24 24" width="' + px + '" height="' + px + '" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (SW_ICO[n] || '') + '</svg>';
@@ -5956,7 +6000,10 @@
   // 12-08 AI 现画：相册 app 开着、画图设好了才能画（swDrawOn）；选了 AI 现画、又能画＝swAiOn
   function swDrawOn() { try { return swDevOn() && typeof alCfg === 'function' && !!alCfg(); } catch (e) { return false; } }
   function swAiOn() { var c = swCfg(); return c.host && c.photos === 'ai' && swDrawOn(); }
-  function swCfgLabel(c) { return (SW_COPY.who[c.who] || '') + ' · ' + (c.photos === 'ai' ? SW_COPY.phAi : c.photos ? SW_COPY.phK : SW_COPY.phOff); }
+  // 页头入口上的字：「筛选：女生」（后面那个小三角是图标）；照片选的哪样只放在悬停提示里
+  function swPhKey(c) { return c.photos === 'ai' ? 'ai' : c.photos ? '1' : '0'; }   // 存的值 → 面板上那一行（'1' / 'ai' / '0'）
+  function swCfgLabel(c) { return SW_COPY.setK + '：' + (SW_COPY.who[c.who] || ''); }
+  function swCfgTip(c) { return SW_COPY.cfgT + ' · ' + (SW_COPY.who[c.who] || '') + ' · ' + SW_COPY.ph[swPhKey(c)][0]; }
   function swCfgSave() {
     var d = _sw.draft;
     if (!d || !d.who || _sw.cfgBusy) return;
@@ -6228,22 +6275,28 @@
       '<button class="sw-mb ok" data-sw="limok">知道了</button></div></div>';
   }
   function swLeftTag(dir) { return '<i class="sw-n">' + swLeft(dir) + '</i>'; }
-  // 想刷到谁 / 照片：first＝第一次打开（占住牌堆那块，没有「取消」）；不然是页头点开的那一层
-  // pho：'1' 图库照片 / 'ai' AI 现画 / '0' 卡片颜色
-  function swCfgDraft() { if (!_sw.draft) { var c = swCfg(); _sw.draft = { who: c.who, pho: c.photos === 'ai' ? 'ai' : c.photos ? '1' : '0' }; } return _sw.draft; }
+  // 推荐偏好：first＝第一次打开（占住牌堆那块，多一句说明，没有 ✕）；不然是页头「筛选」点开的那一层（右上角 ✕ 不存就关）
+  // pho：'1' 翻糖云图库 / 'ai' AI 后台全画 / '0' 纯色文字卡
+  function swCfgDraft() { if (!_sw.draft) { var c = swCfg(); _sw.draft = { who: c.who, pho: swPhKey(c) }; } return _sw.draft; }
   function swCfgHtml(first) {
-    var d = swCfgDraft(), draw = swDrawOn();
-    // off：AI 现画在画图没设好时点不了（已经选着的照样亮着，能换成别的）
-    function opt(k, v, label, off) { var on = (k === 'who' ? d.who : d.pho) === v; off = off && !on; return '<button class="sw-opt' + (on ? ' on' : '') + '" data-sw="' + k + '" data-v="' + v + '" aria-pressed="' + on + '"' + (off ? ' disabled' : '') + '>' + esc(label) + '</button>'; }
-    return '<div class="sw-cfg"><b class="sw-cfg-t">' + esc(first ? SW_COPY.cfgFirst : SW_COPY.cfgT) + '</b>' +
-      '<div class="sw-cfg-k">' + esc(SW_COPY.whoK) + '</div><div class="sw-seg">' + opt('who', 'm', SW_COPY.who.m) + opt('who', 'f', SW_COPY.who.f) + opt('who', 'all', SW_COPY.who.all) + '</div>' +
-      '<div class="sw-cfg-k">' + esc(SW_COPY.phK) + '</div><div class="sw-seg">' + opt('pho', '1', SW_COPY.phOn) + opt('pho', 'ai', SW_COPY.phAi, !draw) + opt('pho', '0', SW_COPY.phOff) + '</div>' +
-      (draw ? '' : '<small class="sw-cfg-n sw-cfg-ai">' + esc(SW_COPY.phAiNeed) + '</small>') +
-      '<small class="sw-cfg-n">' + esc(SW_COPY.phNote) + '</small>' +
-      (first ? '' : '<small class="sw-cfg-n">' + esc(SW_COPY.cfgLater) + '</small>') +
+    var d = swCfgDraft(), draw = swDrawOn(), goAl = !draw && swDevOn();   // goAl：相册开着、只差画图设置 → AI 那一行带「去相册开启」
+    function opt(v) { var on = d.who === v; return '<button type="button" class="sw-opt' + (on ? ' on' : '') + '" data-sw="who" data-v="' + v + '" aria-pressed="' + on + '">' + esc(SW_COPY.who[v]) + '</button>'; }
+    // 一行：圆点 + 名字 + 一行灰字。off＝AI 后台全画在画图没设好时点不了（已经选着的照样亮着，能换成别的）
+    function row(v) {
+      var on = d.pho === v, off = v === 'ai' && !draw, go = off && goAl;
+      var sub = off ? SW_COPY.phAiNeed : (v === '0' && !draw ? SW_COPY.phOffNoDraw : SW_COPY.ph[v][1]);
+      return '<div class="sw-row' + (on ? ' on' : '') + (off ? ' off' : '') + (go ? ' go' : '') + '">' +
+        '<button type="button" class="sw-rowb" data-sw="pho" data-v="' + v + '" role="radio" aria-checked="' + on + '"' + (off && !on ? ' disabled' : '') + '>' +
+        '<i class="sw-rad" aria-hidden="true"></i><span class="sw-rowt"><b>' + esc(SW_COPY.ph[v][0]) + '</b><small>' + esc(sub) + '</small></span></button>' +
+        (go ? '<button type="button" class="sw-rowgo" data-sw="alset">' + esc(SW_COPY.phAiGo) + '</button>' : '') + '</div>';
+    }
+    return '<div class="sw-cfg" role="dialog" aria-label="' + esc(SW_COPY.cfgT) + '">' +
+      (first ? '' : '<button type="button" class="sw-cfgx" data-sw="cfgx" title="' + esc(SW_COPY.cfgNo) + '" aria-label="' + esc(SW_COPY.cfgNo) + '">' + swIco('x', 16) + '</button>') +
+      '<b class="sw-cfg-t">' + esc(SW_COPY.cfgT) + '</b>' + (first ? '<small class="sw-cfg-s">' + esc(SW_COPY.cfgFirstS).replace('，', '，<br>') + '</small>' : '') +   // 在逗号那里换行，别让「随时能改」掉到第二行
+      '<div class="sw-cfg-k">' + esc(SW_COPY.whoK) + '</div><div class="sw-seg">' + opt('m') + opt('f') + opt('all') + '</div>' +
+      '<div class="sw-cfg-k">' + esc(SW_COPY.phK) + '</div><div class="sw-rows" role="radiogroup" aria-label="' + esc(SW_COPY.phK) + '">' + row('1') + row('ai') + row('0') + '</div>' +
       (_sw.cfgErr ? '<small class="sw-cfg-e">' + esc(_sw.cfgErr) + '</small>' : '') +
-      '<div class="sw-cfg-b">' + (first ? '' : '<button class="sw-cfgx" data-sw="cfgx">' + esc(SW_COPY.cfgNo) + '</button>') +
-      '<button class="sw-go" data-sw="cfgok"' + (d.who && !_sw.cfgBusy ? '' : ' disabled') + '>' + esc(_sw.cfgBusy ? SW_COPY.cfgBusy : (first ? SW_COPY.cfgGo : SW_COPY.cfgOk)) + '</button></div></div>';
+      '<div class="sw-cfg-b"><button type="button" class="sw-go" data-sw="cfgok"' + (d.who && !_sw.cfgBusy ? '' : ' disabled') + '>' + esc(_sw.cfgBusy ? SW_COPY.cfgBusy : (first ? SW_COPY.cfgGo : SW_COPY.cfgOk)) + '</button></div></div>';
   }
   function swCfgRepaint() {   // 点选项 / 在存 / 没存上：只换这一块（点击是挂在外面那层上的，换掉也照样认）
     var bd = body(), box = bd ? bd.querySelector('.sw-cfg') : null;
@@ -6262,7 +6315,7 @@
     if (!first) swDaily();
     var deck = first ? [] : swDeck(), hist = swHist(), last = hist[hist.length - 1];
     var sub = SW_COPY.sub + (deck.length ? ' · 还有 ' + deck.length + ' 人' : '') + (swBusy() ? ' · 正在找人…' : '');
-    var pill = cfg.host && !first ? '<span class="sw-set" data-sw="cfg" title="' + esc(SW_COPY.whoK + ' · ' + SW_COPY.phK) + '">' + esc(swCfgLabel(cfg)) + '</span>' : '';
+    var pill = cfg.host && !first ? '<button type="button" class="sw-set" data-sw="cfg" title="' + esc(swCfgTip(cfg)) + '" aria-haspopup="dialog">' + swIco('tune', 14) + '<span>' + esc(swCfgLabel(cfg)) + '</span>' + swIco('tri', 10) + '</button>' : '';
     var h = '<div class="tk-nav sw-hd"><div class="tk-back" title="回桌面">‹</div><h2>' + esc(SW_APP) + '</h2><small>' + esc(sub) + '</small>' + pill + '</div>';
     h += '<div class="sw-page">';
     if (deck.length && _sw.phMiss && cfg.photos === true) h += '<div class="sw-note" data-sw="note">' + esc(SW_COPY.phMiss) + '</div>';
@@ -6311,6 +6364,7 @@
       else if (k === 'cfg') { if (!_sw.anim && !_sw.match) { _sw.cfg = true; _sw.draft = null; _sw.cfgErr = ''; renderSwipe(); } }
       else if (k === 'who' || k === 'pho') { if (!_sw.cfgBusy) { var d = swCfgDraft(); d[k] = b.getAttribute('data-v'); _sw.cfgErr = ''; swCfgRepaint(); } }
       else if (k === 'cfgok') swCfgSave();
+      else if (k === 'alset') { try { showScreen('albumset'); } catch (e) {} }   // 「去相册开启」：和相册的 alNeedCfg 同一条路（相册的画图设置）；选到一半的留着，回来接着选
       else if (k === 'cfgx') { if (!_sw.cfgBusy) { _sw.cfg = false; _sw.draft = null; _sw.cfgErr = ''; var co = bd.querySelector('.sw-cfgo'); if (co && co.parentNode) co.parentNode.removeChild(co); } }
       else if (k === 'note') { _sw.phMiss = false; if (b.parentNode) b.parentNode.removeChild(b); }
       else if (k === 'dev') { var dc = b.closest('.sw-card'); if (dc) swDevelop(dc.getAttribute('data-id') || ''); }
@@ -6540,7 +6594,7 @@
   function swDevBtn(p) {
     if (!p || !swDevOn()) return '';
     var busy = !!(_sw.dev && _sw.dev.id === p.id), wait = !busy && swAutoWaits(p);   // wait：AI 现画排着队、还没轮到（12-08）
-    return '<button type="button" class="sw-dev' + (busy ? ' busy' : wait ? ' wait' : '') + '" data-sw="dev" title="' + (wait ? '排着队，一张一张冲' : '照主页上写的样子画一张照片') + '"' + (busy ? ' aria-busy="true"' : '') + '>' + (busy ? '冲洗中…' : wait ? '排队中' : '冲洗') + '</button>';
+    return '<button type="button" class="sw-dev' + (busy ? ' busy' : wait ? ' wait' : '') + '" data-sw="dev" title="' + esc(busy ? SW_COPY.devBusyTip : wait ? SW_COPY.devWaitTip : SW_COPY.devTip) + '"' + (busy ? ' aria-busy="true"' : '') + '>' + esc(busy ? SW_COPY.devBusy : wait ? SW_COPY.devWait : SW_COPY.dev) + '</button>';
   }
   function swFindP(id) {
     var d = swDeck(), h = swHist(), i;
@@ -6590,12 +6644,12 @@
     if (!id || !swDevOn()) return '';
     var p = swFindP(id); if (!p) return '';
     if (!auto && swAutoWaits(p)) return '';                   // 排着队的那几张：轮到了自己会冲
-    if (_sw.dev) { if (_sw.dev.id !== id && !auto) phoneToast('warning', '上一张还在冲，等它好了再点', SW_APP); return ''; }
+    if (_sw.dev) { if (_sw.dev.id !== id && !auto) phoneToast('warning', SW_COPY.devAgain, SW_APP); return ''; }
     var gen = _sw.gen, src = null, err = '', pt = swPtFor(p);
     _sw.dev = { id: id, auto: !!auto }; swPaintDev(id); _swDraws++;
     try {   // 带着刷这一批时写好的画面（pt）就不再找 AI，直接画（12-08）；老存档没有 pt 照以前
       src = await albumPortrait({ app: SW_APP, name: p.name, info: swDevInfo(p), sex: swDevSex(p), tags: pt, file: 'sw-' + id + '-' + Date.now().toString(36), label: SW_APP + ' · ' + p.name + ' 的主页照' });
-    } catch (e) { src = null; err = (e && e.message) || String(e) || '没冲出来'; }
+    } catch (e) { src = null; err = (e && e.message) || String(e) || SW_COPY.devFail; }
     finally { _swDraws--; }
     if (gen !== _sw.gen) return '';                           // 冲的时候换了聊天：这是上一个聊天的人，不存
     if (src) {
@@ -6609,13 +6663,13 @@
           var c = h.p.id === id && h.m && h.cid ? findContact(h.cid) : null;
           if (c && !c.avatar) swPatchContact(c, { avatar: src });
         });
-      } catch (e2) { console.log('[手机·' + SW_APP + '] 冲好的照片没记上', e2); src = null; err = '照片冲好了，但没记进主页，再点一次试试'; }
+      } catch (e2) { console.log('[手机·' + SW_APP + '] 画好的照片没记上', e2); src = null; err = SW_COPY.devNoSave; }
     }
     _sw.dev = null;
     if (!src && auto) { _sw.hold = true; _sw.auto = null; }   // AI 现画出错：这一轮停下，排队的几张换回「冲洗」（先停再画按钮）
     swPaintDev(auto && !src ? '' : id);
-    if (src) { if (!auto) phoneToast('success', '冲好了：' + p.name + ' 的主页照，相册里也有一张', SW_APP); return 'ok'; }
-    if (err) phoneToast('error', auto ? '自动冲洗停下了：' + err + '（剩下的人下次打开' + SW_APP + '接着冲）' : err, SW_APP);
+    if (src) { if (!auto) phoneToast('success', SW_COPY.devDone.replace('{n}', function () { return p.name; }), SW_APP); return 'ok'; }
+    if (err) phoneToast('error', auto ? SW_COPY.devStop.replace('{e}', function () { return err; }) : err, SW_APP);
     return err ? 'err' : '';
   }
 
@@ -6647,7 +6701,7 @@
         var r = await swDevelop(p.id, true);
         if (r !== 'ok') return;                                            // 出错（已经说过、hold 了）/ 没冲（换了聊天、没设画图）
       }
-    } catch (e) { console.log('[手机·' + SW_APP + '] AI 现画停了', e); }
+    } catch (e) { console.log('[手机·' + SW_APP + '] 后台画图停了', e); }
     finally { if (_sw.auto === me) { _sw.auto = null; swPaintDev(''); } }
   }
 
@@ -25087,25 +25141,25 @@
   function alTagsOf(v) { var t = alCamTags(String(v == null ? '' : v).replace(/```[\w-]*/g, ' ').replace(/\*\*/g, '').replace(/[，、]/g, ', ').replace(/\s+/g, ' ').trim()).slice(0, 1200); return /[a-z]/i.test(t) ? t : ''; }
   async function albumPortrait(o) {
     var c = alCfg(), given = alTagsOf(o.tags);
-    if (!c) { alNeedCfg('点一次「冲洗」'); return null; }
+    if (!c) { alNeedCfg('点一次「画TA」'); return null; }   // 12-08 翻糖那个按钮从「冲洗」改叫「画TA」（只有翻糖用这个函数；聊天照片、朋友圈配图的冲洗不动）
     if (c.backend === 'baibai' && alBBWhy()) throw new Error('柏宝绘还不能画：' + alBBWhy());   // 先说，别白花一次构图的请求
     if (c.backend === 'chatu8' && alCZWhy()) throw new Error(alCZSay(alCZWhy()));   // 同上
-    if (_al.busy) throw new Error('相册那边还有一张在画，等它好了再冲');
-    if (!given && generating) throw new Error('手机正忙（有人在回消息），等它回完再冲');
+    if (_al.busy) throw new Error('相册那边还有一张在画，等它好了再画');
+    if (!given && generating) throw new Error('手机正忙（有人在回消息），等它回完再画');
     var gen = _al.gen, raw = '', why = '', tags = given, mine = { fl: null, sel: String(o.label || o.name || ''), step: given ? '画图' : '构图', key: '' };
     var paint = function () { try { if (isOpen() && /^album/.test(currentScreen)) showScreen(currentScreen, currentChatId); } catch (e) {} };
     _al.busy = mine; paint();
     try {
       if (!tags) {   // 没带画面：照以前，先找 AI 写
         generating = true;
-        try { raw = await phoneGenerate(alPortraitPrompt(o), { raw: true, app: 'album', noWatch: true, board: false, feature: AL_APP + ' · 冲洗主页照' }); }
+        try { raw = await phoneGenerate(alPortraitPrompt(o), { raw: true, app: 'album', noWatch: true, board: false, feature: AL_APP + ' · 画主页照' }); }
         catch (e) { raw = ''; why = (e && e.message) || String(e); }
         finally { generating = false; }
         if (gen !== _al.gen) return null;
         var pz = alParse(raw);
         if (!pz) {
           if (raw) console.log('[手机·' + AL_APP + '] 主页照没认出画面，AI 原话：\n' + raw);
-          throw new Error(raw ? 'AI 没照样子写画面，这张没画（没花画图额度）。再点一次「冲洗」试试' : 'AI 没回（' + (why || '接口出错或回来是空的') + '），这张没画');
+          throw new Error(raw ? 'AI 没照样子写画面，这张没画（没花画图额度）。再点一次「画TA」试试' : 'AI 没回（' + (why || '接口出错或回来是空的') + '），这张没画');
         }
         tags = pz.tags;
         mine.step = '画图'; paint();
@@ -25117,7 +25171,7 @@
       mine.step = '存'; paint();
       var data = await alToWebp(got.data), src = await alUpload(data, String(o.file || ('pf' + Date.now().toString(36))).replace(/[^\w.\-]/g, '_').slice(0, 80));
       if (gen !== _al.gen) return null;
-      if (!src) throw new Error('照片画好了，但存不进酒馆（传文件没成），这张没留下。再点一次「冲洗」试试');
+      if (!src) throw new Error('照片画好了，但存不进酒馆（传文件没成），这张没留下。再点一次「画TA」试试');
       // 进相册（12-08）：同一个文件网址，shared＝别的 app 也在用（删记录不删文件、不出「重画」）；记不上相册不算没成，照片照样回给翻糖
       var rec = { id: 'p' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36), at: Date.now(), fl: null, sel: String(o.label || o.name || '').slice(0, 120), note: '', who: [], fmt: '竖',
         tags: tags, prompt: prompt, d: '', t: '', src: src, idb: '', seed: got.seed || 0, neg: neg === AL_NEG ? '' : neg, style: alStyleOf(c).n, shared: true, app: String(o.app || '').slice(0, 20) };
