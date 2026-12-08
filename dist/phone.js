@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.22.0';
+  var VERSION = '1.22.1';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -988,6 +988,7 @@
   // opt.app：哪个 app（weibo / forum / food…）——作者给这个 app 写了一两句（appNoteBlock，1.10.0）就放在要求最前面。
   // 手机里的小黑板（§8k，1.10.0）：每次都放在要求前面（作者那一句后面）；opt.board === false 和「检查」（opt.once）不带；
   //   opt.chat：这一次回的是哪个聊天（私聊 id / 'g_' + 群 id），那个聊天自己那一条不带（请求里本来就有整段记录）。
+  // opt.pp === false：不带玩家的「手机提示词」（§4b 手机提示词；「检查」opt.once 也不带）。带的话是单独一条 system，在手机自带的说明 / 预设后面、这一次的要求前面。
   async function phoneGenerate(prompt, opt) {
     opt = opt || {};
     var task0 = prompt;                    // 发出前认请求（genHook）用这一次自己的要求开头：前面加了作者的话 / 小黑板也认得出
@@ -995,6 +996,7 @@
       var pre = (opt.app ? appNoteBlock(opt.app) : '') + (opt.board === false || opt.once ? '' : bbBlock(opt.chat || ''));
       if (pre) prompt = pre + prompt;
     } catch (eB) {}
+    var ppb = ''; if (opt.pp !== false && !opt.once) { try { ppb = await ppBlock(); } catch (eP) { ppb = ''; } }   // 玩家给手机的要求：每次现读（世界书改了马上生效）
     var pp0 = presetParts(), ppR = null, route = opt.mainApi || !String(cfg.apiurl || '').trim() ? 'main' : 'indep';
     var rf = null;                         // 被拒的那一笔 { first, at, after, outcome, err, tried, why }：只给弹窗和本地记录，不进变量
     var wt = opt.watch && !opt.noWatch ? watchPlan() : null;
@@ -1013,9 +1015,10 @@
       if (rep) rep.attempts.push(at);
       try {
         var tail = { role: 'user', content: '请按要求输出。' }, last = imgs ? 'user_input' : tail;   // 带图：最后那句用酒馆助手的 user_input，图跟着它走
+        var ppm = ppb ? [{ role: 'system', content: ppb }] : [];   // 玩家给手机的要求：规矩（自带说明 / 预设）之后、这一次的要求之前；没有就是空的，和以前一字不差
         var req = {
-          ordered_prompts: pp ? pp.pre.concat([{ role: 'system', content: TASK_HEAD + prompt }, last], pp.post)
-            : [{ role: 'system', content: PHONE_FICTION }, { role: 'system', content: prompt }, last],
+          ordered_prompts: pp ? pp.pre.concat(ppm, [{ role: 'system', content: TASK_HEAD + prompt }, last], pp.post)
+            : [{ role: 'system', content: PHONE_FICTION }].concat(ppm, [{ role: 'system', content: prompt }, last]),
           should_silence: true,
           should_stream: mode.stream,     // 默认流式收：有的预设 / 脚本会把请求强制改成流式，按非流式收就解析不了；流式两种情况都接得住
           max_chat_history: 0
@@ -1968,6 +1971,160 @@
     var nm = APPS[id] ? appName(APPS[id]) : id;
     return '【这张卡里的「' + nm + '」（作者写的）】' + t + '\n写这一次的内容照这个来；下面关于「' + nm + '」的一般写法和它对不上的地方，以这一句为准。\n\n';
   }
+
+  // ─── 手机提示词（12-08，玩家喵喵：「小手机不是也可以挂世界书嘛，不然角色有点超雄压不住」「我现在换卡以后就全部都要重填」）───
+  //  玩家写给手机的要求，所有卡通用：存在全局变量 PP_KEY（不按卡分，换卡还在；不进卡、不进聊天）
+  //    { on: 带不带（默认带）, use: 'p:<id>' 自己写的一段 | 'wb:<世界书名>' | ''（没选）, list: [{ id, n: 名字, t: 正文 }] }
+  //  选世界书只存名字，每次手机找 AI 时现读（玩家改了世界书马上生效）：开着的条目（蓝灯绿灯都算、不看关键词；关掉的不算）按条目顺序拼起来，
+  //    最多 PP_MAX 字（和「更早的剧情」那段一样长），多的截掉；世界书被删了 = 当没选（设置里写「（已不在）」）。
+  //  进哪（phoneGenerate）：单独一条 system，放在手机自带的说明（或玩家的预设）后面、这一次的任务前面——任务里才是人设、剧情、聊天记录和输出格式。
+  //    关着 / 没选 / 那本世界书没有开着的条目 / 世界书不在了：什么都不加，提示词和以前一字不差。
+  //    「检查一下能不能用」（opt.once）、从这张卡里找人、人物小卡不带（opt.pp === false：这几样是整理资料，不是写手机里的内容）。
+  //  设置 →「手机提示词」：下拉框选一段 / 一本世界书（旁边小字「N 条 · 约 X 字」），新建、改、删；开关。和「这张卡的手机」里每个 app 的一两句是两回事：那个按卡存。
+  var PP_KEY = VAR_NS + '_prompts';
+  var PP_MAX = 3000, PP_NAME_MAX = 16, PP_LIST_MAX = 20;
+  var PP_HEAD = '〔玩家给手机的要求〕写手机里的内容时照着做；输出格式照下面这一次的要求。';
+  function ppNewId(taken) { var id; do { id = 's' + Math.random().toString(36).slice(2, 9); } while (taken && taken[id]); return id; }
+  function ppCfgOf(o) {
+    var c = { on: true, use: '', list: [] };
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return c;
+    c.on = o.on !== false;
+    var ids = {};
+    (Array.isArray(o.list) ? o.list : []).forEach(function (x) {
+      if (!x || typeof x !== 'object' || c.list.length >= PP_LIST_MAX) return;
+      var t = cleanText(x.t, PP_MAX, true); if (!t) return;
+      var id = String(x.id == null ? '' : x.id).replace(/[^\w-]/g, '').slice(0, 24); if (!id || ids[id]) id = ppNewId(ids);
+      ids[id] = 1; c.list.push({ id: id, n: cleanText(x.n, PP_NAME_MAX) || '第 ' + (c.list.length + 1) + ' 段', t: t });
+    });
+    var u = typeof o.use === 'string' ? o.use : '';
+    if (u.indexOf('p:') === 0 && ids[u.slice(2)]) c.use = u;
+    else if (u.indexOf('wb:') === 0 && u.slice(3).trim()) c.use = u.slice(0, 203);
+    return c;
+  }
+  function ppCfg() { try { var v = getVariables({ type: 'global' }) || {}; return ppCfgOf(v[PP_KEY]); } catch (e) { return ppCfgOf(null); } }
+  function ppSave(fn) {
+    return cfgWrite(function () {
+      return updateVariablesWith(function (v) { var c = ppCfgOf(v[PP_KEY]); fn(c); v[PP_KEY] = ppCfgOf(c); return v; }, { type: 'global' });
+    });
+  }
+  function ppSeg(c, use) { use = use == null ? c.use : use; if (use.indexOf('p:') !== 0) return null; for (var i = 0; i < c.list.length; i++) if ('p:' + c.list[i].id === use) return c.list[i]; return null; }
+  // 酒馆里所有的世界书（酒馆助手 getWorldbookNames；没有这个接口就是空的）
+  function ppWbNames() { try { var a = typeof getWorldbookNames === 'function' ? getWorldbookNames() : []; return Array.isArray(a) ? a.map(String).filter(Boolean) : []; } catch (e) { return []; } }
+  // 一本世界书里开着的条目：{ n: 条数, len: 拼起来多少字, text: 截到 PP_MAX 的那段, cut: 截掉多少字, gone: 世界书不在了 }
+  async function ppWbRead(name) {
+    var r = { n: 0, len: 0, text: '', cut: 0, gone: false };
+    if (!name || typeof getWorldbook !== 'function' || ppWbNames().indexOf(name) === -1) { r.gone = true; return r; }
+    var es; try { es = await getWorldbook(name); } catch (e) { r.gone = true; return r; }
+    var parts = (Array.isArray(es) ? es : []).filter(function (e) { return e && e.enabled !== false && String(e.content || '').trim(); })
+      .map(function (e) { return String(e.content).replace(/\r/g, '').trim(); });   // 酒馆助手给的已经是条目顺序（世界书里排的那样）
+    var all = parts.join('\n\n');
+    r.n = parts.length; r.len = all.length;
+    if (all.length > PP_MAX) { r.text = all.slice(0, PP_MAX); r.cut = all.length - PP_MAX; } else r.text = all;
+    return r;
+  }
+  // 这一次要带的那段（phoneGenerate 用）：''＝不带
+  async function ppBlock() {
+    var c = ppCfg(); if (!c.on || !c.use) return '';
+    var t = '';
+    if (c.use.indexOf('wb:') === 0) { try { t = (await ppWbRead(c.use.slice(3))).text; } catch (e) { t = ''; } }
+    else { var s = ppSeg(c); t = s ? s.t : ''; }
+    t = String(t || '').trim(); if (!t) return '';
+    try { if (typeof substitudeMacros === 'function') t = substitudeMacros(t); } catch (e2) {}
+    return PP_HEAD + '\n' + t;
+  }
+  // 设置页那一块（renderSettings 插 ppCardHtml()，绑定 bindPpCard()）：一个开关、一个下拉框、选中自己写的那段时下面是它的名字和正文。
+  //   改开关、换下拉框马上存；名字和正文点「保存」才存；「新建一段」先空着写，「存下来」以后就用它。下拉框里世界书只列名字，选了只存名字
+  var _ppNew = false;
+  function ppAbout(n) { return n < 100 ? n : Math.round(n / 10) * 10; }
+  function ppCardHtml() { return '<div class="tk-card tk-ppcard" id="' + NS + '-pp">' + ppCardInner() + '</div>'; }
+  function ppCardInner() {
+    var c = ppCfg(), names = ppWbNames(), use = c.use, seg = _ppNew ? null : ppSeg(c);
+    var opt = function (v, label) { return '<option value="' + esc(v) + '"' + (v === use ? ' selected' : '') + '>' + esc(label) + '</option>'; };
+    var gone = use.indexOf('wb:') === 0 && names.indexOf(use.slice(3)) === -1;
+    var wbs = (gone ? opt(use, use.slice(3) + '（已不在）') : '') + names.map(function (n) { return opt('wb:' + n, n); }).join('');
+    return '<h3>手机提示词</h3>' +
+      '<p>写给手机的要求，所有卡都用：手机找 AI 写消息、动态、通话这些时一起带上。可以存好几段，下面选用哪一段；也可以选一本世界书，带上里面开着的条目。</p>' +
+      '<div class="tk-pills" id="' + NS + '-pp-on"><span class="tk-pill' + (c.on ? ' on' : '') + '" data-v="on">带上</span><span class="tk-pill' + (c.on ? '' : ' on') + '" data-v="off">不带</span></div>' +
+      '<div class="tk-f"><label for="' + NS + '-pp-sel">用哪一段</label><select id="' + NS + '-pp-sel"' + (_ppNew ? ' disabled' : '') + '>' + opt('', '不用') +
+        (c.list.length ? '<optgroup label="自己写的">' + c.list.map(function (x) { return opt('p:' + x.id, x.n); }).join('') + '</optgroup>' : '') +
+        (wbs ? '<optgroup label="世界书（带上开着的条目）">' + wbs + '</optgroup>' : '') + '</select>' +
+        '<p class="tk-hint" id="' + NS + '-pp-info">' + esc(ppInfoNow(c, gone)) + '</p></div>' +
+      (_ppNew || seg ? '<div class="tk-f"><label for="' + NS + '-pp-n">' + (_ppNew ? '新的一段' : '这一段') + '</label>' +
+        '<input id="' + NS + '-pp-n" maxlength="' + PP_NAME_MAX + '" placeholder="名字，比如：收着点" value="' + esc(seg ? seg.n : '') + '" autocomplete="off" name="tk-pp-n">' +
+        '<textarea id="' + NS + '-pp-t" rows="4" maxlength="' + PP_MAX + '" placeholder="比如：角色在手机上说话收着点，生气也只是冷淡几句；消息短，像真人打字。" name="tk-pp-t">' + esc(seg ? seg.t : '') + '</textarea></div>' : '') +
+      '<div class="tk-btns">' + (_ppNew ? '<button class="tk-btn pri" data-pp="add">存下来</button><button class="tk-btn" data-pp="cancel">算了</button>'
+        : (seg ? '<button class="tk-btn pri" data-pp="save">保存</button><button class="tk-btn warn" data-pp="del">删掉</button>' : '') + '<button class="tk-btn" data-pp="new">新建一段</button>') + '</div>' +
+      '<div class="tk-note" id="' + NS + '-pp-note"></div>';
+  }
+  // 下拉框下面那行小字（世界书的条数和字数要现读，先写「在读」，读完 ppInfoFill 换上）
+  function ppInfoNow(c, gone) {
+    var off = !c.on && c.use ? ' · 现在关着，不带' : '';
+    if (!c.use) return c.list.length ? '没选：手机照平常的样子写。' : '还没有：点「新建一段」写一段，或者在上面选一本世界书。';
+    if (gone) return '这本世界书已经不在了，现在什么都不带。';
+    if (c.use.indexOf('wb:') === 0) return '在读这本世界书…' + off;
+    var s = ppSeg(c); return s ? '约 ' + ppAbout(s.t.length) + ' 字' + off : '';
+  }
+  function ppInfoFill() {
+    var c = ppCfg(), el = $('pp-info'); if (!el || c.use.indexOf('wb:') !== 0 || ppWbNames().indexOf(c.use.slice(3)) === -1) return;
+    var use = c.use, off = c.on ? '' : ' · 现在关着，不带';
+    ppWbRead(use.slice(3)).then(function (r) {
+      var el2 = $('pp-info'); if (!el2 || ppCfg().use !== use) return;
+      el2.textContent = r.gone ? '这本世界书已经不在了，现在什么都不带。' : !r.n ? '这本世界书里没有开着的条目，现在什么都不带。'
+        : r.n + ' 条 · 约 ' + ppAbout(r.len) + ' 字' + (r.cut ? ' · 超了 ' + PP_MAX + ' 字的上限，后面约 ' + ppAbout(r.cut) + ' 字没带' : '') + off;
+    });
+  }
+  function ppRedraw(msg, cls) {
+    var box = $('pp'); if (!box) return;
+    box.innerHTML = ppCardInner(); ppInfoFill();
+    if (msg) { var n = $('pp-note'); if (n) { n.textContent = msg; n.className = 'tk-note ' + (cls || ''); } }
+  }
+  function bindPpCard() {
+    var box = $('pp'); if (!box || box.__tkPp) return; box.__tkPp = 1;
+    var note = function (t, k) { var n = $('pp-note'); if (n) { n.textContent = t; n.className = 'tk-note ' + (k || ''); } };
+    var form = function () { return { n: cleanText(($('pp-n') || {}).value, PP_NAME_MAX), t: cleanText(($('pp-t') || {}).value, PP_MAX, true) }; };
+    box.addEventListener('change', function (e) {
+      if (!e.target || e.target.id !== NS + '-pp-sel') return;
+      var v = String(e.target.value || ''); _ppNew = false;
+      ppSave(function (c) { c.use = v; }).then(function () { ppRedraw(); });
+    });
+    box.addEventListener('keydown', function (e) { if (e.target && /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) e.stopPropagation(); });   // 打字别被酒馆的快捷键接走
+    box.addEventListener('click', function (e) {
+      var pl = e.target && e.target.closest ? e.target.closest('#' + NS + '-pp-on .tk-pill') : null;
+      if (pl) {
+        var on = pl.getAttribute('data-v') === 'on';
+        box.querySelectorAll('#' + NS + '-pp-on .tk-pill').forEach(function (q) { q.classList.toggle('on', q === pl); });
+        ppSave(function (c) { c.on = on; }).then(function () { var c = ppCfg(), el = $('pp-info'); if (el) el.textContent = ppInfoNow(c, c.use.indexOf('wb:') === 0 && ppWbNames().indexOf(c.use.slice(3)) === -1); ppInfoFill(); note(on ? '带上了' : '关了：手机找 AI 时不带', 'ok'); });
+        return;
+      }
+      var b = e.target && e.target.closest ? e.target.closest('[data-pp]') : null; if (!b) return;
+      var act = b.getAttribute('data-pp'), c0 = ppCfg(), seg = ppSeg(c0), f;
+      if (act === 'new') { if (c0.list.length >= PP_LIST_MAX) { note('最多存 ' + PP_LIST_MAX + ' 段，先删掉一段', 'bad'); return; } _ppNew = true; ppRedraw(); try { $('pp-n').focus(); } catch (e1) {} }
+      else if (act === 'cancel') { _ppNew = false; ppRedraw(); }
+      else if (act === 'add' || act === 'save') {
+        f = form(); var me = act === 'save' && seg ? seg.id : '';
+        if (!f.t) { note(act === 'add' ? '先写点要求再存' : '正文空了：不要这一段就点「删掉」', 'bad'); return; }
+        if (!f.n) f.n = me ? seg.n : '第 ' + (c0.list.length + 1) + ' 段';
+        if (c0.list.some(function (x) { return x.n === f.n && x.id !== me; })) { note('已经有一段叫「' + f.n + '」了，换个名字', 'bad'); return; }
+        if (!me && c0.list.length >= PP_LIST_MAX) { note('最多存 ' + PP_LIST_MAX + ' 段，先删掉一段', 'bad'); return; }
+        ppSave(function (c) {
+          if (me) c.list.forEach(function (x) { if (x.id === me) { x.n = f.n; x.t = f.t; } });
+          else { var ids = {}; c.list.forEach(function (x) { ids[x.id] = 1; }); var id = ppNewId(ids); c.list.push({ id: id, n: f.n, t: f.t }); c.use = 'p:' + id; }
+        }).then(function () { _ppNew = false; ppRedraw(me ? '「' + f.n + '」存好了' : '多了一段「' + f.n + '」，现在用它', 'ok'); });
+      }
+      else if (act === 'del' && seg) {
+        if (!phoneConfirm('删掉「' + seg.n + '」？')) return;
+        ppSave(function (c) { c.list = c.list.filter(function (x) { return x.id !== seg.id; }); if (c.use === 'p:' + seg.id) c.use = ''; })
+          .then(function () { ppRedraw('删掉了「' + seg.n + '」', 'ok'); });
+      }
+    });
+    ppInfoFill();
+  }
+  APP_CSS.push(
+    P + ' .tk-f select{height:32px;padding:0 8px;border:1px solid var(--line);border-radius:9px;background:#fff;color:var(--ink);font-size:13px;font-family:inherit;outline:none;width:100%;max-width:100%;',
+    '-webkit-text-fill-color:var(--ink);color-scheme:only light;text-overflow:ellipsis}',
+    P + ' .tk-f select:focus{border-color:var(--sky)}', P + ' .tk-f select:disabled{opacity:.55}',
+    P + ' .tk-ppcard .tk-f textarea{margin-top:5px}'
+  );
 
   // ─── 三处存放 ───
   // 这张卡是谁：头像文件名（酒馆里每张卡唯一）；拿不到退回卡名；没开卡（群聊 / 刚启动）就是 '_'
@@ -2928,7 +3085,7 @@
   function appNotesHtml(a) {
     var ids = APP_ORDER.filter(noteApp); if (!ids.length) return '';
     var notes = a.notes || {}, anyOn = ids.some(function (id) { return a.apps.indexOf(id) !== -1; });
-    return '<div class="tk-appnotes" id="' + NS + '-au-notes"><p class="tk-hint" id="' + NS + '-au-notehint"' + (anyOn ? '' : ' style="display:none"') + '>点亮的 app 下面可以写一两句它在这张卡里是什么样，手机找 AI 写这个 app 时会带上；不写就照平常的样子。</p>' +
+    return '<div class="tk-appnotes" id="' + NS + '-au-notes"><p class="tk-hint" id="' + NS + '-au-notehint"' + (anyOn ? '' : ' style="display:none"') + '>点亮的 app 下面可以写一两句它在这张卡里是什么样，手机找 AI 写这个 app 时会带上；不写就照平常的样子。想所有卡都用，写在设置的「手机提示词」里。</p>' +
       ids.map(function (id) {
         var nm = appName(APPS[id]), on = a.apps.indexOf(id) !== -1;
         return '<div class="tk-f tk-appnote" data-app="' + esc(id) + '"' + (on ? '' : ' style="display:none"') + '><label>「' + esc(nm) + '」在这张卡里是什么样（可以不写）</label>' +
@@ -4370,7 +4527,7 @@
       var mat = await fpMaterial();
       if (!mat.desc && !mat.wb && !mat.first) my.err = '这张卡没有介绍也没有世界书，手机没东西可读。可以点「加个联系人」自己加。';
       else {
-        var raw = await phoneGenerate(fpPrompt(mat), { raw: true, feature: '从这张卡里找人', board: false });
+        var raw = await phoneGenerate(fpPrompt(mat), { raw: true, feature: '从这张卡里找人', board: false, pp: false });
         my.raw = raw || '';
         if (!raw) my.err = 'AI 这次没回内容（接口出错、超时或者被拒了）。';
         else {
@@ -25156,7 +25313,7 @@
   }
 
   function renderSettings() {
-    var c = cfg;
+    var c = cfg; _ppNew = false;   // 手机提示词那一块：每次进设置都从「选着哪一段」开始，不停在写到一半的新的一段
     var src = c.source || 'openai';
     body().innerHTML =
       '<div class="tk-nav"><div class="tk-back" id="' + NS + '-back">‹</div><h2>' + esc(phoneName()) + '</h2><small>设置</small></div>' +
@@ -25192,6 +25349,8 @@
           '<p><b>手机自带</b>：手机用自己那段创作说明，又快又省；AI 要是不肯写，手机会用你的预设再问一次。<b>跟着预设</b>：改成带上你当前预设里开着的提示词，慢、费 token，回复格式也可能被预设带偏；自带的那段在你接的 AI 上不好使时再试它。</p>' +
           '<div class="tk-pills"><span class="tk-pill' + (c.preset !== true ? ' on' : '') + '" id="' + NS + '-pr-off">手机自带</span><span class="tk-pill' + (c.preset === true ? ' on' : '') + '" id="' + NS + '-pr-on">跟着预设</span></div>' +
         '</div>' +
+        ppCardHtml() +   // 手机提示词（12-08，§4b）：玩家写给手机的要求 / 一本世界书，所有卡通用
+
         '<div class="tk-card"><h3>手机读多少正文</h3>' +
           '<p>回消息、刷动态之前，手机先读正文最近这么多楼的原文（每楼最多 ' + STORY_FLOOR_MAX + ' 字；楼里有 &lt;content&gt; 就只读那一段，思维链、吐槽、弹幕不读）。人设另外从卡的世界书里拉，不用设。</p>' +
           '<div class="tk-pills" id="' + NS + '-plotn">' + PLOTN_CHOICES.map(function (n) { return '<span class="tk-pill' + (plotN() === n ? ' on' : '') + '" data-v="' + n + '">' + n + ' 楼</span>'; }).join('') + '</div>' +
@@ -25288,6 +25447,7 @@
     bindHowtoCard();
     if (typeof bindVoiceSettings === 'function') bindVoiceSettings();
     if (typeof bindAlbumSettings === 'function') bindAlbumSettings();
+    bindPpCard();
     $('rp-open').addEventListener('click', function () { openReport(); });
     $('rf-log').addEventListener('click', rfLogView);
     $('pr-on').addEventListener('click', function () { var f = readForm(); f.preset = true; saveCfg(f); $('pr-on').classList.add('on'); $('pr-off').classList.remove('on'); });
@@ -28002,7 +28162,7 @@
     o = o || {};
     var floor = curFloor(), mat = await cardMaterial(batch, o.extra), raw = '', ext = o.extra || [];
     batch = mat.order;
-    try { raw = await phoneGenerate(cardPrompt(mat), { raw: true, mainApi: true, noWatch: true, board: false, feature: '人物小卡' }); } catch (e) { raw = ''; }   // 小黑板不带：小卡是这个人长期的样子，不记一时的事
+    try { raw = await phoneGenerate(cardPrompt(mat), { raw: true, mainApi: true, noWatch: true, board: false, pp: false, feature: '人物小卡' }); } catch (e) { raw = ''; }   // 玩家的手机提示词也不带：小卡是整理资料，要求在写内容的那一次带   // 小黑板不带：小卡是这个人长期的样子，不记一时的事
     var got = raw ? cardParse(raw, batch) : {};
     if (raw && !Object.keys(got).length) console.log('[狸猫机] 人物小卡：回来的内容里没认出谁的小卡，模型原话（前 600 字）：', raw.slice(0, 600));
     var ok = [], bad = [], fm = flatMap(mat.flat);
@@ -30534,6 +30694,7 @@
       bbList: function () { return bbList(); }, bbAdd: bbAdd, bbBlock: bbBlock, bbRound: bbRound, BB: { MAX: BB_MAX, CHARS: BB_CHARS, LINE: BB_LINE },
       applyInbox: applyInbox, restoreInbox: restoreInbox, purgeInboxAbove: purgeInboxAbove, clearChatOf: clearChatOf, queueRich: queueRich, recallMsg: recallMsg,
       replyPrivate: replyPrivate, replyGroup: replyGroup, appNote: appNote, appNoteBlock: appNoteBlock, notesCfgOf: notesCfgOf, savePlayerCfg: savePlayerCfg,
+      ppCfg: ppCfg, ppCfgOf: ppCfgOf, ppSave: ppSave, ppBlock: ppBlock, ppWbRead: ppWbRead, ppWbNames: ppWbNames, PP: { KEY: PP_KEY, MAX: PP_MAX, HEAD: PP_HEAD, NAME_MAX: PP_NAME_MAX, LIST_MAX: PP_LIST_MAX },   // 手机提示词（12-08）
       altOf: altOf, altList: altList, altPrompt: altPrompt, altInjText: altInjText,   // 小号（1.21.11）
       cfgDefaults: cfgDefaults, writeCardCfg: writeCardCfg, STORY_NOW_HEAD: STORY_NOW_HEAD, WATCH_PER_CALL: WATCH_PER_CALL,
       watchAdopt: watchAdopt, watchCancelAdopt: watchCancelAdopt, watchArm: watchArm, wAd: function () { return { id: _wAd.id, gen: _wAd.gen ? JSON.parse(JSON.stringify(_wAd.gen)) : null, everStart: _wAd.everStart, loose: _wAd.loose }; },
