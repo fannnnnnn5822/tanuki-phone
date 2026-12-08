@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.22.3';
+  var VERSION = '1.22.4';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -23916,12 +23916,16 @@
   //   工作流用酒馆自带的 Default_Comfy_Workflow.json，经酒馆后台 /api/sd/comfy/*（地址由我们带过去，不碰酒馆「图像生成」的设置，也不怕跨域）。想用自己工作流的走 stcomfy
   // baibai（12-08，Fan 点头）：兼容柏宝绘的公开出图接口（全局 STBaiBaiImage，在酒馆页面上）。用柏宝绘里设好的接口画（NAI 或 ComfyUI 工作流），手机里不填地址、密钥、模型；
   //   画风串照常拼在前面；不想要的只在它用 ComfyUI 时交过去（NAI 用玩家在柏宝绘里自己那套）；只要回来的图（save: false，不进柏宝绘图库），后面照相册的流程存
-  var AL_BACKENDS = ['nai', 'stnai', 'comfy', 'stcomfy', 'baibai', 'openai', 'gemini'];
-  var AL_BK_CN = { nai: 'NovelAI 格式（官方 / 公益站）', stnai: '酒馆里存的 NovelAI', comfy: '本地 ComfyUI（填地址）', stcomfy: '酒馆里配的 ComfyUI', baibai: '用柏宝绘画', openai: 'OpenAI 格式', gemini: 'Gemini' };
+  // chatu8（12-08）：交给智绘姬（st-chatu8）画。它没有对外接口，借酒馆自己的事件喊它：generate-image-request 带 { id, prompt, width, height, negative_prompt }，
+  //   等 generate-image-response 里同一个 id 的那一张回来。用智绘姬里设好的模式画（NovelAI / SD / ComfyUI / RunningHub / Banana），手机里不填地址、密钥、模型；
+  //   它会照自己的设置再加固定提示词、质量词、角色管理的替换，我们的画风串照常拼在前面（它默认的固定提示词是空的，不拼就没画风了）；
+  //   不想要的交过去它是接在自己那套后面（不是换掉），所以照交。它的代码一行不抄，只走事件
+  var AL_BACKENDS = ['nai', 'stnai', 'comfy', 'stcomfy', 'baibai', 'chatu8', 'openai', 'gemini'];
+  var AL_BK_CN = { nai: 'NovelAI 格式（官方 / 公益站）', stnai: '酒馆里存的 NovelAI', comfy: '本地 ComfyUI（填地址）', stcomfy: '酒馆里配的 ComfyUI', baibai: '用柏宝绘画', chatu8: '用智绘姬画', openai: 'OpenAI 格式', gemini: 'Gemini' };
   var AL_COMFY_URL = 'http://127.0.0.1:8188';
-  function alStBk(b) { return b === 'stnai' || b === 'stcomfy' || b === 'baibai'; }   // 借酒馆 / 柏宝绘的：手机里不填地址和密钥
-  var AL_HINT = { nai: '留空＝NovelAI 官网。公益站填站上给的地址，比如 https://latent.moe/api/novelai', stnai: '', comfy: '留空＝http://127.0.0.1:8188（ComfyUI 和酒馆在同一台电脑上）', stcomfy: '', baibai: '', openai: '留空＝OpenAI 官网；中转站填中转地址', gemini: '留空＝Google 官网' };
-  var AL_MH = { nai: '留空＝nai-diffusion-4-5-full，也可以填 nai-diffusion-5-full（公益站一般只有一个模型，填什么都行）', stnai: '留空＝nai-diffusion-4-5-full', comfy: '点「读模型」从 ComfyUI 里挑；留空＝用读到的第一个', stcomfy: '', baibai: '', openai: '留空＝gpt-image-1', gemini: '留空＝gemini-2.5-flash-image' };
+  function alStBk(b) { return b === 'stnai' || b === 'stcomfy' || b === 'baibai' || b === 'chatu8'; }   // 借酒馆 / 柏宝绘 / 智绘姬的：手机里不填地址和密钥
+  var AL_HINT = { nai: '留空＝NovelAI 官网。公益站填站上给的地址，比如 https://latent.moe/api/novelai', stnai: '', comfy: '留空＝http://127.0.0.1:8188（ComfyUI 和酒馆在同一台电脑上）', stcomfy: '', baibai: '', chatu8: '', openai: '留空＝OpenAI 官网；中转站填中转地址', gemini: '留空＝Google 官网' };
+  var AL_MH = { nai: '留空＝nai-diffusion-4-5-full，也可以填 nai-diffusion-5-full（公益站一般只有一个模型，填什么都行）', stnai: '留空＝nai-diffusion-4-5-full', comfy: '点「读模型」从 ComfyUI 里挑；留空＝用读到的第一个', stcomfy: '', baibai: '', chatu8: '', openai: '留空＝gpt-image-1', gemini: '留空＝gemini-2.5-flash-image' };
   // 柏宝绘：兼容柏宝绘的公开出图接口。只认 apiVersion 1；alBBWhy() 是画不了的原因（'' = 能画）：没装 / 版本对不上 / 它自己说的没配好的原因（reason 原样）
   function alBB() { try { var a = VIEW.STBaiBaiImage; return a && typeof a === 'object' ? a : null; } catch (e) { return null; } }
   function alBBOk() { var a = alBB(); return a && a.apiVersion === 1 && typeof a.generate === 'function' && typeof a.getBackendStatus === 'function' ? a : null; }
@@ -23942,6 +23946,68 @@
     if (code === 'rate_limited') return '柏宝绘那边被限流了（它已经自己等过、重试过了），过一会儿再画';
     if (code === 'backend_error') return '柏宝绘出图没成' + (msg ? '：' + msg : '') + '。多半是它的接口配置或网络的问题，立刻再点多半还是一样，去柏宝绘里看看';
     return '柏宝绘出图没成' + (msg ? '：' + msg.slice(0, 120) : '');
+  }
+  // 智绘姬（12-08）：装没装看酒馆有没有加载它的脚本（酒馆给扩展的 <script> 地址里有 third-party/st-chatu8）；开没开、用什么画看它存在酒馆扩展设置里的那一份，
+  //   和它自己接不接画图请求的条件一样：「启用插件」勾上、「模式」选了一个。alCZWhy() 是画不了的原因（'' = 能画）
+  var AL_CZ = 'st-chatu8', AL_CZ_MS = 330000;   // 它自己等 NovelAI 300 秒，我们多等半分钟
+  var AL_CZ_MODE = { novelai: 'NovelAI', sd: 'SD', comfyui: 'ComfyUI', runninghub: 'RunningHub', banana: 'Banana / Grok' };
+  var _alCZ = {};   // 正在等的几张：id → 换聊天时叫的那个函数
+  function alCZCtx() { try { return VIEW.SillyTavern && VIEW.SillyTavern.getContext ? VIEW.SillyTavern.getContext() : null; } catch (e) { return null; } }
+  function alCZSet() { try { var x = alCZCtx(), s = x && x.extensionSettings && x.extensionSettings[AL_CZ]; return s && typeof s === 'object' ? s : null; } catch (e) { return null; } }
+  function alCZEv() { try { var x = alCZCtx(), ev = x && x.eventSource; return ev && typeof ev.on === 'function' && typeof ev.emit === 'function' && typeof ev.removeListener === 'function' ? ev : null; } catch (e) { return null; } }
+  function alCZOn() { try { return !!DOC.querySelector('script[src*="/third-party/' + AL_CZ + '"]'); } catch (e) { return false; } }
+  function alCZWhy() {
+    var s = alCZSet();
+    if (!alCZOn()) {   // 酒馆没加载它：停用了（扩展管理里关掉的）还是没装（设置可能是以前装过留下的）
+      var dis = []; try { dis = alCZCtx().extensionSettings.disabledExtensions || []; } catch (e) {}
+      return s && dis.some(function (x) { return String(x).indexOf('third-party/' + AL_CZ) === 0; }) ? '智绘姬在酒馆的「扩展」里停用了：把它打开，刷新一下酒馆' : '没装智绘姬';
+    }
+    if (!s || !alCZEv()) return '智绘姬还没启动好，刷新一下酒馆再试';
+    if (!(s.scriptEnabled === true || s.scriptEnabled === 'true')) return '智绘姬还没打开：在它的主要设置里勾上「启用插件」';
+    if (!AL_CZ_MODE[s.mode]) return '智绘姬还没选用什么画：在它的主要设置里选一个「模式」';
+    if (s.mode === 'novelai' && (!String(s.novelaiApi || '').trim() || s.novelaiApi === '000000')) return '智绘姬里 NovelAI 的 API Key 还没填';   // 只看填没填（它没填时存的是 000000）
+    return '';
+  }
+  // 拍照 / 冲洗 / 画的时候说给玩家听的：上面那几句本来就带着「智绘姬」，原样说；只有没装的多说一句怎么办
+  function alCZSay(w) { return w === '没装智绘姬' ? '没装智绘姬（或者它还没启动好）：装好再画，或者在相册的画图设置里换一个接口' : w; }
+  function alCZFmt(s) { var m = s && s.mode; return m === 'novelai' ? 'nai' : m === 'banana' ? 'plain' : 'comfy'; }   // 权重照它这一家的写法（Banana 是 OpenAI / Gemini 那一路，不认权重）
+  // 喊智绘姬画一张 → { data, seed: 0 }：先听回音再喊（它可能当场就回），只认同一个 id；回来、出错、超时、换聊天都把监听摘掉
+  //   超时也喊一声取消（st_chatu8_cancel_novelai_task 带我们的 id）。它 3.2.4 认的是它自己任务单里的编号，这一声目前取消不了；
+  //   不带编号的那一声会把它手上所有 NovelAI 的活一起取消（玩家自己在正文里画的也算），不发
+  //   换聊天：拍照 / 冲洗 / 翻糖主页照（画的时候 _al.busy 有值，跟着聊天走）不等了，交回一张空的——叫的人先看聊天换没换，换了就当没画（和别的接口一样）；画风样图不跟聊天，照样等
+  function alCZAsk(q) {
+    var ev = alCZEv(), bound = !!_al.busy;
+    return new Promise(function (res, rej) {
+      var t = 0, over = false, onRes = null;
+      var end = function () { over = true; if (t) clearTimeout(t); delete _alCZ[q.id]; try { ev.removeListener('generate-image-response', onRes); } catch (e) {} };
+      var cancel = function () { try { var p = ev.emit('st_chatu8_cancel_novelai_task', { taskId: q.id }); if (p && p.catch) p.catch(function () {}); } catch (e) {} };
+      onRes = function (d) {
+        if (over || !d || String(d.id) !== q.id) return;   // 别的那一张（它自己在正文里画的、别的扩展要的）不管
+        end();
+        if (!d.success) { var m = String(d.error || '').replace(/\s+/g, ' ').trim().slice(0, 120); rej(new Error(d.cancelled ? '智绘姬那边把这一张取消了，再点一次试试' : '智绘姬出图没成' + (m ? '：' + m : '') + '。多半是它的设置或网络的问题，立刻再点多半还是一样，去智绘姬的日志里看看')); return; }
+        alCZImg(d).then(function (u) { res({ data: u, seed: 0 }); }, rej);
+      };
+      _alCZ[q.id] = function () { if (!bound || over) return; end(); cancel(); res({ data: '', seed: 0 }); };
+      ev.on('generate-image-response', onRes);
+      t = setTimeout(function () { if (over) return; end(); cancel(); rej(new Error('智绘姬没回音：等了五分半钟，这一张还没回来。它可能还在排队或者卡住了，去智绘姬的任务管理里看看，过一会儿再点')); }, _al.czMs || AL_CZ_MS);   // czMs：测试台改短用
+      var lost = function (e) { if (!over) { end(); rej(new Error('智绘姬没接到这一张（' + ((e && e.message) || e) + '），刷新一下酒馆再试')); } };   // 喊不出去（当场抛错 / 回来就是失败）：不干等
+      try { var p = ev.emit('generate-image-request', q); if (p && p.catch) p.catch(lost); }
+      catch (e) { lost(e); }
+    });
+  }
+  // 回来的图：一般是 data URL（它的 NovelAI / SD / ComfyUI 都是）；Banana 可能回一个网址 → 拿回来变成 data URL；视频不要
+  async function alCZImg(d) {
+    var s = String(d.imageData || '');
+    if (d.isVideo || /^data:video\//i.test(s)) throw new Error('智绘姬回来的是一段视频，不是照片（看看它的设置里是不是开了视频）');
+    if (/^data:image\/[\w.+-]+;base64,/i.test(s)) return s;
+    if (/^(?:https?:|blob:|\/)/i.test(s)) {
+      var r = null; try { r = await VIEW.fetch(s); } catch (e) {}
+      if (!r || !r.ok) throw new Error('智绘姬画好了，可是图拿不回来' + (r ? '（HTTP ' + r.status + '）' : '') + '，再点一次试试');
+      var bl = await r.blob();
+      if (bl.type && !/^image\//i.test(bl.type)) throw new Error('智绘姬回来的不是图片');
+      return alB64(await bl.arrayBuffer(), bl.type || 'image/png');
+    }
+    throw new Error('智绘姬没回图片');
   }
   // 画风（每张都先放）：Anima / NovelAI 都认的质量词；玩家可以在设置里换
   var AL_STYLE = 'masterpiece, best quality, score_7, newest, year 2025';
@@ -24207,8 +24273,21 @@
     var url = c.url, w = size[0], h = size[1], askSeed = seed > 0 ? Math.floor(seed) : 0;   // 调用的人指定了种子（画风样图）
     seed = seed || Math.floor(Math.random() * 4294967295);
     var bbs = c.backend === 'baibai' ? alBBStatus() : null;   // 柏宝绘：它现在用 NAI 还是 ComfyUI，权重照那一家的写法
-    var fmt = c.backend === 'openai' || c.backend === 'gemini' ? 'plain' : c.backend === 'stcomfy' || c.backend === 'comfy' ? 'comfy' : c.backend === 'baibai' ? (bbs && bbs.backend === 'nai' ? 'nai' : 'comfy') : c.backend === 'nai' && /latent\.moe/i.test(url || '') ? 'anima' : 'nai';
+    var czs = c.backend === 'chatu8' ? alCZSet() : null;      // 智绘姬：它现在用哪个模式，权重照那一家的写法
+    var fmt = c.backend === 'openai' || c.backend === 'gemini' ? 'plain' : c.backend === 'stcomfy' || c.backend === 'comfy' ? 'comfy' : c.backend === 'baibai' ? (bbs && bbs.backend === 'nai' ? 'nai' : 'comfy') : c.backend === 'chatu8' ? alCZFmt(czs) : c.backend === 'nai' && /latent\.moe/i.test(url || '') ? 'anima' : 'nai';
     prompt = alSyntax(prompt, fmt); neg = alSyntax(neg, fmt);
+    if (c.backend === 'chatu8') {   // 智绘姬：尺寸照我们的竖 / 横 / 方交过去（它 Banana 模式只认自己设的尺寸）；种子它只认自己设的，画风样图也一样
+      var czw = alCZWhy(); if (czw) throw new Error(alCZSay(czw));
+      var zq = { id: 'tanuki-phone-' + Date.now().toString(36) + '-' + Math.floor(Math.random() * 1679616).toString(36), prompt: prompt, width: w, height: h };
+      if (neg) zq.negative_prompt = neg;
+      // 按人分开：它的 NovelAI 4 / 4.5 / 5 认「Scene Composition: 画风 + 画面; Character 1 Prompt: 一个人的长相 | centers: c3; …」（它自己的分角色写法），
+      //   和官方 NovelAI 那条一样：有长相的人一人一条、放正中（它默认让 AI 定位置，会把位置清掉）。别的模式它会把这几段拼回一整串，所以只在 NovelAI 4 以上用
+      if (split && split.base && (czs || {}).mode === 'novelai' && /nai-diffusion-[45]/.test(String(czs.novelaimode || ''))) {
+        var zc = (split.people || []).filter(function (p) { return p.looks; }).slice(0, AL_CHAR_MAX).map(function (p) { return alSyntax(alCharCaption(p.name, p.looks, split.tags), fmt).replace(/[;|]/g, ','); });
+        if (zc.length) zq.prompt = 'Scene Composition: ' + alSyntax(split.base, fmt).replace(/;/g, ',') + '; ' + zc.map(function (x, i) { return 'Character ' + (i + 1) + ' Prompt: ' + x + ' | centers: c3;'; }).join(' ');
+      }
+      return await alCZAsk(zq);
+    }
     if (c.backend === 'baibai') {   // 兼容柏宝绘的公开出图接口：竖 / 横交给它（方图按竖），不进它的图库，回来一张 data URL
       var bbw = alBBWhy(); if (bbw) throw new Error(bbw === '没装柏宝绘' ? '没装柏宝绘（或者它还没启动好）：装好再画，或者在相册的画图设置里换一个接口' : '柏宝绘还不能画：' + bbw);
       var bq = { prompt: prompt, size: w > h ? 'landscape' : 'portrait', save: false };
@@ -24425,6 +24504,7 @@
     var c = alCfg();
     if (!c) { alNeedCfg(recv ? '点一次「冲洗」' : '选中那段字点一次「📷 拍下来」'); return; }
     if (c.backend === 'baibai' && alBBWhy()) { alNote('柏宝绘还不能画：' + alBBWhy(), 'warning'); return; }   // 先说，别白花一次构图的请求
+    if (c.backend === 'chatu8' && alCZWhy()) { alNote(alCZSay(alCZWhy()), 'warning'); return; }   // 同上
     if (_al.busy) { alNote('上一张还在画，等它好了再拍', 'warning'); return; }
     if (generating) { alNote('手机正忙（有人在回消息），等它回完再拍', 'warning'); return; }
     sel = String(sel || '').trim().slice(0, AL_SEL_MAX); if (!sel) return;
@@ -24523,6 +24603,7 @@
     var c = alCfg(), given = alTagsOf(o.tags);
     if (!c) { alNeedCfg('点一次「冲洗」'); return null; }
     if (c.backend === 'baibai' && alBBWhy()) throw new Error('柏宝绘还不能画：' + alBBWhy());   // 先说，别白花一次构图的请求
+    if (c.backend === 'chatu8' && alCZWhy()) throw new Error(alCZSay(alCZWhy()));   // 同上
     if (_al.busy) throw new Error('相册那边还有一张在画，等它好了再冲');
     if (!given && generating) throw new Error('手机正忙（有人在回消息），等它回完再冲');
     var gen = _al.gen, raw = '', why = '', tags = given, mine = { fl: null, sel: String(o.label || o.name || ''), step: given ? '画图' : '构图', key: '' };
@@ -24881,21 +24962,24 @@
   function alSetInner(scope) {
     var c = alSaved() || alClean({}), st = alStBk(c.backend), cw = alComfyWhy(), sd = alSdCfg() || {};
     var bbOff = !alBBOk(), bbWhy = alBBWhy(), bbs = bbOff ? null : alBBStatus();   // 柏宝绘没装（或版本对不上）：那一项灰掉，旁边小字说原因
+    var czWhy = alCZWhy(), czOff = czWhy === '没装智绘姬', czs = czWhy ? null : alCZSet();   // 智绘姬没装：一样灰掉；装了画不了：能选，说明里说为什么
     return '<p>正文里选中一段字，旁边会浮出「📷 拍下来」：AI 先把这一段写成画面，再交给这里填的画图服务画成照片，放进「相册」。点了才画，一次一张。地址、密钥和画风存在这个酒馆的设置里（换浏览器、用手机开同一个酒馆也在），不进卡、不进聊天。</p>' +
       '<div class="tk-f"><label>接口</label><div class="tk-pills" id="' + NS + '-' + scope + '-bk">' + AL_BACKENDS.map(function (b) {
-        var off = b === 'baibai' && bbOff;
-        var pill = '<span class="tk-pill' + (c.backend === b ? ' on' : '') + (off ? ' al-pdis' : '') + '" data-v="' + b + '"' + (off ? ' aria-disabled="true" title="' + esc(bbWhy) + '"' : '') + '>' + esc(AL_BK_CN[b]) + '</span>';
-        return off ? '<span class="al-pgrp">' + pill + '<small class="al-pwhy">' + esc(bbWhy === '没装柏宝绘' ? '没装柏宝绘' : '柏宝绘版本对不上') + '</small></span>' : pill;   // 小字和那一项捆在一起，不被折到下一行
+        var off = b === 'baibai' && bbOff || b === 'chatu8' && czOff, why = b === 'chatu8' ? czWhy : bbWhy;
+        var pill = '<span class="tk-pill' + (c.backend === b ? ' on' : '') + (off ? ' al-pdis' : '') + '" data-v="' + b + '"' + (off ? ' aria-disabled="true" title="' + esc(why) + '"' : '') + '>' + esc(AL_BK_CN[b]) + '</span>';
+        return off ? '<span class="al-pgrp">' + pill + '<small class="al-pwhy">' + esc(b === 'chatu8' ? '没装智绘姬' : bbWhy === '没装柏宝绘' ? '没装柏宝绘' : '柏宝绘版本对不上') + '</small></span>' : pill;   // 小字和那一项捆在一起，不被折到下一行
       }).join('') + '</div></div>' +
       '<p class="tk-hint al-bbh"' + (c.backend === 'baibai' ? '' : ' hidden') + '>用柏宝绘里设好的接口画（NAI 或 ComfyUI 工作流），手机这边不用再填。' +
         (bbWhy ? '<br><b class="al-bad">' + esc(bbWhy) + '</b>' : bbs ? '<br>现在：' + (bbs.backend === 'nai' ? 'NAI' : 'ComfyUI') + (bbs.model ? (bbs.backend === 'nai' ? ' · 模型「' : ' · 工作流「') + esc(String(bbs.model)) + '」' : '') + (bbs.backend === 'nai' ? '（不想要的用柏宝绘里那套）' : '') : '') + '</p>' +
+      '<p class="tk-hint al-czh"' + (c.backend === 'chatu8' ? '' : ' hidden') + '>用智绘姬里设好的模式画（NovelAI、SD、ComfyUI 都行），手机这边不用再填。智绘姬自己的固定提示词、质量词也会加上。' +
+        (czWhy ? '<br><b class="al-bad">' + esc(czWhy) + '</b>' : czs ? '<br>现在：' + esc(AL_CZ_MODE[czs.mode]) + (czs.mode === 'novelai' && czs.novelaimode ? ' · 模型「' + esc(String(czs.novelaimode)) + '」' : '') + '，能画' : '') + '</p>' +
       '<p class="tk-hint al-stnh"' + (c.backend === 'stnai' ? '' : ' hidden') + '>用酒馆里存的 NovelAI 密钥（酒馆顶上「API 连接」→ NovelAI 那里填的），这里不用再填一遍。</p>' +
       '<p class="tk-hint al-stch"' + (c.backend === 'stcomfy' ? '' : ' hidden') + '>用酒馆「扩展 → 图像生成」里配的 ComfyUI：地址、工作流、模型都在那里改，那边能画出图，这里就能用。' +
         (cw ? '<br><b class="al-bad">' + esc(cw) + '</b>' : '<br>现在：工作流「' + esc(String(sd.comfy_workflow || '')) + '」' + (sd.model ? ' · 模型「' + esc(String(sd.model)) + '」' : '')) + '</p>' +
       '<div class="al-netf"' + (st ? ' hidden' : '') + '>' +
       '<div class="tk-f"><label>地址 <small class="al-h" data-h="url">' + esc(AL_HINT[c.backend]) + '</small></label><input id="' + NS + '-' + scope + '-url" value="' + esc(c.url) + '" autocomplete="off" name="tk-img-url"></div>' +
       '<div class="tk-f al-keyf"' + (c.backend === 'comfy' ? ' hidden' : '') + '><label>密钥 <small>站上 / 后台生成的 API key</small></label><input id="' + NS + '-' + scope + '-key" type="password" value="' + esc(c.key) + '" autocomplete="new-password" name="tk-img-key"></div></div>' +
-      '<div class="tk-f al-modf"' + (c.backend === 'stcomfy' || c.backend === 'baibai' ? ' hidden' : '') + '><label>模型 <small class="al-h" data-h="model">' + esc(AL_MH[c.backend]) + '</small></label><input id="' + NS + '-' + scope + '-model" value="' + esc(c.model) + '" autocomplete="off" name="tk-img-model" list="' + NS + '-' + scope + '-mlist"><datalist id="' + NS + '-' + scope + '-mlist"></datalist>' +
+      '<div class="tk-f al-modf"' + (c.backend === 'stcomfy' || c.backend === 'baibai' || c.backend === 'chatu8' ? ' hidden' : '') + '><label>模型 <small class="al-h" data-h="model">' + esc(AL_MH[c.backend]) + '</small></label><input id="' + NS + '-' + scope + '-model" value="' + esc(c.model) + '" autocomplete="off" name="tk-img-model" list="' + NS + '-' + scope + '-mlist"><datalist id="' + NS + '-' + scope + '-mlist"></datalist>' +
         '<div class="tk-btns al-cmbtn"' + (c.backend === 'comfy' ? '' : ' hidden') + '><button class="tk-btn" id="' + NS + '-' + scope + '-cmread">读模型（顺便试试连不连得上）</button></div></div>' +
       alStyleFld(scope, c) +
       '<div class="tk-f"><label>不想要的 <small>留空用默认</small></label><textarea id="' + NS + '-' + scope + '-neg" rows="2" placeholder="' + esc(AL_NEG) + '">' + esc(c.neg) + '</textarea></div>' +
@@ -24917,13 +25001,14 @@
     var bk = g('bk'); if (!bk) return;
     bk.querySelectorAll('.tk-pill').forEach(function (p) {
       p.addEventListener('click', function () {
-        if (p.classList.contains('al-pdis')) return;   // 柏宝绘没装：灰着，点不上
+        if (p.classList.contains('al-pdis')) return;   // 柏宝绘 / 智绘姬没装：灰着，点不上
         bk.querySelectorAll('.tk-pill').forEach(function (q) { q.classList.toggle('on', q === p); });
         var v = p.getAttribute('data-v'), card = bk.closest('.tk-card, .al-root');
         if (card) {
           var u = card.querySelector('.al-h[data-h=url]'), m = card.querySelector('.al-h[data-h=model]'), nf = card.querySelector('.al-netf'), sh = card.querySelector('.al-stnh'), ch = card.querySelector('.al-stch'), mf = card.querySelector('.al-modf'), bh = card.querySelector('.al-bbh');
           if (u) u.textContent = AL_HINT[v]; if (m) m.textContent = AL_MH[v];
-          if (nf) nf.hidden = alStBk(v); if (sh) sh.hidden = v !== 'stnai'; if (ch) ch.hidden = v !== 'stcomfy'; if (mf) mf.hidden = v === 'stcomfy' || v === 'baibai'; if (bh) bh.hidden = v !== 'baibai';
+          if (nf) nf.hidden = alStBk(v); if (sh) sh.hidden = v !== 'stnai'; if (ch) ch.hidden = v !== 'stcomfy'; if (mf) mf.hidden = v === 'stcomfy' || v === 'baibai' || v === 'chatu8'; if (bh) bh.hidden = v !== 'baibai';
+          var zh = card.querySelector('.al-czh'); if (zh) zh.hidden = v !== 'chatu8';
           var kf = card.querySelector('.al-keyf'), cb = card.querySelector('.al-cmbtn'); if (kf) kf.hidden = v === 'comfy'; if (cb) cb.hidden = v !== 'comfy';
         }
       });
@@ -24939,6 +25024,7 @@
       if (!alSave(c)) { note('存不进去', 'bad'); return; }
       if (c.backend === 'stcomfy') { var cw2 = alComfyWhy(); if (cw2) { note('存好了。不过' + cw2 + '，配好就能画', 'bad'); return; } }
       if (c.backend === 'baibai') { var bw2 = alBBWhy(); if (bw2) { note('存好了。不过' + bw2 + (bw2 === '没装柏宝绘' ? '，装好就能画' : ''), 'bad'); return; } }
+      if (c.backend === 'chatu8') { var zw2 = alCZWhy(); if (zw2) { note('存好了。不过' + zw2 + (zw2 === '没装智绘姬' ? '，装好就能画' : ''), 'bad'); return; } }
       if (c.backend !== 'stnai') { note('存好了。去正文选中一段字试试「📷 拍下来」', 'ok'); if (after) after(); return; }
       // 酒馆里还没存 NovelAI 的密钥：先说一声（这时不刷新这一页，免得这句话一闪就没）
       alNovelKey().then(function (has) {
@@ -25200,7 +25286,7 @@
   registerScreen('albumstyles', alStyles);
   registerScreen('albumstyle', alStyleEdit);
   // 换聊天：正在拍的那张作废（存档跟着聊天走，回来的图对不上这个聊天）
-  try { eventOn(tavern_events.CHAT_CHANGED, function () { _al.gen++; _al.busy = null; _al.err = ''; alCamHide(); }); } catch (e) {}
+  try { eventOn(tavern_events.CHAT_CHANGED, function () { _al.gen++; _al.busy = null; _al.err = ''; alCamHide(); Object.keys(_alCZ).forEach(function (k) { try { _alCZ[k](); } catch (e) {} }); }); } catch (e) {}   // 智绘姬那几张不再等（12-08）
 
   APP_CSS.push(
     P + ' .al-page{flex:1;min-height:0;display:flex;flex-direction:column}',
@@ -25248,6 +25334,7 @@
     P + ' .al-stch .al-bad,' + P + ' .al-bbh .al-bad{color:#b5424f;font-weight:600}',
     // 柏宝绘没装：那一项灰掉、点不上，旁边一行小字
     P + ' .al-bbh[hidden]{display:none}',
+    P + ' .al-czh[hidden]{display:none}', P + ' .al-czh .al-bad{color:#b5424f;font-weight:600}',   // 智绘姬那一行说明（12-08）：和柏宝绘的一样
     P + ' .tk-pill.al-pdis{opacity:.45;cursor:not-allowed;filter:grayscale(1)}',
     P + ' .tk-pills .al-pgrp{display:inline-flex;align-items:center;gap:5px}',
     P + ' .tk-pills .al-pwhy{font-size:11px;color:var(--ink2);white-space:nowrap}',
@@ -25297,7 +25384,7 @@
     '@keyframes ' + NS + '-alflash{0%,35%{box-shadow:inset 0 0 0 2px rgba(217,102,122,.75);background-color:rgba(247,160,140,.12)}100%{box-shadow:inset 0 0 0 2px transparent}}'
   );
   // 测试台用
-  try { if (typeof VIEW.__albumTestHook === 'function') VIEW.__albumTestHook({ parse: alParse, prompt: alPrompt, full: alFullPrompt, draw: alDraw, shoot: alShoot, list: alList, looks: alLooks, cfg: alCfg, unzip: alUnzip, state: _al, key: alKey, byKey: alByKey, portrait: albumPortrait, bbWhy: alBBWhy }); } catch (e) {}
+  try { if (typeof VIEW.__albumTestHook === 'function') VIEW.__albumTestHook({ parse: alParse, prompt: alPrompt, full: alFullPrompt, draw: alDraw, shoot: alShoot, list: alList, looks: alLooks, cfg: alCfg, unzip: alUnzip, state: _al, key: alKey, byKey: alByKey, portrait: albumPortrait, bbWhy: alBBWhy, czWhy: alCZWhy }); } catch (e) {}
   // <<< fragment:album
 
   // ══════════════════════════════════════
