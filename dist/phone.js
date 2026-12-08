@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.22.4';
+  var VERSION = '1.22.5';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -2225,6 +2225,7 @@
     var a = authorCfg(), out = { v: 1 };
     var n = cleanName(name); if (n) out.name = n;
     CFG_FIELDS.forEach(function (k) { out[k] = jclone(a[k]); });
+    if (out.tts && typeof ttsBake === 'function') out.tts = ttsBake(out.tts);   // 每个人的声音配的是音色库里的（lib:…，§4v 12-08）：写成真的音色 ID，别人导入没有这个库也能出声
     out.order = deskLayout();         // 桌面排列：写的是现在看到的样子（玩家没排过的话就是这张卡的默认）
     return out;
   }
@@ -5627,6 +5628,7 @@
   //    gday  哪个剧情日刷过（刷过就不再自己刷）；fday 哪个剧情日没刷出来（那天只等玩家点「再试一次」）
   //    sday  最近一次认到的剧情日（最后一楼没写日期时接着用它，不会因为一楼没日期就当成换了一天）
   //    quota {day, like, sup} 今天用掉的喜欢 / 超级喜欢
+  //    mixr  {who, det} 最近几批给过的身份 / 细节（卡里没人群池时现拼用，各留 SW_MIX_MEM 样，下一批尽量换别的；12-08）
   // ══════════════════════════════════════
   var SW_APP = '翻糖';          // app 叫什么只改这一行：桌面图标、页头、配对来路、提示词都读它
   var SW_N = 10;                // 一天刷出来几个人（一次调用写完）
@@ -5656,6 +5658,79 @@
     cfgGo: '开始刷', cfgOk: '好了', cfgNo: '算了', cfgBusy: '存着…', cfgErr: '没存上，再点一次试试',
     phMiss: '照片这次没连上，这一批先用卡片颜色'
   };
+
+  // ─── 卡里没有人群池（世界书没有「随机NPC / 群像」条目，或者条目里切不出类）：三堆料现拼人（12-08）───
+  // 料的出处和 Fan 的划改在 写卡/角色卡/狸猫机/4a草稿-翻糖人群/三堆料.md；不要哪一样，删掉那一行 / 那一个词就行。
+  // 每个人给 AI 两三样候选（来找什么两样、身份三样），AI 挑合得上的拼一个人，不用全用上。男女不进料，归「想刷到谁」管。
+  // 一批里：一个「心动位」（好看可爱、几乎挑不出毛病，来找什么只从暖的那几种里抽，不给细节）；约两个人只给来找什么，身份细节让 AI 照这个世界自己想；
+  // 两三个人带一两样细节候选，其余的人细节 AI 自己想或者不要。最近几批给过的身份 / 细节记在存档里，下一批尽量换别的。
+  // ① 来找什么：[说法, 权重, 心动位能用（1）]；常见的会重复，同一批里同一样最多给 SW_MIX_CAP 个人
+  var SW_MIX_SEEK = [
+    // 常见
+    ['认真找对象，想谈一段长久的', 12, 1],
+    ['先聊聊看，随缘', 10, 1],
+    ['找搭子：饭搭子、展搭子、旅行搭子、运动搭子，不急着谈', 8, 1],
+    ['奔着结婚来相亲：条件列得清清楚楚，家里在催', 6, 1],
+    ['situationship：不谈名分，不定义关系，合得来就见', 6, 1],
+    ['刚搬来这座城，谁都不认识', 5, 1],
+    ['约一次就好，直说不绕', 5],
+    // 少见
+    ['找 Sugar Daddy 或 Sugar Mommy：想被人照顾、要资助', 4],
+    ['找 Sugar Baby：有钱有闲，出钱买陪伴', 3],
+    ['拿交友软件找工作', 3],
+    ['拿交友软件招人', 3],
+    ['只想网聊不见面，找个半夜能说话的人', 3],
+    ['已婚或有对象，偷偷来的', 3],
+    ['推销、卖东西、拉人头：微商、健身课、砍一刀、卖闲置', 3],
+    ['找人帮一个具体的忙：壮胆、取报告、遛狗、试发明、借个安静地方', 3],
+    ['拿交友软件解决生活难题：找合租、找拼车', 2],
+    ['开放关系，和另一半一起来找第三个人', 2],
+    ['只匹配不说话，看到「配对成功」就满足了', 2],
+    ['简介写满「不约、颜控勿扰、左滑慢走」，其实是怕受伤', 2],
+    ['求一句好话：只要有人夸一句就开心', 2]
+  ];
+  // 稀有：每批每样先掷一次，一半机会进这一批的候选
+  var SW_MIX_SEEK_RARE = [
+    // ['刚分手或离婚，出来透口气', 2],   // Fan：大家不喜欢分手的，先不放（想要就去掉行首的 //）
+    ['找人假扮对象，应付家里过年', 2],
+    ['替别人挂的主页：替爷爷找棋友、替闺蜜、替猫狗找伴', 2],
+    ['来找人的：找初恋、找网吧失散的兄弟、找同姓', 2],
+    ['找同病相怜的人：病友、一样的怪毛病', 2],
+    ['来取材的：写小说、做调研，想找人采访', 2],
+    ['找人吵一架发泄', 2],
+    ['被困住了打发时间：暴雪困在服务区、离 deadline 还有 48 小时', 2],
+    ['骗子或托：照片太完美，三句话就要人加别的联系方式', 2],
+    ['拉人进群：读书会、打卡群、直销「事业」', 2],
+    ['装成另一个人聊天', 2]
+  ];
+  // ② 身份：一档一行 [这一档每样的权重, [身份…]]；精英那档加重（没照片时有钱人也常出现）
+  var SW_MIX_WHO = [
+    [4, ['集团继承人', '上市公司老板', '投行合伙人', '律所合伙人', '三甲医院外科主任', '民航机长', '医美诊所院长', '米其林餐厅侍酒师', '连锁餐饮老板', '拆迁收租的包租公或包租婆', '模特', '小有名气的演员']],   // 精英
+    [1, ['体制内小学老师', '律所律师', '金融民工', '程序员', '建筑设计师', '平面设计师', '银行柜员', '报关员', '电话客服主管', '危机公关', 'B 超室医生', '护士', '法院书记员', '化工研究院博士', '驻外工程会计', '中学教导主任', '中学历史老师', '幼儿园老师', '图书管理员', '仓库管理员', '消防指导员']],   // 上班的
+    [1, ['美甲店老板', '宠物店老板', '两爬宠物店店主', '川菜主厨', '烤肉店少东家', '社区超市老板', '生鲜供应链老板', '钢管厂老板', '创业公司小老板', '咖啡师', '健身教练', '美容院洗脸工', '金牌育儿嫂', '盲人推拿师', '法拍房中介，手里压着一套凶宅', '陵园销售', '殡仪馆遗体化妆师', '网文作者', '剧本杀主持人', '自由插画师', '美食摄影师', '潮牌买手', '大码女装设计师', '香港美食博主', '木偶戏传承人', '野生动物救助站兽医']],   // 手艺和小生意
+    [1, ['夜班出租车司机', '冷链大货车司机', '货运司机', '闪送员', '塔吊司机', '汽修厂学徒，晚上玩乐队', '便利店夜班店员', '酒店宴会灯光师', '退伍边防兵，现在跑越野车旅游线', '返乡包地种玉米的硕士', '渔船大副家的独生子女']],   // 卖力气、跑在路上的
+    [1, ['体院学生', '动画专业应届生', '文科研究生', '社会学博士', '测绘专业学生', '古筝专业学生', '护理系学生', '体育生', '专科生', '先锋话剧演员']],   // 还在读书的
+    [1, ['全职带娃的', '离异带孩子的单亲', '被逼生儿子的长媳', '两年没睡整觉的二胎家长', '刚出狱、跟不上这个世界的', '县城刚来的 18 岁', '外国留学生', '在中国待了好几年的外国程序员', '失业在家的', '刚从传销窝点翻墙跑出来的']],   // 人生拐弯处的
+    [1, ['退休英语老师', '丧偶的退休钳工', '退休地质勘探员', '内退的缉私警察', '退休调解员，爱旁听官司', '爱搞民间发明的退休技师']]   // 退休的
+  ];
+  // ③ 细节：一批里只有两三个人带，每人一两样候选
+  var SW_MIX_DET = [
+    // 身体
+    '坐轮椅', '听障，不语音只打字', '后天失明', '手心多汗', '脸盲', '重度路痴', '痛风', '两百斤，自己先开玩笑', '切胃后瘦了一半，皮还是松的', '刚植完发', '两年没睡过整觉', '刚做完一场大手术', '个子特别高或特别矮', '纹了满臂',
+    // 脑子里的
+    '疑病症，一点小事就脑补自己的葬礼', '对称强迫症', '在吃抗抑郁的药，主页上大方写了', '社恐', '失眠', '在戒酒',
+    // 口味和习惯
+    '香菜死敌', '吃素', '满肚子冷笑话', '说话还用十年前的流行语', '突然信了玄学，挂着生辰八字', '环保狂，随身带垃圾夹', '中文是看网络小说学的', '方言很重，普通话很烂',
+    // 家里和身边
+    '和爸妈住', '家里有个脾气暴躁的老人要照顾', '一个人养三只猫', '养了只九十斤的胖金毛', '养绿鬣蜥', '收藏二十双球鞋', '有信仰，周末去教会或寺庙', '复姓，常被问是不是日本人',
+    // 身份认同
+    '跨性别', '同性恋', '混血、少数民族或外国人，中文带口音'
+  ];
+  var SW_MIX_CAP = 3;       // 同一批里同一样「来找什么」最多给几个人
+  var SW_MIX_FREE = 0.2;    // 这么多比例的人只给「来找什么」，身份细节 AI 照这个世界自己想（十个里两个）
+  var SW_MIX_DETP = 0.25;   // 这么多比例的人带细节候选（十个里两三个）
+  var SW_MIX_MEM = 30;      // 最近给过的身份、细节各记多少样
+  var SW_MIX_OLD = 0.02;    // 记着的那些下一批的权重乘这个（相邻两批的身份候选平均重样不到半个）
 
   // ─── 主页照片的图库（从 SB / SD 卡搬来）───
   // 图库是我们自己的：photos.json 一张照片一行 {id, card, sex:'m'|'f'|'nn'(男娘), looks:'帅'|'路人', mommy, style:'photo'|'2.5d'|'anime', kind, desc, file}，
@@ -5953,22 +6028,25 @@
   // who：m 全是男的（约十个里一个路人长相）；f 全是女的（约二十个里一个男娘）；all 类名写明男女的照类名，其余一半一半。
   // 类名写明的性别和「想刷到谁」对不上的位置不放照片（照 SB：不拿别的性别的照片凑）。同一批不重复；牌堆里还没划的人正用着的不拿。
   // 先挑没划过的（微信先 classic / sd，WhatsApp 先 nyc）；全划过了挑最久以前划过的，那时偶尔放一个没照片的人；通讯录里有人在用的最后才挑
-  function swPickPhotos(pool, cats, n, who, ctx, rnd) {
+  // dream：心动位是第几个（12-08，现拼的批次才有；不给＝没有）：这个位置不当男娘、不当路人长相，最先挑，只拿不是路人长相的照片（有「帅」先用「帅」），
+  // 插画头像 / 假照片 / 只露一部分 / 只有宠物的实在没别的才用，也不会变成「没照片的人」
+  function swPickPhotos(pool, cats, n, who, ctx, rnd, dream) {
     rnd = rnd || Math.random; ctx = ctx || swPhCtx();
     pool = Array.isArray(pool) ? pool : [];
     var seen = ctx.seen || {}, inDeck = ctx.inDeck || {}, mine = ctx.mine || {}, home = ctx.home || {};
     var slots = [], i;
     for (i = 0; i < n; i++) slots.push({ cat: (cats && cats[i]) || '', want: '', plain: false, mommy: false, ph: null });
+    if (dream >= 0 && dream < n) slots[dream].dream = true;
     if (!pool.length || ['m', 'f', 'all'].indexOf(who) === -1) return slots;
     slots.forEach(function (sl) {
       var cs = swCatSex(sl.cat);
       sl.want = who === 'all' ? (cs || (rnd() < 0.5 ? 'm' : 'f')) : (cs && cs !== who ? '' : who);
       sl.mommy = sl.want === 'f' && SW_CAT_MOMMY_RE.test(sl.cat);
     });
-    var fs = slots.filter(function (sl) { return sl.want === 'f' && !sl.mommy; }), ms = slots.filter(function (sl) { return sl.want === 'm'; });
+    var fs = slots.filter(function (sl) { return sl.want === 'f' && !sl.mommy && !sl.dream; }), ms = slots.filter(function (sl) { return sl.want === 'm' && !sl.dream; });
     swShuffle(fs, rnd).slice(0, swRound(fs.length * SW_PH_NN, rnd)).forEach(function (sl) { sl.want = 'nn'; });
     swShuffle(ms, rnd).slice(0, swRound(ms.length * SW_PH_PLAIN, rnd)).forEach(function (sl) { sl.plain = true; });
-    function spec(sl) { return sl.want === 'nn' ? 3 : (sl.mommy ? 2 : (sl.plain ? 1 : 0)); }
+    function spec(sl) { return sl.dream ? 4 : (sl.want === 'nn' ? 3 : (sl.mommy ? 2 : (sl.plain ? 1 : 0))); }
     var used = {}, order = swShuffle(slots.slice(), rnd).sort(function (a, b) { return spec(b) - spec(a); });   // 挑剔的位置先挑
     order.forEach(function (sl) {
       if (!sl.want) return;
@@ -5980,6 +6058,11 @@
         var c2 = c.filter(function (e) { return (e.looks === '路人') === sl.plain; });
         if (c2.length || !sl.plain) c = c2;   // 路人的照片不够就给帅的；帅的位置不拿路人凑
       }
+      if (sl.dream) {   // 心动位（12-08）
+        c = c.filter(function (e) { return e.looks !== '路人'; });
+        var c3 = c.filter(function (e) { return !swPhOdd(e); }); if (c3.length) c = c3;
+        var c4 = c.filter(function (e) { return e.looks === '帅'; }); if (c4.length) c = c4;
+      }
       if (!c.length) return;
       var best = null, bk = null;
       c.forEach(function (e) {
@@ -5988,11 +6071,13 @@
         var key = t ? [t, pref, ts, hm, rnd()] : [0, pref, hm, 0, rnd()];   // 划过的里面挑最久以前划过的
         if (!bk || swKeyLess(key, bk)) { best = e; bk = key; }
       });
-      if (bk[0] > 0 && rnd() < SW_NOPHOTO_P) return;   // 没划过的照片用完了：偶尔放一个没照片的人
+      if (bk[0] > 0 && !sl.dream && rnd() < SW_NOPHOTO_P) return;   // 没划过的照片用完了：偶尔放一个没照片的人
       used[best.id] = 1; sl.ph = best;
     });
     return slots;
   }
+  // 照片不是 TA 本人的正脸（插画头像、假照片、只露一部分、只有宠物）：心动位不先拿这些（12-08）
+  function swPhOdd(e) { return e.style === 'anime' || /假照片|特写|只拍手|只有[猫狗]|只拍[猫狗]/.test(String(e.kind || '')); }
   // 照片后面的说明（喂给模型；照 SB 的 swipePhotoNotes）：男是女、插画头像 / 游戏画风 / 假照片 / 只露身体的一部分 / 只有宠物 / 男娘
   function swPhNotes(e, withSex) {
     var k = String((e && e.kind) || ''), out = [];
@@ -6015,6 +6100,7 @@
   }
   // 名单：第几个人从哪一类来、主页上放的是哪张照片（照 SB 的 swipePlan）
   function swPlanText(slots, hasPh) {
+    if (slots.some(function (sl) { return !!sl.mix; })) return swMixText(slots, hasPh);   // 卡里没人群池：每个人的料（12-08）
     var hasCat = slots.some(function (sl) { return !!sl.cat; });
     var head = '【这一批每个人' + (hasCat ? '从哪一类来' : '') + (hasCat && hasPh ? '、' : '') + (hasPh ? '主页上放的是哪张照片' : '') + (hasCat ? '（类名就是上面素材里的小标题）' : '') + '】\n';
     return head + slots.map(function (sl, i) {
@@ -6026,6 +6112,23 @@
         line += '\n  照片：' + (e ? swPhDesc(e) + (nt.length ? '\n  （' + nt.join('；') + '）' : '')
           : '没放照片——主页上没有照片，' + (sl.want === 'm' || sl.want === 'f' ? '这个人是' + (sl.want === 'm' ? '男性' : '女性') + '，' : '') +
             (c ? '照类别现想' : '人自己现想') + '；可以让主页露出 TA 为什么不放');
+      }
+      return line;
+    }).join('\n');
+  }
+  // 现拼的名单（12-08）：【序号】来找什么：A / B；身份：X / Y / Z；细节：P / Q。没给身份的＝这个人照这个世界自己想；心动位多一句；有照片的批次照旧跟一行照片
+  var SW_MIX_DREAM = '这个人要让人一眼心动：好看，可爱，几乎挑不出毛病';
+  function swMixText(slots, hasPh) {
+    return '【这一批每个人的料' + (hasPh ? '、主页上放的是哪张照片' : '') + '】\n' + slots.map(function (sl, i) {
+      var m = sl.mix || { seek: [], who: [], det: [] }, e = sl.ph, line = '【' + (i + 1) + '】来找什么：' + m.seek.join(' / ');
+      if (m.who.length) line += '；身份：' + m.who.join(' / ') + (e ? '（和照片对得上才用，不然照照片想）' : '');
+      else line += '；这个人照' + (e ? '照片和' : '') + '这个世界自己想';
+      if (m.det.length) line += '；细节：' + m.det.join(' / ');
+      if (m.dream) line += '；' + SW_MIX_DREAM;
+      if (hasPh) {
+        var nt = e ? swPhNotes(e, true) : [];
+        line += '\n  照片：' + (e ? swPhDesc(e) + (nt.length ? '\n  （' + nt.join('；') + '）' : '')
+          : '没放照片——主页上没有照片，' + (sl.want === 'm' || sl.want === 'f' ? '这个人是' + (sl.want === 'm' ? '男性' : '女性') + '，' : '') + '照这一行现想；可以让主页露出 TA 为什么不放');
       }
       return line;
     }).join('\n');
@@ -6579,6 +6682,7 @@
           d.forEach(function (x) { if (x && x.id) ids[x.id] = 1; });
           s.deck = d.concat(list.filter(function (x) { return !ids[x.id]; }));
           s.gday = day; delete s.fday;
+          if (b.mix) s.mixr = swMixMem(s.mixr, b.mix);   // 现拼的：这一批给过的身份 / 细节记下，下一批换别的（12-08）
         });
         _sw.strict = false;
         if (!swOnPage()) { _sw.fresh = list.length; if (isOpen() && currentScreen === 'desk') showScreen('desk'); }
@@ -6665,6 +6769,65 @@
     for (var s = out.length - 1; s > 0; s--) { var j = Math.floor(rnd() * (s + 1)), tmp = out[s]; out[s] = out[j]; out[j] = tmp; }
     return out;
   }
+  // ─── 卡里没人群池：三堆料现拼（12-08，料在文件开头 SW_MIX_*）───
+  // 从 bag 里按权重不放回抽 k 样；wf(那一样) 给这一次的权重（0＝这次不抽）
+  function swMixDraw(bag, k, rnd, wf) {
+    var out = [], left = bag.slice();
+    while (out.length < k && left.length) {
+      var ws = left.map(wf), tot = 0, at = -1, i;
+      for (i = 0; i < ws.length; i++) tot += ws[i];
+      if (!(tot > 0)) break;
+      var x = rnd() * tot;
+      for (i = 0; i < ws.length; i++) if (ws[i] > 0) { at = i; x -= ws[i]; if (x < 0) break; }
+      out.push(left.splice(at, 1)[0]);
+    }
+    return out;
+  }
+  // 一批 n 个人各配一份料 → [{seek:[两样], who:[三样 / 空＝照这个世界自己想], det:[一两样 / 空], dream:心动位}]
+  // 心动位一个（随机位置，来找什么只抽暖的那几种，不给细节）；约 SW_MIX_FREE 的人只给来找什么；约 SW_MIX_DETP 的人带细节。
+  // 来找什么：稀有的每批每样先掷一次；同一样一批最多给 SW_MIX_CAP 个人。身份 / 细节：同一批里尽量不重样，mem（存档里的 mixr）记着的最近给过的几乎不再出
+  function swMixPlan(n, rnd, mem) {
+    rnd = rnd || Math.random; mem = (mem && typeof mem === 'object') ? mem : {};
+    var seek = SW_MIX_SEEK.concat(SW_MIX_SEEK_RARE.filter(function () { return rnd() < 0.5; }));
+    var warm = seek.some(function (s) { return !!s[2]; });
+    var who = [], det = SW_MIX_DET.map(function (t) { return [t, 1]; });
+    SW_MIX_WHO.forEach(function (g) { g[1].forEach(function (t) { who.push([t, g[0]]); }); });
+    var oldW = {}, oldD = {}, cnt = {}, usedW = {}, usedD = {}, i;
+    (Array.isArray(mem.who) ? mem.who : []).forEach(function (t) { oldW[t] = 1; });
+    (Array.isArray(mem.det) ? mem.det : []).forEach(function (t) { oldD[t] = 1; });
+    var out = [], idx = [];
+    for (i = 0; i < n; i++) { out.push({ seek: [], who: [], det: [], dream: false }); idx.push(i); }
+    if (!n) return out;
+    var dream = Math.floor(rnd() * n);
+    out[dream].dream = true;
+    var rest = swShuffle(idx.filter(function (k) { return k !== dream; }), rnd);
+    var free = rest.slice(0, swRound(n * SW_MIX_FREE, rnd)), dets = rest.slice(free.length, free.length + swRound(n * SW_MIX_DETP, rnd));
+    // 身份 / 细节：这一批别人用过的不给；最近几批给过的权重乘 SW_MIX_OLD；料不够（划掉太多）才拿这一批用过的补
+    function pick(bag, k, used, old) {
+      var got = swMixDraw(bag, k, rnd, function (x) { return used[x[0]] ? 0 : x[1] * (old[x[0]] ? SW_MIX_OLD : 1); });
+      if (got.length < k) got = got.concat(swMixDraw(bag.filter(function (x) { return got.indexOf(x) === -1; }), k - got.length, rnd, function (x) { return x[1]; }));
+      return got.map(function (x) { used[x[0]] = 1; return x[0]; });
+    }
+    [dream].concat(idx.filter(function (k) { return k !== dream; })).forEach(function (k) {   // 心动位先抽（暖的那几种不会先被别人用满）
+      var sl = out[k];
+      sl.seek = swMixDraw(seek, 2, rnd, function (s) { return (cnt[s[0]] || 0) >= SW_MIX_CAP || (sl.dream && warm && !s[2]) ? 0 : s[1]; }).map(function (s) { cnt[s[0]] = (cnt[s[0]] || 0) + 1; return s[0]; });
+      if (free.indexOf(k) === -1) sl.who = pick(who, 3, usedW, oldW);
+      if (dets.indexOf(k) !== -1) sl.det = pick(det, rnd() < 0.5 ? 1 : 2, usedD, oldD);
+    });
+    return out;
+  }
+  // 这一批给过的身份 / 细节记进存档（各留最近 SW_MIX_MEM 样；同一样又给了挪到最后）
+  function swMixMem(old, plan) {
+    old = (old && typeof old === 'object') ? old : {};
+    function keep(a, add) {
+      var all = (Array.isArray(a) ? a : []).concat(add).filter(function (x) { return typeof x === 'string'; }), out = [];
+      for (var i = all.length - 1; i >= 0 && out.length < SW_MIX_MEM; i--) if (out.indexOf(all[i]) === -1) out.unshift(all[i]);
+      return out;
+    }
+    var w = [], d = [];
+    (plan || []).forEach(function (m) { w = w.concat(m.who || []); d = d.concat(m.det || []); });
+    return { who: keep(old.who, w), det: keep(old.det, d) };
+  }
   function swShort(t) { return String(t || '').replace(/[（(].*$/, '').replace(/\*/g, '').trim().slice(0, 30) || String(t || '').slice(0, 30); }
   // 群像条目开头那几行说明（去掉触发词那行）+ 反扁平 / 铁律那一节
   function swPoolIntro(text) {
@@ -6679,7 +6842,7 @@
     var es = [];
     try { es = await wbEntries(); } catch (e) {}
     var on = (es || []).filter(function (e) { return e && e.enabled !== false && String(e.content || '').trim(); });
-    var out = { world: '', pool: '', plan: [] }, pool = null, i;
+    var out = { world: '', pool: '', plan: [], mix: [] }, pool = null, i;
     for (i = 0; i < on.length; i++) if (SW_POOL_RE.test(String(on[i].name || ''))) { pool = on[i]; break; }
     var left = SW_WB_MAX;
     if (pool) {
@@ -6695,6 +6858,7 @@
       out.pool = swClip(out.pool, 800);
       left -= out.pool.length;
     }
+    if (!out.plan.length) out.mix = swMixPlan(SW_N, null, swData().mixr);   // 没有人群池 / 切不出类：三堆料现拼（12-08）
     // 世界观：按条目名挑（世界观 > 背景 / 总览 > 城市 / 地点 > 社会 / 风俗），最多两段；名字都对不上就拿两条常驻（蓝灯）条目
     var cand = on.filter(function (e) { var n = String(e.name || ''); return e !== pool && !SW_SKIP_RE.test(n) && !SW_POOL_RE.test(n); });
     var ranked = [];
@@ -6732,15 +6896,25 @@
     '照片后面括号里有说明的（插画头像、假照片、只露身体的一部分、只有宠物、男娘），照说明写，这些人放这样的照片本身就是 TA 的一部分。';
   // 12-08 相册能画的时候多要的一栏「画面」（照 alPortraitPrompt 的要求，缩成一句）：存进 p.pt，冲洗 / AI 现画直接拿它画，不再一张一张找 AI
   var SW_PT_HOW = '先写 solo 和 1girl 或 1boy，再写长相（发型发色、眼睛、身材、看着多大）、穿着、表情、在哪里拍的、光线，都贴着这个人；构图是交友软件的主页照：只有 TA 一个人、上半身或半身、看着镜头。照片里的人是成年人，拍照的手机不在画里，最后写 safe。';
+  // 卡里没人群池、三堆料现拼时，代替「让 N 个人……彼此拉开」那一句（12-08）
+  function swMixHow() {
+    return '下面名单上给每个人备了几样料，只是参考，这个世界和这个人优先：每一行挑合得上的拼成一个可信的人，用不上的就放着，拼不起来就顺着这个方向自己想。' +
+      '名单上没给身份、细节的，照这个世界自己想；细节可以是一件贴着 TA 的真实小事，也可以没有。' +
+      'TA 来找什么，从自我介绍和问答里透出来；骗子、偷偷来的已婚的、来招人的这一类藏着，留给{{user}}自己看出来。' +
+      '故事不在现代（古代、奇幻、末世……），料就换成这个世界里对应的样子。' +
+      '别的人放开想，好看的、有意思的都可以有；' + SW_N + ' 个人年龄拉开，年龄跟着挑中的身份走（挑了退休的就是退休的年纪），放在一起像随手划到的一串陌生人。';
+  }
   async function swPrompt(strict, pool) { return (await swBuild(strict, pool)).prompt; }
-  // pool：图库（swPhPool 拉回来的）；给了就先按「想刷到谁」给每个位置挑照片，名单里写照片说明。返回 {prompt, slots（没照片＝null）}
+  // pool：图库（swPhPool 拉回来的）；给了就先按「想刷到谁」给每个位置挑照片，名单里写照片说明。返回 {prompt, slots（没照片＝null）, mix（现拼的料，没有＝null）}
   async function swBuild(strict, pool) {
-    var w = await swWorld(), cfg = swCfg(), slots = null, hasPh = false;
+    var w = await swWorld(), cfg = swCfg(), slots = null, hasPh = false, mix = w.mix.length > 0, dream = -1;
+    if (mix) w.mix.forEach(function (m, i) { if (m.dream) dream = i; });
     if (pool && pool.length && cfg.who) {
-      slots = swPickPhotos(pool, w.plan, SW_N, cfg.who);
+      slots = mix ? swPickPhotos(pool, w.plan, SW_N, cfg.who, null, null, dream) : swPickPhotos(pool, w.plan, SW_N, cfg.who);   // 心动位拿好看的照片（12-08）
       hasPh = slots.some(function (x) { return !!x.ph; });
       if (!hasPh) slots = null;
     }
+    if (slots && mix) slots.forEach(function (sl, i) { sl.mix = w.mix[i]; });
     // 画面（12-08）：相册能画才要，没图库照片的人才要——这一批都没照片＝每个人都写（照「照片」那一栏画）；有照片的批次只给名单上「没放照片」的。相册画不了时提示词和以前一字不差
     var draw = swDrawOn(), ptAll = draw && !hasPh, pt = ptAll || (draw && hasPh && slots.some(function (x) { return !x.ph; }));
     var ptLine = !pt ? '' : '- 画面：' + (ptAll ? '给画图用的英文 danbooru 标签，逗号隔开，画的是「照片」那一栏那张（要看得见 TA 本人）：'
@@ -6753,15 +6927,15 @@
     var ctx = mainContext(SW_CTX_MAX); if (ctx.length > SW_CTX_MAX) ctx = '…' + ctx.slice(-SW_CTX_MAX);
     var known = swNames(CONTACTS.concat(EXTRAS, dynContacts()).map(function (c) { return c && c.name ? c.name + (c.relation ? '（' + c.relation + '）' : '') : ''; }), 40);
     var seen = swNames(swHist().map(function (h) { return h.p; }).concat(swDeck()).map(function (p) { return p && p.name ? p.name + (p.job ? '（' + String(p.job).slice(0, 16) + '）' : '') : ''; }), 30);
-    var rows = slots || w.plan.map(function (c) { return { cat: c }; });
-    var plan = rows.length ? swPlanText(rows, hasPh) : '';   // 名单：每个人从哪一类来（+ 主页上放的是哪张照片）
-    return { slots: slots, prompt: '你在给交友 app「' + SW_APP + '」写一批主页。' + SW_APP + ' 是这个故事世界里的交友 app：人们在上面挂主页、左滑右滑找对象。{{user}}正在刷，划到的是一个个住在附近的陌生人。\n\n' +
+    var rows = slots || (mix ? w.mix.map(function (m) { return { cat: '', mix: m }; }) : w.plan.map(function (c) { return { cat: c }; }));
+    var plan = rows.length ? swPlanText(rows, hasPh) : '';   // 名单：每个人从哪一类来 / 现拼的料（+ 主页上放的是哪张照片）
+    return { slots: slots, mix: mix ? w.mix : null, prompt: '你在给交友 app「' + SW_APP + '」写一批主页。' + SW_APP + ' 是这个故事世界里的交友 app：人们在上面挂主页、左滑右滑找对象。{{user}}正在刷，划到的是一个个住在附近的陌生人。\n\n' +
       '这一批写 ' + SW_N + ' 个人。他们都生活在这个故事的世界里——同一个时代、同一片地方，职业、说话的腔调、在意的事都贴着这个世界；从下面的世界设定和最近的剧情里推想，会在这种 app 上挂主页的是些什么人。' +
-      '让 ' + SW_N + ' 个人在年龄、出身、职业、性格、想要的关系上彼此拉开：认真找对象的、想交个朋友的、刚分手出来散心的、一看就不太靠谱的都可以有，放在一起像随手划到的一串陌生人。' +
+      (mix ? swMixHow() : '让 ' + SW_N + ' 个人在年龄、出身、职业、性格、想要的关系上彼此拉开：认真找对象的、想交个朋友的、一看就不太靠谱的都可以有，放在一起像随手划到的一串陌生人。') +   // 12-08 去掉「刚分手出来散心的」（Fan：玩家不喜欢分手的）
       swWhoLine(cfg.who, nn) + '主页是写给所有人看的，只写 TA 自己的事。\n\n' +
       (hasPh ? SW_PH_GUIDE + '\n\n' : '') +
       '每一栏怎么写：\n' +
-      '- 类别：' + (w.plan.length ? '照抄名单里给这个人的类名。' : '给 TA 一个简短的分类（比如职业圈子或身份），几个字。') + '\n' +
+      '- 类别：' + (w.plan.length ? '照抄名单里给这个人的类名。' : mix ? 'TA 的身份（做什么的），几个字。' : '给 TA 一个简短的分类（比如职业圈子或身份），几个字。') + '\n' +
       '- 昵称：TA 在 app 上给自己起的名字，像这个世界里的真人会起的。\n' +
       '- 年龄：只写数字，都是成年人。\n' +
       '- 身份：做什么的、住哪一带或从哪里来，一句话。\n' +
@@ -13563,6 +13737,7 @@
   //  没配语音的玩家：语音条、聊天和以前一模一样（不多一个元素、不多一次请求）；电话照样能打，只是不出声。
   //  存哪：语音设置 → 浏览器本地 tanuki_phone_tts（和手机专用 API 的密钥一样，不进卡、不进聊天）；
   //        每个人的声音 → 这张卡的设置 tts.them[联系人 id][后端] = 音色 ID（叠层同通讯录，作者可以写进卡里；只有 ID，没有密钥）；
+  //        音色库（12-08）→ 全局变量 tanuki_phone_voicelib（所有卡通用）；给人配库里的 = tts.them 里存 'lib:<库 id>'，写进卡里时换成真的 ID；
   //        通话记录 → 聊天变量 calls[联系人 id]（每人最近 10 通），聊天里一行「语音通话 03:12」（kind:'call'），点开回看。
   //  一次操作几次请求：拨号 1、每说一句 1、重说 1、挂断后纪要 1（有内容才写）；语音条第一次点 1 次 TTS，同一条这次打开页面期间不再要。
   // ══════════════════════════════════════
@@ -13601,6 +13776,12 @@
     var c = { backend: VC_BACKENDS.indexOf(o.backend) >= 0 ? o.backend : 'fish' };
     c.url = vcStr(o.url, 300).replace(/\/+$/, '');
     if (c.backend === 'fish' && c.url === VC_FISH_RELAY_OLD) c.url = '';
+    // 12-08 喵喵把整条 https://api.fish.audio/v1/tts 填进地址，后面再拼路径就成了 /v1/tts/compat/…，Fish 回 404「no route」→ 语音没反应。
+    //    Fish 的地址只要前半截：贴了整条接口的把尾巴去掉；剩下就是官网的当没填（走直连）
+    if (c.backend === 'fish') {
+      c.url = c.url.replace(/\/(?:proxy\/v1\/tts|v1\/tts|compat\/v1\/audio\/speech|v1\/audio\/speech|compat\/v1|v1)$/i, '').replace(/\/+$/, '');
+      if (/^https?:\/\/api\.fish\.audio$/i.test(c.url)) c.url = '';
+    }
     c.key = vcStr(o.key, 500); c.model = vcStr(o.model, 120); c.voice = vcIdClean(o.voice);
     c.refAudio = vcStr(o.refAudio, 300); c.promptText = vcStr(o.promptText, 300); c.groupId = vcStr(o.groupId, 60);
     c.speed = vcNum(o.speed, 0.5, 2) || VC_SPEED; c.moanSpeed = vcNum(o.moanSpeed, 0.5, 2);
@@ -13632,7 +13813,106 @@
     return o;
   }
   function vcThem() { try { var t = authorCfg().tts; return t && t.them && typeof t.them === 'object' ? t.them : {}; } catch (e) { return {}; } }
-  function vcVoiceFor(cid, b) { var e = cid ? vcThem()[cid] : null; return e && e[b] ? String(e[b]) : ''; }
+  // 存着的原样（可能是 lib:<id>）；vcVoiceFor 是真正拿去念的那个 ID（12-08 音色库：引用换成库里那一条的 ID）
+  function vcVoiceRaw(cid, b) { var e = cid ? vcThem()[cid] : null; return e && e[b] ? String(e[b]) : ''; }
+  function vcVoiceFor(cid, b) { return vcResolve(vcVoiceRaw(cid, b), b); }
+
+  // ─── 音色库（12-08 玩家：「能不能增加一个语音库的功能呀？这样可以一次性上传不同的音色，然后给不同的人配置~也方便删除替换这些」）───
+  //  玩家自己的，所有卡通用：全局变量 VL_KEY = { list: [{ id, n: 名字, b: 哪一家, v: 音色 ID / 参考音频路径, at: 加的时间 }] }（照手机提示词 PP_KEY 的存法；只有 ID，没有密钥）
+  //  给人配：tts.them[联系人 id][后端] = 'lib:<id>'（存的是引用）：库里换了 ID，用它的人跟着换；库里删了 = 解析成 ''，用回默认音色。以前直接写 ID 的照旧
+  //  写进卡里 / 导出时（宿主 cardSnapshot 调 ttsBake）引用换成真的 ID：别人导入没有这个库也能出声
+  var VL_KEY = VAR_NS + '_voicelib', VL_MAX = 100, VL_NAME_MAX = 16, VL_REF = 'lib:';
+  var VL_ID_RE = { fish: /^[0-9a-f]{32}$/i, eleven: /^[A-Za-z0-9]{8,64}$/, openai: /^[A-Za-z][\w.-]{0,63}$/, gemini: /^[A-Za-z][\w.-]{0,63}$/, minimax: /^[A-Za-z0-9][\w.-]{0,127}$/ };
+  function vlNewId(taken) { var id; do { id = 'v' + Math.random().toString(36).slice(2, 9); } while (taken && taken[id]); return id; }
+  function vlCfgOf(o) {
+    var c = { list: [] }; if (!o || typeof o !== 'object' || Array.isArray(o)) return c;
+    var ids = {};
+    (Array.isArray(o.list) ? o.list : []).forEach(function (x) {
+      if (!x || typeof x !== 'object' || c.list.length >= VL_MAX) return;
+      var b = VC_BACKENDS.indexOf(x.b) >= 0 ? x.b : '', v = vcIdClean(x.v); if (!b || !v) return;
+      var id = String(x.id == null ? '' : x.id).replace(/[^\w-]/g, '').slice(0, 24); if (!id || ids[id]) id = vlNewId(ids);
+      var at = Number(x.at);
+      ids[id] = 1; c.list.push({ id: id, n: cleanText(x.n, VL_NAME_MAX) || '音色 ' + (c.list.length + 1), b: b, v: v, at: isFinite(at) && at > 0 ? Math.round(at) : 0 });
+    });
+    return c;
+  }
+  function vlCfg() { try { var v = getVariables({ type: 'global' }) || {}; return vlCfgOf(v[VL_KEY]); } catch (e) { return vlCfgOf(null); } }
+  function vlSave(fn) {
+    return cfgWrite(function () {
+      return updateVariablesWith(function (v) { var c = vlCfgOf(v[VL_KEY]); fn(c); v[VL_KEY] = vlCfgOf(c); return v; }, { type: 'global' });
+    });
+  }
+  function vlFind(c, id) { for (var i = 0; i < c.list.length; i++) if (c.list[i].id === id) return c.list[i]; return null; }
+  function vlIsRef(x) { return String(x || '').indexOf(VL_REF) === 0; }
+  // lib:<id> → 库里那一条的 ID（同一家的才算）；库里没有了 → ''；不是引用的原样
+  function vcResolve(x, b, c) { if (!vlIsRef(x)) return x; var e = vlFind(c || vlCfg(), String(x).slice(VL_REF.length)); return e && e.b === b ? e.v : ''; }
+  // 写进卡里 / 导出用：引用换成真的 ID，库里已经没有的不写
+  function ttsBake(t) {
+    var o = ttsCfgOf(t), c = null;
+    Object.keys(o.them).forEach(function (cid) {
+      var e = o.them[cid];
+      Object.keys(e).forEach(function (b) { if (!vlIsRef(e[b])) return; c = c || vlCfg(); var v = vcResolve(e[b], b, c); if (v) e[b] = v; else delete e[b]; });
+      if (!Object.keys(e).length) delete o.them[cid];
+    });
+    return o;
+  }
+  // 填的 ID（或网址）→ { b, v } 或 { why }。fish.audio 的网址（音色页 /m/<id>、发现页带着的）里找那串 32 位的；ElevenLabs 的网址认 voiceId=
+  function vlFishId(s) { var m = String(s || '').match(/(?:^|[^0-9a-f])([0-9a-f]{32})(?![0-9a-f])/i); return m ? m[1] : ''; }
+  function vlIsUrl(s) { return /^(?:https?:\/\/|(?:www\.)?fish\.audio\/)/i.test(String(s || '')); }
+  function vlPathy(s) { return /[\\\/]/.test(s) || /\.(wav|mp3|flac|ogg|m4a|opus)$/i.test(s); }
+  function vlIdFrom(s, b0) {
+    s = String(s == null ? '' : s).trim();
+    if (vlIsUrl(s)) {
+      if (/^(?:https?:\/\/)?(?:[\w-]+\.)*fish\.audio(?:[\/?#:]|$)/i.test(s)) { var f = vlFishId(s); return f ? { b: 'fish', v: f } : { why: '网址里没找到音色 ID' }; }
+      var q = s.match(/[?&#](?:voiceId|voice_id)=([A-Za-z0-9]{8,64})/);
+      if (q && b0 === 'eleven') return { b: 'eleven', v: q[1] };
+      return { why: '认不出这个网址' };
+    }
+    var v = vcIdClean(s);
+    if (!v) return { why: '少了音色 ID' };
+    if (b0 === 'local') return { b: 'local', v: v };
+    if (b0 === 'fish') return VL_ID_RE.fish.test(v) ? { b: 'fish', v: v } : { why: '没认出音色 ID（Fish 的是 32 位的一串字母和数字）' };
+    return (VL_ID_RE[b0] || /\S/).test(v) ? { b: b0, v: v } : { why: '没认出音色 ID' };
+  }
+  // 「一次加好几个」：一行一个「名字 音色ID」/「名字 fish.audio 网址」（本地服务：「名字 参考音频路径」）。名字可以带空格，最后那一截是 ID；
+  //   名字和 ID 中间写了冒号、逗号、竖线也认。只有 ID 没写名字：Fish 先叫「音色 N」，路径用文件名，别家用 ID 本身。
+  //   → { ok: [{ i: 第几行, n, b, v, auto, dup }], bad: [{ i, t: 原文, why }] }；c = 现在的库（查重名、查已经有的、查满没满）
+  function vlParseBulk(text, b0, c) {
+    c = c || vlCfg();
+    var out = { ok: [], bad: [] }, names = {}, have = {}, room = VL_MAX - c.list.length;
+    c.list.forEach(function (x) { names[x.n] = 1; have[x.b + '|' + x.v] = x.n; });
+    String(text == null ? '' : text).split(/\r?\n/).forEach(function (line, i) {
+      var s = line.replace(/[\x00-\x1f\x7f]/g, ' ').trim().replace(/^(?:[-*•·]\s*|\d{1,3}\s*[.、)）]\s*)/, '').trim();
+      if (!s) return;
+      var t = s.length > 40 ? s.slice(0, 39) + '…' : s, n = '', idp = '', m;
+      if ((m = s.match(/(?:https?:\/\/|(?:www\.)?fish\.audio\/)\S*/i))) { idp = m[0]; n = s.slice(0, m.index) + ' ' + s.slice(m.index + m[0].length); }
+      else if (b0 === 'local' && (m = s.match(/(^|\s)((?:[A-Za-z]:)?[\\\/]\S.*)$/))) { idp = m[2]; n = s.slice(0, m.index); }
+      else {
+        var parts = s.split(/\s+/); idp = parts.pop(); n = parts.join(' ');
+        if ((m = idp.match(/^(.+?)[:：,，|｜=]+([^:：,，|｜=]+)$/))) { n = (n + ' ' + m[1]).trim(); idp = m[2]; }   // 「少年音：9927…」名字和 ID 粘在一起
+      }
+      n = cleanText(n.replace(/^[\s:：,，|｜=]+|[\s:：,，|｜=\-—–>→]+$/g, ''), VL_NAME_MAX);
+      var r = vlIdFrom(idp, b0);
+      if (r.why) { out.bad.push({ i: i + 1, t: t, why: r.why }); return; }
+      if (!n && r.b === 'local' && !vlPathy(r.v)) { out.bad.push({ i: i + 1, t: t, why: '没写名字（一行写「名字 参考音频路径」）' }); return; }
+      if (have[r.b + '|' + r.v]) { out.bad.push({ i: i + 1, t: t, why: have[r.b + '|' + r.v] === true ? '上面已经有这个音色了' : '音色库里已经有了（叫「' + have[r.b + '|' + r.v] + '」）' }); return; }
+      if (out.ok.length >= room) { out.bad.push({ i: i + 1, t: t, why: '音色库满了（最多 ' + VL_MAX + ' 个）' }); return; }
+      var auto = !n;
+      if (auto) n = r.b === 'fish' ? '' : cleanText(r.b === 'local' ? (r.v.split(/[\\\/]/).pop() || '').replace(/\.\w{2,4}$/, '') : r.v, VL_NAME_MAX);
+      var base = n, k = 1, dup = false;
+      if (!base) { do { n = '音色 ' + (c.list.length + out.ok.length + k); k++; } while (names[n]); }
+      else while (names[n]) { k++; n = cleanText(base, VL_NAME_MAX - String(k).length - 1) + ' ' + k; dup = true; }
+      names[n] = 1; have[r.b + '|' + r.v] = true;
+      out.ok.push({ i: i + 1, n: n, b: r.b, v: r.v, auto: auto, dup: dup });
+    });
+    return out;
+  }
+  // ID 太长时只露头尾（Fish 的 32 位 → d18b…a8da）；路径只露文件名
+  function vlShort(v) {
+    v = String(v || '');
+    if (/[\\\/]/.test(v)) { var f = v.split(/[\\\/]/).pop() || v; return f.length > 18 ? '…' + f.slice(-17) : f; }
+    return v.length > 14 ? v.slice(0, 4) + '…' + v.slice(-4) : v;
+  }
 
   // ─── 念之前把字收拾干净：括号里的描写（叹气 / 笑）、*动作*、表情包、emoji、尖括号标签都不念（SD 的 spokenOf 多做了几样）───
   var VC_EMOJI = null; try { VC_EMOJI = new RegExp('[\\p{Extended_Pictographic}\\u200d\\ufe0f]', 'gu'); } catch (e) { VC_EMOJI = null; }
@@ -14278,6 +14558,7 @@
   }
   function voiceSettingsHtml() {
     var c = vcSaved() || vcClean({}), sb = vcSbCfg(), own = vcCfg();
+    _vlOpen = '';   // 音色库：每次进设置都是合着的（不停在改到一半的那一行）
     var canImport = sb && (!own || own.key !== String(sb.key || '') || own.backend !== sb.backend);
     return '<div class="tk-card tk-vset' + (typeof foldCls === 'function' ? foldCls('vset') : '') + '" id="' + NS + '-vset">' + (typeof foldHead === 'function' ? foldHead('vset', '语音', '让 TA 的语音条和电话能出声。要自己有语音服务的钥匙才用得上，不填也照样玩。') : '<h3>语音</h3>') +
       '<p>填好以后，TA 发来的语音条点一下就能听到，打电话时 TA 的话也会念出来。不填也照样能用：语音条显示文字，电话照样打。</p>' +
@@ -14302,7 +14583,8 @@
       '<div class="tk-btns"><button class="tk-btn" id="' + NS + '-vc-try">试听</button><button class="tk-btn pri" id="' + NS + '-vc-save">保存</button></div>' +
       '<div class="tk-btns"><button class="tk-btn warn" id="' + NS + '-vc-clear">清掉语音钥匙</button></div>' +
       '<div class="tk-note" id="' + NS + '-vc-note"></div>' +
-      '<p class="tk-hint">密钥只存在这台浏览器里，不进卡、不进聊天。语音引擎移植自常夜灯老师的《镜译》与 Yoren 老师的《通用通讯终端 V4》；语音 / 视频通话移植自好大鱼老师的《霖州》。</p></div>';
+      '<p class="tk-hint">密钥只存在这台浏览器里，不进卡、不进聊天。语音引擎移植自常夜灯老师的《镜译》与 Yoren 老师的《通用通讯终端 V4》；语音 / 视频通话移植自好大鱼老师的《霖州》。</p></div>' +
+      vlCardHtml();   // 音色库（12-08）：紧跟在语音下面，配好语音才有
   }
   function bindVoiceSettings() {
     var box = $('vset'); if (!box) return;
@@ -14362,6 +14644,7 @@
       var f = readForm(); if (!check(f, '保存')) return;
       vcLsPut(VC_NATIVE_LS + (f.url || 'https://api.fish.audio'), null);   // 改过配置：原生端点通不通重新试
       vcStopAll(); vcSave(f); vcUnlockOn(); note('存好了。点 TA 的语音条就能听', 'ok');
+      vlRefresh();   // 音色库：刚配好就出来；换了家就按新的那家列
     });
     $('vc-try').addEventListener('click', function () {
       var f = readForm(); if (!check(f, '试听')) return;
@@ -14375,6 +14658,7 @@
       vcStopAll(); vcSave(s); $('vc-key').value = '';
       if (pill('vc-bk') === 'local') { var fp = $('vc-bk').querySelector('[data-v="fish"]'); if (fp) fp.click(); }
       note('清掉了', 'ok');
+      vlRefresh();   // 没钥匙了：音色库那一块收起来（库还在）
     });
     var imp = $('vc-imp');
     if (imp) imp.addEventListener('click', function () {
@@ -14387,6 +14671,7 @@
       showScreen('settings');
     });
     if (_vcFlash) { var fl = _vcFlash; _vcFlash = null; note(fl.t, fl.cls); try { box.scrollIntoView({ block: 'start' }); } catch (e) {} }
+    bindVlCard();
   }
   // 试听：整段放一次（走同一个声音上下文）
   function vcPlayOnce(got) {
@@ -14400,22 +14685,211 @@
   }
   function vcStopAll() { vbStop(); _vbQ = []; vcSpeechStop(); _vbCache = vcDropCache(_vbCache); }
 
+  // ══════ 设置页「音色库」（12-08）：语音那一块下面单独一块，配好语音才有；和「语音」一样默认收起 ══════
+  //   一行一个音色：名字、ID 头尾、不是现在这家的写上是哪家、这张卡里几个人在用；试听 / 改（改名、换 ID，在这一行下面展开）/ 删（问一句，用它的人用回默认音色）
+  //   「加一个」「一次加好几个」（一行一个，边贴边看认出了什么）；「给这张卡里的人配声音」：一人一个下拉框，选了马上存进这张卡（玩家那层 tts.them）
+  var _vlOpen = '';   // 展开着的那一块：'add' / 'bulk' / 'e:<库 id>' / ''
+  var VL_ID_LABEL = { fish: '音色 ID，或者 fish.audio 音色页的网址', local: '参考音频路径（服务器上那个 wav）', openai: '音色名，比如 nova', gemini: '音色名，比如 Kore', minimax: '音色 ID，比如 female-tianmei', eleven: '音色 ID' };
+  var VL_BULK_EG = { fish: '温柔姐姐 https://fish.audio/m/…\n冷淡学长 9927a47b9bd0490abaa81dd3b45dc0dc', local: '温柔姐姐 D:/voice/a.wav\n冷淡学长 D:/voice/b.wav', openai: '温柔姐姐 nova\n冷淡学长 onyx', gemini: '温柔姐姐 Kore\n冷淡学长 Charon', minimax: '温柔姐姐 female-tianmei\n冷淡学长 male-qn-jingying', eleven: '温柔姐姐 21m00Tcm4TlvDq8ikWAM' };
+  // 这张卡里的人：通讯录、卡里写好的群成员、这个聊天里临时加的（资料页能配声音的就是这些人）
+  function vlPeople() { var seen = {}, out = []; CONTACTS.concat(EXTRAS, dynContacts()).forEach(function (p) { if (p && p.id && !seen[p.id]) { seen[p.id] = 1; out.push(p); } }); return out; }
+  // 这张卡里谁在用库里的哪一个：{ 库 id: [联系人 id…] }（只数上面那些人）
+  function vlUsers() {
+    var th = vcThem(), out = {};
+    Object.keys(th).forEach(function (cid) {
+      var e = th[cid]; if (!e || typeof e !== 'object' || !findContact(cid)) return;
+      Object.keys(e).forEach(function (b) { if (vlIsRef(e[b])) { var k = String(e[b]).slice(VL_REF.length); (out[k] = out[k] || []).push(cid); } });
+    });
+    return out;
+  }
+  function vlCardHtml() { return vcCfg() ? '<div class="tk-card' + foldCls('vlib') + '" id="' + NS + '-vlib">' + vlCardInner() + '</div>' : ''; }
+  function vlFormHtml(x, b, act) {   // 加一个 / 改：名字 + ID
+    var bb = x ? x.b : b;
+    return '<div class="tk-vledit"><div class="tk-f"><label>名字</label><input data-vlf="n" maxlength="' + VL_NAME_MAX + '" value="' + esc(x ? x.n : '') + '" placeholder="比如：温柔姐姐" autocomplete="off"></div>' +
+      '<div class="tk-f"><label>' + esc(VL_ID_LABEL[bb] || '音色 ID') + '</label><input data-vlf="v" value="' + esc(x ? x.v : '') + '" autocomplete="off"></div>' +
+      '<div class="tk-btns"><button class="tk-btn pri" data-vla="' + act + '">' + (x ? '保存' : '存下来') + '</button><button class="tk-btn" data-vla="cancel">算了</button></div></div>';
+  }
+  function vlCardInner() {
+    var tc = vcCfg() || vcClean({}), b = tc.backend, c = vlCfg(), us = vlUsers(), nUse = 0;
+    c.list.forEach(function (x) { nUse += (us[x.id] || []).length; });
+    var mine = c.list.filter(function (x) { return x.b === b; });
+    var h = foldHead('vlib', '音色库', c.list.length ? '存了 ' + c.list.length + ' 个音色' + (nUse ? ' · 这张卡里 ' + nUse + ' 个人在用' : '') : '把常用的音色存在这里，给这张卡里的人配声音时点一下就行。');
+    if (c.list.length) {
+      h += '<p>所有卡都能用。给人配上以后，这里换了音色 ID，用它的人跟着换。</p><div class="tk-vlrows">' + c.list.map(function (x) {
+        var n = (us[x.id] || []).length, other = x.b !== b;
+        return '<div class="tk-vlrow' + (other ? ' other' : '') + '" data-vl="' + esc(x.id) + '"><div class="tk-vltx"><b>' + esc(x.n) + '</b><small>' + esc(vlShort(x.v)) + (other ? ' · ' + esc(VC_BK_CN[x.b]) : '') + (n ? ' · ' + n + ' 个人在用' : '') + '</small></div>' +
+          '<button class="tk-btn" data-vla="try">试听</button><button class="tk-btn" data-vla="edit">改</button><button class="tk-btn warn" data-vla="del">删</button>' +
+          (_vlOpen === 'e:' + x.id ? vlFormHtml(x, b, 'esave') : '') + '</div>';
+      }).join('') + '</div>';
+    } else h += '<p class="tk-hint">还没有音色，加几个常用的，配人时点一下就行。</p>';
+    if (_vlOpen === 'add') h += vlFormHtml(null, b, 'asave');
+    else if (_vlOpen === 'bulk') {
+      h += '<div class="tk-f"><label>一行一个：名字 + ' + esc(b === 'local' ? '参考音频路径' : b === 'fish' ? '音色 ID 或 fish.audio 音色页网址' : '音色 ID') + '</label>' +
+        '<textarea data-vlf="bulk" rows="5" placeholder="' + esc(VL_BULK_EG[b] || '') + '"></textarea></div>' +
+        '<div class="tk-vlprev" id="' + NS + '-vl-prev"></div>' +
+        '<div class="tk-btns"><button class="tk-btn pri" data-vla="badd" disabled>加进去</button><button class="tk-btn" data-vla="cancel">算了</button></div>';
+    } else h += '<div class="tk-btns"><button class="tk-btn" data-vla="add">加一个</button><button class="tk-btn" data-vla="bulk">一次加好几个</button></div>';
+    // 给这张卡里的人配声音：库里有这家的音色才出
+    var ppl = vlPeople();
+    if (mine.length && ppl.length) {
+      h += '<p><b>给这张卡里的人配声音</b>（选了马上存，只管这张卡）</p><div class="tk-vlrows">' + ppl.map(function (p) {
+        var raw = vcVoiceRaw(p.id, b), ref = vlIsRef(raw) && vlFind(c, raw.slice(VL_REF.length)) ? raw : '', own = raw && !vlIsRef(raw) ? raw : '';
+        var o = function (v, label, on) { return '<option value="' + esc(v) + '"' + (on ? ' selected' : '') + '>' + esc(label) + '</option>'; };
+        return '<div class="tk-vlrow"><div class="tk-vltx"><b>' + esc(p.name || p.id) + '</b></div><div class="tk-f tk-vlsel"><select data-vlp="' + esc(p.id) + '" aria-label="' + esc((p.name || p.id) + ' 的声音') + '">' +
+          o('', '默认音色', !ref && !own) + (own ? o('=', '自己填的 · ' + vlPickName(own, b), true) : '') + mine.map(function (x) { return o(VL_REF + x.id, x.n, ref === VL_REF + x.id); }).join('') + '</select></div></div>';
+      }).join('') + '</div>';
+    }
+    return h + '<div class="tk-note" id="' + NS + '-vl-note"></div>';
+  }
+  // 自己填的 ID 叫什么：推荐的 / 读过的 ElevenLabs 音色有名字就用名字
+  function vlPickName(v, b) {
+    var i;
+    if (b === 'fish') for (i = 0; i < VC_FISH_PICKS.length; i++) if (VC_FISH_PICKS[i][0] === v) return VC_FISH_PICKS[i][1];
+    if (b === 'eleven' && _vcElList) for (i = 0; i < _vcElList.length; i++) if (_vcElList[i].id === v) return _vcElList[i].name;
+    return vlShort(v);
+  }
+  // 边贴边看：认出来的（会加）/ 没认出来的（不会加）
+  function vlPrevHtml(r, b) {
+    var h = '';
+    if (r.ok.length) h += '<p>认出 ' + r.ok.length + ' 个，点「加进去」就加：</p>' + r.ok.map(function (x) {
+      return '<p class="tk-hint">第 ' + x.i + ' 行 · <b>' + esc(x.n) + '</b> · ' + esc(vlShort(x.v)) + (x.b !== b ? ' · ' + esc(VC_BK_CN[x.b]) : '') +
+        (x.auto ? '（没写名字，先这么叫）' : x.dup ? '（重名了，后面加了个数）' : '') + '</p>';
+    }).join('');
+    if (r.bad.length) h += '<p>这 ' + r.bad.length + ' 行没认出来，不会加：</p>' + r.bad.map(function (x) { return '<p class="tk-hint tk-bad">第 ' + x.i + ' 行「' + esc(x.t) + '」：' + esc(x.why) + '</p>'; }).join('');
+    return h;
+  }
+  function vlRedraw(msg, cls) {
+    var box = $('vlib'); if (!box) return;
+    box.innerHTML = vlCardInner();
+    if (msg) { var n = $('vl-note'); if (n) { n.textContent = msg; n.className = 'tk-note ' + (cls || ''); } }
+  }
+  // 语音设置存了 / 清了：这一块跟着出来、收起来、按新的那家重画
+  function vlRefresh() {
+    var box = $('vlib');
+    if (!vcCfg()) { if (box && box.parentNode) box.parentNode.removeChild(box); return; }
+    if (box) { vlRedraw(); return; }
+    var vs = $('vset'); if (!vs) return;
+    _vlOpen = ''; vs.insertAdjacentHTML('afterend', vlCardHtml()); bindVlCard();
+  }
+  // 这张卡里用着某一个的人：引用去掉（用回默认音色）。只动玩家那层，和资料页「保存」一样
+  function vlUnassign(id) {
+    var t = ttsCfgOf(authorCfg().tts), hit = 0;
+    Object.keys(t.them).forEach(function (cid) {
+      var e = t.them[cid];
+      Object.keys(e).forEach(function (b) { if (e[b] === VL_REF + id) { delete e[b]; hit++; } });
+      if (!Object.keys(e).length) delete t.them[cid];
+    });
+    return hit ? savePlayerCfg({ tts: t }) : Promise.resolve();
+  }
+  function bindVlCard() {
+    var box = $('vlib'); if (!box || box.__tkVl) return; box.__tkVl = 1;
+    var note = function (t, k) { var n = $('vl-note'); if (n) { n.textContent = t; n.className = 'tk-note ' + (k || ''); } };
+    var fv = function (root, k) { var el = root && root.querySelector('[data-vlf="' + k + '"]'); return el ? el.value : ''; };
+    var focus = function (sel) { try { var el = box.querySelector(sel); if (el) el.focus(); } catch (e) {} };
+    var bulkNow = function () { var tc = vcCfg(); return tc ? vlParseBulk(fv(box, 'bulk'), tc.backend) : { ok: [], bad: [] }; };
+    box.addEventListener('keydown', function (e) { if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) e.stopPropagation(); });   // 打字别被酒馆的快捷键接走
+    box.addEventListener('input', function (e) {
+      if (!e.target || e.target.getAttribute('data-vlf') !== 'bulk') return;
+      var tc = vcCfg(), r = bulkNow(), pv = $('vl-prev'), bt = box.querySelector('[data-vla="badd"]');
+      if (pv) pv.innerHTML = vlPrevHtml(r, tc ? tc.backend : '');
+      if (bt) { bt.disabled = !r.ok.length; bt.textContent = r.ok.length ? '加进去（' + r.ok.length + ' 个）' : '加进去'; }
+    });
+    // 给人配声音：选了马上存（存引用 lib:<id>；「默认音色」＝去掉；「自己填的」＝不动）
+    box.addEventListener('change', function (e) {
+      var s = e.target; if (!s || !s.getAttribute || !s.getAttribute('data-vlp')) return;
+      var tc = vcCfg(), cid = s.getAttribute('data-vlp'), val = String(s.value || ''); if (!tc || val === '=') return;
+      var b = tc.backend, t = ttsCfgOf(authorCfg().tts), ent = Object.assign({}, t.them[cid] || {}), p = findContact(cid), x = vlIsRef(val) ? vlFind(vlCfg(), val.slice(VL_REF.length)) : null;
+      if (val) ent[b] = val; else delete ent[b];
+      if (Object.keys(ent).length) t.them[cid] = ent; else delete t.them[cid];
+      s.disabled = true;
+      savePlayerCfg({ tts: t }).then(function () { vlRedraw((p ? p.name : cid) + (x ? ' 用「' + x.n + '」' : ' 用默认音色') + '，存好了', 'ok'); },
+        function (er) { s.disabled = false; note('没存上：' + ((er && er.message) || er), 'bad'); });
+    });
+    box.addEventListener('click', function (e) {
+      var bt = e.target && e.target.closest ? e.target.closest('[data-vla]') : null; if (!bt || !box.contains(bt)) return;
+      var act = bt.getAttribute('data-vla'), tc = vcCfg(); if (!tc) return;
+      var row = bt.closest('[data-vl]'), c0 = vlCfg(), x = row ? vlFind(c0, row.getAttribute('data-vl')) : null, users = vlUsers();
+      if (act === 'add' || act === 'bulk') {
+        if (c0.list.length >= VL_MAX) { note('音色库满了（最多 ' + VL_MAX + ' 个），先删掉几个', 'bad'); return; }
+        _vlOpen = act; vlRedraw(); focus(act === 'add' ? '[data-vlf="n"]' : '[data-vlf="bulk"]'); return;
+      }
+      if (act === 'cancel') { _vlOpen = ''; vlRedraw(); return; }
+      if (act === 'edit' && x) { _vlOpen = _vlOpen === 'e:' + x.id ? '' : 'e:' + x.id; vlRedraw(); focus('[data-vl="' + x.id + '"] [data-vlf="v"]'); return; }
+      if (act === 'try' && x) {
+        if (x.b !== tc.backend) { note('「' + x.n + '」是 ' + VC_BK_CN[x.b] + ' 的音色，现在用的是 ' + VC_BK_CN[tc.backend] + '：换回 ' + VC_BK_CN[x.b] + ' 才能听', 'bad'); return; }
+        vcWake(true); vcStopAll(); note('「' + x.n + '」合成中…');
+        vcTts(tc, VC_TRY, '', x.v).then(vcPlayOnce).then(function () { note('在放「' + x.n + '」', 'ok'); }, function (er) { note('试听没成：' + vcErrText(er), 'bad'); });
+        return;
+      }
+      if (act === 'asave' || act === 'esave') {
+        var form = act === 'esave' && row ? row : box, me = act === 'esave' && x ? x : null;
+        var n = cleanText(fv(form, 'n'), VL_NAME_MAX), r = vlIdFrom(fv(form, 'v'), me ? me.b : tc.backend);
+        if (r.why) { note(r.why === '少了音色 ID' ? '先填' + (tc.backend === 'local' && !me ? '参考音频路径' : '音色 ID') : r.why, 'bad'); return; }
+        if (me && r.b !== me.b) { note('这一个是 ' + VC_BK_CN[me.b] + ' 的音色，换成 ' + VC_BK_CN[r.b] + ' 的请「加一个」', 'bad'); return; }
+        if (!n) n = me ? me.n : '';
+        if (!n) { note('起个名字，配人时好认', 'bad'); return; }
+        if (c0.list.some(function (y) { return y.n === n && (!me || y.id !== me.id); })) { note('已经有一个叫「' + n + '」的了，换个名字', 'bad'); return; }
+        var same = c0.list.filter(function (y) { return y.b === r.b && y.v === r.v && (!me || y.id !== me.id); })[0];
+        if (same) { note('这个音色库里已经有了，叫「' + same.n + '」', 'bad'); return; }
+        if (!me && c0.list.length >= VL_MAX) { note('音色库满了（最多 ' + VL_MAX + ' 个），先删掉几个', 'bad'); return; }
+        var changed = me && me.v !== r.v, nu = me ? (users[me.id] || []).length : 0;
+        vlSave(function (c) {
+          if (me) c.list.forEach(function (y) { if (y.id === me.id) { y.n = n; y.v = r.v; if (changed) y.at = Date.now(); } });
+          else { var ids = {}; c.list.forEach(function (y) { ids[y.id] = 1; }); c.list.push({ id: vlNewId(ids), n: n, b: r.b, v: r.v, at: Date.now() }); }
+        }).then(function () {
+          if (changed) vcStopAll();   // 换了 ID：合成过的那些作废（这次打开页面期间存着的）
+          _vlOpen = '';
+          vlRedraw(me ? (changed ? (nu ? '换好了：用「' + n + '」的 ' + nu + ' 个人跟着换成新的音色' : '换好了') : '「' + n + '」存好了') : '加好了「' + n + '」' + (r.b !== tc.backend ? '（' + VC_BK_CN[r.b] + ' 的音色）' : ''), 'ok');
+        }, function (er) { note('没存上：' + ((er && er.message) || er), 'bad'); });
+        return;
+      }
+      if (act === 'badd') {
+        var got = bulkNow(); if (!got.ok.length) { note('一个都没认出来：一行写一个「名字 音色 ID」', 'bad'); return; }
+        vlSave(function (c) {
+          var ids = {}; c.list.forEach(function (y) { ids[y.id] = 1; });
+          got.ok.forEach(function (y) { if (c.list.length >= VL_MAX) return; var id = vlNewId(ids); ids[id] = 1; c.list.push({ id: id, n: y.n, b: y.b, v: y.v, at: Date.now() }); });
+        }).then(function () { _vlOpen = ''; vlRedraw('加了 ' + got.ok.length + ' 个音色' + (got.bad.length ? '；没认出来的 ' + got.bad.length + ' 行没加' : ''), 'ok'); },
+          function (er) { note('没存上：' + ((er && er.message) || er), 'bad'); });
+        return;
+      }
+      if (act === 'del' && x) {
+        var nd = (users[x.id] || []).length;
+        if (!phoneConfirm('删掉「' + x.n + '」？' + (nd ? '\n这张卡里有 ' + nd + ' 个人在用它，删掉以后用回默认音色。' : ''))) return;
+        vlSave(function (c) { c.list = c.list.filter(function (y) { return y.id !== x.id; }); })
+          .then(function () { return vlUnassign(x.id); })
+          .then(function () { vcStopAll(); if (_vlOpen === 'e:' + x.id) _vlOpen = ''; vlRedraw('删掉了「' + x.n + '」' + (nd ? '，' + nd + ' 个人用回默认音色' : ''), 'ok'); },
+            function (er) { note('没删掉：' + ((er && er.message) || er), 'bad'); });
+      }
+    });
+  }
+
   // ══════ 资料页「TA 的声音」（宿主 renderProfile 里插 voiceProfileHtml(id) + bindVoiceProfile(id, redraw)）══════
   // 没配语音时不出现（和以前一模一样）；存在这张卡的设置里（玩家那层），作者「写进卡里」就跟卡走
+  //   12-08 音色库：库里有这家的音色时，输入框下面多一排（和推荐音色一个样子）；点一个＝选它，「保存」存的是引用（库里换了 ID 跟着换）。
+  //   输入框里照样能填 ID，一打字就不算选着库里的了。库是空的：和以前一字不差
   function voiceProfileHtml(id) {
     var tc = vcCfg(); if (!tc || !findContact(id)) return '';
-    var b = tc.backend, cur = vcVoiceFor(id, b), local = b === 'local';
+    var b = tc.backend, raw = vcVoiceRaw(id, b), cur = vcVoiceFor(id, b), local = b === 'local';
+    var lib = vlCfg().list.filter(function (x) { return x.b === b; }), pick = vlIsRef(raw) && cur ? raw.slice(VL_REF.length) : '', own = vlIsRef(raw) ? '' : cur;
     return '<div class="tk-card tk-pf-sec" id="' + NS + '-vp"><div class="tk-pf-h"><h3>TA 的声音</h3><small>' + esc(VC_BK_CN[b]) + ' · 整张卡都用</small></div>' +
       '<div class="tk-f"><label>' + (local ? '参考音频路径' : '音色 ID') + '（留空＝用设置里的默认' + (local ? '参考音频' : '音色') + '）</label><input id="' + NS + '-vp-id" value="' + esc(cur) + '" autocomplete="off" placeholder="' + esc(tc.voice || (local ? tc.refAudio : VC_BUILTIN_VOICE[b] || '') || '') + '"></div>' +
-      (b === 'fish' ? vcFishPicksHtml('vp-picks', cur) : b === 'eleven' ? vcElPicksHtml('vp-picks', cur) : '') +
+      (lib.length ? '<div class="tk-f"><label>音色库里的</label><div class="tk-pills tk-vpicks" id="' + NS + '-vp-lib">' + lib.map(function (x) {
+        return '<span class="tk-pill' + (pick === x.id ? ' on' : '') + '" data-v="' + esc(x.v) + '" data-lib="' + esc(x.id) + '" title="' + esc(x.v) + '">' + esc(x.n) + '</span>'; }).join('') + '</div></div>' : '') +
+      (b === 'fish' ? vcFishPicksHtml('vp-picks', own) : b === 'eleven' ? vcElPicksHtml('vp-picks', own) : '') +
       '<div class="tk-btns"><button class="tk-btn" id="' + NS + '-vp-try">试听</button><button class="tk-btn pri" id="' + NS + '-vp-save">保存</button></div>' +
       '<div class="tk-note" id="' + NS + '-vp-note"></div></div>';
   }
   function bindVoiceProfile(id, redraw) {
     var inp = $('vp-id'); if (!inp) return;
     function note(t, cls) { var n = $('vp-note'); if (n) { n.textContent = t; n.className = 'tk-note ' + (cls || ''); } }
-    var g = $('vp-picks');
-    if (g) g.querySelectorAll('.tk-pill').forEach(function (p) { p.addEventListener('click', function () { inp.value = p.dataset.v; g.querySelectorAll('.tk-pill').forEach(function (q) { q.classList.toggle('on', q === p); }); }); });
+    var g = $('vp-picks'), gl = $('vp-lib'), sel = '';   // sel：选着音色库里的哪一个（库 id）；'' = 就用输入框里的
+    var mark = function (grp, el) { if (grp) grp.querySelectorAll('.tk-pill').forEach(function (q) { q.classList.toggle('on', q === el); }); };
+    if (g) g.querySelectorAll('.tk-pill').forEach(function (p) { p.addEventListener('click', function () { inp.value = p.dataset.v; g.querySelectorAll('.tk-pill').forEach(function (q) { q.classList.toggle('on', q === p); }); sel = ''; mark(gl, null); }); });
+    if (gl) {
+      var on0 = gl.querySelector('.tk-pill.on'); sel = on0 ? on0.getAttribute('data-lib') : '';
+      gl.querySelectorAll('.tk-pill').forEach(function (p) { p.addEventListener('click', function () { inp.value = p.dataset.v; sel = p.getAttribute('data-lib'); mark(gl, p); mark(g, null); }); });
+      inp.addEventListener('input', function () { if (sel) { sel = ''; mark(gl, null); } });
+    }
     $('vp-try').addEventListener('click', function () {
       var tc = vcCfg(); if (!tc) return;
       var v = vcIdClean(inp.value) || vcVoiceFor(id, tc.backend) || tc.voice;
@@ -14425,7 +14899,7 @@
     });
     $('vp-save').addEventListener('click', function () {
       var tc = vcCfg(); if (!tc) return;
-      var b = tc.backend, v = vcIdClean(inp.value), t = ttsCfgOf(authorCfg().tts), e = Object.assign({}, t.them[id] || {});
+      var b = tc.backend, v = sel ? VL_REF + sel : vcIdClean(inp.value), t = ttsCfgOf(authorCfg().tts), e = Object.assign({}, t.them[id] || {});
       if (v) e[b] = v; else delete e[b];
       if (Object.keys(e).length) t.them[id] = e; else delete t.them[id];
       var btn = $('vp-save'); btn.disabled = true;
@@ -15090,6 +15564,16 @@
     P + ' .tk-vset .tk-vh{font-size:10.5px;color:var(--ink3);font-weight:400}', P + ' .tk-vset .tk-vh a,' + P + ' .tk-vset a{color:var(--sky)}',
     P + ' .tk-vrow{display:flex;gap:8px}', P + ' .tk-vrow .tk-f{flex:1;min-width:0}',
     P + ' .tk-vpicks .tk-pill{font-size:11.5px;padding:4px 10px}',
+    // 音色库（12-08）：一行一个，和「给单个 app 换图标」那一页的行一个样子（名字粗一点，下面一行小字；右边几个小圆按钮；「改」在这一行下面展开）
+    P + ' .tk-vlrows{display:flex;flex-direction:column}',
+    P + ' .tk-vlrow{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:7px 0;border-bottom:1px solid var(--line)}', P + ' .tk-vlrow:last-child{border-bottom:0}',
+    P + ' .tk-vltx{flex:1;min-width:0}', P + ' .tk-vltx b{display:block;font-size:13px;font-weight:600;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    P + ' .tk-vltx small{display:block;margin-top:1px;font-size:10.5px;color:var(--ink3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    P + ' .tk-vlrow.other .tk-vltx{opacity:.6}',
+    P + ' .tk-vlrow>.tk-btn{flex:none;min-width:0;width:auto;height:28px;padding:0 11px;font-size:12px;border-radius:999px}',
+    P + ' .tk-vledit{flex-basis:100%;display:flex;flex-direction:column;gap:7px;padding:2px 0 4px}',
+    P + ' .tk-vlsel{flex:0 1 58%;min-width:0}',
+    P + ' .tk-vlprev{display:flex;flex-direction:column;gap:2px}', P + ' .tk-vlprev:empty{display:none}', P + ' .tk-vlprev p.tk-hint{overflow-wrap:anywhere}',
     // 📞 通话屏：盖住手机屏幕（状态栏和底下横条留在上面），暗底、毛玻璃字幕、圆键；背景是 TA 的头像（没有就用壁纸）糊开
     P + ' .tk-call{position:absolute;inset:0;z-index:4;display:flex;flex-direction:column;padding:46px 0 24px;color:#fff;overflow:hidden;isolation:isolate;' +
       'background:radial-gradient(120% 75% at 50% 12%,#4a3f58 0%,#2a2433 52%,#17141d 100%)}',
@@ -15152,7 +15636,9 @@
     if (typeof VIEW.__voiceTestHook === 'function') VIEW.__voiceTestHook({ vcCfg: vcCfg, vcSaved: vcSaved, vcClean: vcClean, ttsCfgOf: ttsCfgOf, vcVoiceFor: vcVoiceFor, vcSpoken: vcSpoken, vcSpokenCall: vcSpokenCall,
       vcRefused: vcRefused, parseCallText: parseCallText, callRules: callRules, callPrompt: callPrompt, callMemo: callMemo, callMsgText: callMsgText, voiceInjectionText: voiceInjectionText,
       call: function () { return _call; }, trace: function () { return _vcTrace.slice(); }, ctx: function () { return _vctx; }, vb: function () { return _vb; }, cacheKeys: function () { return Object.keys(_vbCache); },
-      cam: function () { return _cam; }, camBlock: camBlock, teardown: vcTeardown, watch: function () { return !!_vcWatch; }, unlock: function () { return !!_vcUnlock; }, CALL_SCENE: CALL_SCENE, setSceneOn: function (v) { CALL_SCENE_ON = !!v; } });
+      cam: function () { return _cam; }, camBlock: camBlock, teardown: vcTeardown, watch: function () { return !!_vcWatch; }, unlock: function () { return !!_vcUnlock; }, CALL_SCENE: CALL_SCENE, setSceneOn: function (v) { CALL_SCENE_ON = !!v; },
+      vlCfg: vlCfg, vlCfgOf: vlCfgOf, vlSave: vlSave, vlParseBulk: vlParseBulk, vlIdFrom: vlIdFrom, vcVoiceRaw: vcVoiceRaw, vcResolve: vcResolve, ttsBake: ttsBake, vlUsers: vlUsers, vlShort: vlShort, vcTts: vcTts,
+      voiceProfileHtml: voiceProfileHtml, VL: { KEY: VL_KEY, MAX: VL_MAX, NAME_MAX: VL_NAME_MAX, REF: VL_REF } });   // 音色库（12-08）
   } catch (e) {}
   // <<< fragment:voice
 
