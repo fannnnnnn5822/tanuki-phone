@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.22.6';
+  var VERSION = '1.22.7';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -1786,13 +1786,14 @@
   //    内置（§1 的 BUILTIN 表，通用版是空的）
   //    ← 旧版作者设置（脚本变量 AUTHOR_KEY；以前「保存到卡里」存在这儿，照旧读，只读不写）
   //    ← 卡里的设置（角色卡变量 CARD_KEY：作者点「写进卡里」写的，存在卡文件里，随卡导出）
+  //    ← 我的默认外观（全局变量 MYLOOK_KEY，12-08：玩家自己的壁纸、图标、外壳、主色、气泡，所有卡都用；某张卡不用就在那张卡的 PLAYER_KEY 里记 mine: false。下面「我的默认外观」）
   //    ← 玩家自己的设置（全局变量 PLAYER_KEY[这张卡]：玩家一改就自动存，存在玩家自己的酒馆里，只记和下面几层不一样的那几项）
   //  玩家的改动永远不写进卡；手机专用 API、球的位置（浏览器本地）、聊天记录和钱包余额（聊天变量）也都不进卡。
   //  只装了聊天一个 app 时没有桌面，开手机直接是会话列表。
   // ══════════════════════════════════════
   var AUTHOR_KEY = VAR_NS + '_author';      // 旧版：脚本变量
   var CARD_KEY = VAR_NS + '_card';          // 角色卡变量：{ v, name, apps, chat, color, wall, wallet, contacts, extras, groups, watch, swipe, bubble, tts, notes, iconPack, icons, order }
-  var PLAYER_KEY = VAR_NS + '_cards';       // 全局变量：{ <卡的头像文件名>: { ov: {和下层不一样的几项}, off: true=这张卡不用手机 } }
+  var PLAYER_KEY = VAR_NS + '_cards';       // 全局变量：{ <卡的头像文件名>: { ov: {和下层不一样的几项}, off: true=这张卡不用手机, mine: false=这张卡不用我的默认外观 } }
   // watch：围观的角色 { on, ids }（§8c）——和别的项一样叠层，作者可以写进卡里（12-04 起在桌面上的「小狸Live」app 里选，不在设置里）
   // swipe：翻糖的两个选择 { who: 'f'|'m'|'all'|''（''=还没选）, photos: true（图库照片）|false（卡片颜色）|'ai'（AI 现画，12-08 加的） }（apps_swipe.fragment.js 用）
   // bubble：气泡皮肤 { mine: 代号, them: { 联系人id: 代号 } }（apps_skins.fragment.js；代号只查格式，认不认得出在画气泡时查）
@@ -2154,6 +2155,7 @@
         fn(e);
         if (e.ov && !Object.keys(e.ov).length) delete e.ov;
         if (e.off !== true) delete e.off;
+        if (e.mine !== false) delete e.mine;      // 我的默认外观：只记「这张卡不用」
         if (Object.keys(e).length) all[k] = e; else delete all[k];
         v[PLAYER_KEY] = all; return v;
       }, { type: 'global' });
@@ -2173,36 +2175,49 @@
       if (k && typeof SKIN_BY === 'object' && SKIN_BY[k]) o.bubble = { mine: k, them: {}, all: k };
     } catch (e) {}
   }
-  function baseCfg() {   // 玩家没改时的样子
-    var l0 = pickCfg(legacyRaw(), true), l1 = pickCfg(cardRaw(), true), o = Object.assign(cfgDefaults(), l0, l1);
-    if (!hasPackKey(l0) && !hasPackKey(l1)) o.iconPack = creatorPack();   // 卡里没写图标包：卡的作者自己画的那套（没有就是自带）
-    if (!hasFlKey(l0) && !hasFlKey(l1)) o.floorSkin = creatorFloor();     // 卡里没写正文气泡：作者那套图标包配的（没有就是原版）
-    if (!hasBubKey(l0) && !hasBubKey(l1)) creatorBubbleOn(o);              // 卡里没写聊天气泡：作者那套图标包配的（12-07）
-    if (!hasShKey(l0) && !hasShKey(l1)) o.shell = creatorShell();          // 卡里没写外壳：作者那套图标包配的（没有就是核桃木）
-    return o;
+  // 一层层盖起来：mine = 叠不叠我的默认外观；ov = 玩家在这张卡上的那层（null = 不叠）。
+  //   卡里（和旧版作者设置）没写图标包 / 正文气泡 / 聊天气泡 / 外壳，我的默认外观和玩家那层也没有：用卡的作者自己画的那套（没有就是自带 / 原版 / 核桃木）
+  function cfgStack(mine, ov) {
+    var layers = [pickCfg(legacyRaw(), true), pickCfg(cardRaw(), true)], o = Object.assign(cfgDefaults(), layers[0], layers[1]);
+    var ml = mine ? myLook() : null;
+    if (ml) { var l = myLookLayer(ml, o); layers.push(l); Object.assign(o, l); }
+    if (ov) { layers.push(ov); Object.assign(o, ov); }
+    if (!layers.some(hasPackKey)) o.iconPack = creatorPack();
+    if (!layers.some(hasFlKey)) o.floorSkin = creatorFloor();
+    if (!layers.some(hasBubKey)) creatorBubbleOn(o);              // 12-07
+    if (!layers.some(hasShKey)) o.shell = creatorShell();
+    return { o: o, layers: layers };
   }
+  function baseCfg() { return cfgStack(myLookOn(), null).o; }    // 玩家没在这张卡上改时的样子（这张卡用我的默认外观的话，连它一起）
+  function cardBaseCfg() { return cfgStack(false, null).o; }     // 只看卡里那几层：作者写进卡里、在这张卡上不用买的那几样看这个（我的默认外观不算）
   var _author = null;
   // 现在生效的这一套（名字沿用 authorCfg，各处都在用）：{apps, chat, color, wall, wallet, contacts, extras, groups, name, off}
   function authorCfg() {
     if (_author) return _author;
     var e = playerEntry();
-    var layers = [pickCfg(legacyRaw(), true), pickCfg(cardRaw(), true), pickCfg(e.ov, false)];
-    _author = Object.assign(cfgDefaults(), layers[0], layers[1], layers[2]);
-    if (!layers.some(hasPackKey)) _author.iconPack = creatorPack();
-    if (!layers.some(hasFlKey)) _author.floorSkin = creatorFloor();
-    if (!layers.some(hasBubKey)) creatorBubbleOn(_author);
-    if (!layers.some(hasShKey)) _author.shell = creatorShell();
+    _author = cfgView(myLookOn(e), e);
+    return _author;
+  }
+  // 写进卡里 / 导出 / 作者向导看的：这张卡不用我的默认外观时的样子（没存默认外观的话就是 authorCfg）
+  function cardViewCfg() {
+    if (!myLookOn()) return authorCfg();
+    var e = jclone(playerEntry()), cb = cardBaseCfg().bubble;
+    bubOvFix(e, myLook().bubble, cb, cb);         // 这张卡上改过的气泡里，跟着默认外观的那半边换回卡里的
+    return cfgView(false, e);
+  }
+  function cfgView(mine, e) {
+    var st = cfgStack(mine, pickCfg(e.ov, false)), a = st.o, layers = st.layers;
     var hasOff = layers.some(function (l) { return Array.isArray(l.appsOff); }), hasApps = layers.some(function (l) { return Array.isArray(l.apps); });
-    var offs = _author.appsOff || [], had = _author.apps || ['chat'];
-    _author.apps = APP_ORDER.filter(function (id) {
+    var offs = a.appsOff || [], had = a.apps || ['chat'];
+    a.apps = APP_ORDER.filter(function (id) {
       if (id === 'chat') return true;
       if (hasOff) return offs.indexOf(id) === -1;
       if (hasApps) return had.indexOf(id) !== -1 || APPS_ADDED_LATER.indexOf(id) !== -1;
       return true;
     });
-    _author.appsOff = APP_ORDER.filter(function (id) { return _author.apps.indexOf(id) === -1; }).concat(offs.filter(isExtKey));   // 卡里的 app（§11）：点灭过的一直记着（现在没登记也留着）
-    _author.off = e.off === true;
-    return _author;
+    a.appsOff = APP_ORDER.filter(function (id) { return a.apps.indexOf(id) === -1; }).concat(offs.filter(isExtKey));   // 卡里的 app（§11）：点灭过的一直记着（现在没登记也留着）
+    a.off = e.off === true;
+    return a;
   }
   function ovAgainst(base, want) {
     var ov = {};
@@ -2219,10 +2234,12 @@
     _author = null;
     return writePlayerEntry(function (e) { e.ov = ov; }).then(afterCfgChange);
   }
-  function restoreAuthorCfg() { return writePlayerEntry(function (e) { delete e.ov; }).then(afterCfgChange); }
+  // 恢复成作者的设置：去掉玩家在这张卡上的改动；存着我的默认外观的话，这张卡也不再用它（真的是作者配的样子）
+  function restoreAuthorCfg() { var ml = !!myLook(); return writePlayerEntry(function (e) { delete e.ov; if (ml) e.mine = false; }).then(afterCfgChange); }
   // 作者：把现在这一套（连同通讯录和群、名字）写进卡里；写完玩家这边的改动就是卡里的了，清掉
+  //   我的默认外观不写进去：照这张卡不用它时的样子写（cardViewCfg）。写完这张卡也改成不用它，作者看到的就是卡里的样子
   function cardSnapshot(name) {
-    var a = authorCfg(), out = { v: 1 };
+    var a = cardViewCfg(), out = { v: 1 };
     var n = cleanName(name); if (n) out.name = n;
     CFG_FIELDS.forEach(function (k) { out[k] = jclone(a[k]); });
     if (out.tts && typeof ttsBake === 'function') out.tts = ttsBake(out.tts);   // 每个人的声音配的是音色库里的（lib:…，§4v 12-08）：写成真的音色 ID，别人导入没有这个库也能出声
@@ -2233,7 +2250,7 @@
     var snap = prepared ? jclone(prepared) : cardSnapshot(name);
     if (prepared) { var nn = cleanName(name); if (nn) snap.name = nn; else delete snap.name; }
     return cfgWrite(function () { return updateVariablesWith(function (v) { v[CARD_KEY] = snap; return v; }, { type: 'character' }); })
-      .then(function () { return writePlayerEntry(function (e) { delete e.ov; }); })
+      .then(function () { var ml = !!myLook(); return writePlayerEntry(function (e) { delete e.ov; if (ml) e.mine = false; }); })
       .then(afterCfgChange).then(function () { return snap; });
   }
   function clearCardCfg() {
@@ -2248,6 +2265,160 @@
     _author = null; applyPeople();
     try { applySkin(); applyOff(); refreshSyncRule(); refreshInjection(); } catch (e) { console.log('[狸猫机] 设置生效时出错', e); }
     try { extArmAll(); } catch (e) {}   // 卡里的 app（§11）：点灭了的 app 挂着的那件拿下来，点亮了再挂
+  }
+
+  // ─── 我的默认外观（12-08，玩家许愿：「每次换一张卡玩就要重新设置一次气泡壁纸图标这些，但是我基本都用的差不多的图标和壁纸，只会换一下气泡这类」）───
+  //  玩家自己的一套外观，所有卡都用：全局变量 MYLOOK_KEY（不按卡分，不进卡、不进聊天）
+  //    { wall, color, iconPack, icons, shell, floorSkin, bubble: { mine, all } }。聊天软件（微信 / WhatsApp / LINE）是卡里的世界，不算外观；
+  //    气泡只存「我的」和「每个人的」（all），给某个人单独挑的（them）认的是那张卡的联系人，不存，照那张卡的
+  //  叠在哪：内置 ← 旧版作者设置 ← 卡里的设置 ←【我的默认外观】← 玩家在这张卡上的改动（ov）。
+  //    在某张卡上再改，只改那张卡、一项一项盖（只换了气泡，壁纸图标还是默认的）；ov 只记和「卡里 + 默认外观」不一样的那几项
+  //  某张卡不用：玩家那条记 mine: false（设置里「这张卡不用」；「恢复成作者的设置」、「写进卡里」以后也是）。没存默认外观时什么都不变
+  //  在这张卡上不用买的那几样（作者写进卡里的、画师自己的卡上的）只看卡里那几层（cardBaseCfg）：A 卡上白送的存进默认外观，到 B 卡上没买还是用不了，和自己挑一件没买的一样
+  //  里面的图（相册选的壁纸、单独换的图标）另存一份默认外观自己的文件（tanuki-phone-mylook-…）：这张卡自己那份以后在这张卡上换图会被盖掉；
+  //    传不上去就存 data URL，上限和别处一样（壁纸 WALL_DATA_MAX、图标 ICON_DATA_MAX，pickCfg 清洗时超了就不要）
+  var MYLOOK_KEY = VAR_NS + '_mylook';
+  var MYLOOK_FIELDS = ['wall', 'color', 'iconPack', 'icons', 'shell', 'floorSkin', 'bubble'];
+  function myLookOf(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    var p = pickCfg(raw, false), o = {};
+    MYLOOK_FIELDS.forEach(function (k) { if (Object.prototype.hasOwnProperty.call(p, k)) o[k] = p[k]; });
+    if (o.bubble) { var b = { mine: o.bubble.mine || '' }; if (o.bubble.all) b.all = o.bubble.all; o.bubble = b; }
+    return Object.keys(o).length ? o : null;
+  }
+  function myLook() { try { var v = getVariables({ type: 'global' }) || {}; return myLookOf(v[MYLOOK_KEY]); } catch (e) { return null; } }
+  function myLookOn(e) { return (e || playerEntry()).mine !== false && !!myLook(); }
+  // 盖在下面几层（below，已经合好的）上的那一层：气泡的 them 照下面的
+  function myLookLayer(ml, below) {
+    var o = {};
+    MYLOOK_FIELDS.forEach(function (k) { if (k !== 'bubble' && Object.prototype.hasOwnProperty.call(ml, k)) o[k] = jclone(ml[k]); });
+    if (ml.bubble) o.bubble = bubbleCfgOf({ mine: ml.bubble.mine, them: below && below.bubble ? below.bubble.them : {}, all: ml.bubble.all });
+    return o;
+  }
+  // 玩家这张卡的气泡（ov.bubble）是一整个存的：套着默认外观时只换了「我的气泡」，存下来的「TA 的气泡」（all）其实是默认外观的。
+  //   不套默认外观来看（写进卡里、这张卡不用、不用默认了）时，和默认外观一样的那半边换回卡里的；再套上时反过来（from → to）。
+  //   换完和下面那层（target）一样就不用存了。e 是玩家这张卡的那一条，直接改
+  function bubSwap(ob, from, to) {
+    var b = { mine: ob.mine || '', them: ob.them || {} }; if (ob.all) b.all = ob.all;
+    from = from || {}; to = to || {};
+    if (b.mine === (from.mine || '')) b.mine = to.mine || '';
+    if ((b.all || '') === (from.all || '')) { if (to.all) b.all = to.all; else delete b.all; }
+    return bubbleCfgOf(b);
+  }
+  function bubOvFix(e, from, to, target) {
+    if (!e || !e.ov || typeof e.ov !== 'object' || !e.ov.bubble || typeof e.ov.bubble !== 'object') return;
+    var nb = bubSwap(pickCfg(e.ov, false).bubble || {}, from, to);
+    if (JSON.stringify(nb) === JSON.stringify(target)) delete e.ov.bubble; else e.ov.bubble = nb;
+  }
+  // 存进默认外观的一张图：这张卡的文件 / data URL → 默认外观自己的文件；链接、自带壁纸、已经是默认外观的文件照旧
+  async function myLookImg(v, kind, slot, max) {
+    v = String(v == null ? '' : v);
+    var isFile = /^\/?user\/files\//i.test(v);
+    if ((!isFile && !/^data:/i.test(v)) || /^\/?user\/files\/tanuki-phone-mylook-/i.test(v)) return v;
+    var d = v;
+    if (isFile) { try { d = await fileToData((v.charAt(0) === '/' ? '' : '/') + v); } catch (e) { return v; } }
+    if (!IMG_DATA_RE.test(d) || d.length > max) return v;
+    return (await uploadImg(d, kind, slot, 'mylook')) || d;
+  }
+  // 「把现在的外观存成默认」/「用现在的样子更新默认」：这张卡现在看到的样子存成默认外观，这张卡改回用它；
+  //   这张卡上改过的外观那几项归进默认外观（以后换默认，这张卡跟着换），别的改动（通讯录、app、给某个人挑的气泡……）照旧
+  async function myLookSave() {
+    var a = authorCfg(), b = a.bubble || {}, ic = {}, ks = Object.keys(a.icons || {});
+    for (var i = 0; i < ks.length; i++) ic[ks[i]] = await myLookImg(a.icons[ks[i]], 'icon', ks[i], ICON_DATA_MAX);
+    var ml = myLookOf({ wall: await myLookImg(a.wall, 'wall', 'wall', WALL_DATA_MAX), color: a.color, iconPack: a.iconPack, icons: ic, shell: a.shell, floorSkin: a.floorSkin, bubble: { mine: b.mine || '', all: b.all || '' } });
+    await cfgWrite(function () { return updateVariablesWith(function (v) { v[MYLOOK_KEY] = ml; return v; }, { type: 'global' }); });
+    var ov = playerOverrides();
+    MYLOOK_FIELDS.forEach(function (k) { if (k !== 'bubble') delete ov[k]; });
+    if (ov.bubble) ov.bubble = bubbleCfgOf({ mine: ml.bubble.mine, them: ov.bubble.them, all: ml.bubble.all });
+    var base = cfgStack(true, null).o, nov = ovAgainst(base, Object.assign({}, base, ov));
+    _author = null;
+    await writePlayerEntry(function (e) { delete e.mine; e.ov = nov; });
+    afterCfgChange(); floorReskin();
+    return ml;
+  }
+  // 「不用默认了」：删掉默认外观，每张卡回到各自原来的样子；各张卡上记的「这张卡不用」一起清掉（以后再存一套，又是每张卡都用）
+  //   这张卡上改过的气泡里跟着默认外观的那半边换回卡里的（别的卡读不到它们卡里的设置，照旧）
+  function myLookClear() {
+    var ml = myLook(), cb = cardBaseCfg().bubble, me = cardKey();
+    return cfgWrite(function () {
+      return updateVariablesWith(function (v) {
+        delete v[MYLOOK_KEY];
+        var all = v[PLAYER_KEY];
+        if (all && typeof all === 'object' && !Array.isArray(all)) Object.keys(all).forEach(function (k) {
+          var e = all[k]; if (!e || typeof e !== 'object') return;
+          if (k === me && ml && e.mine !== false) { bubOvFix(e, ml.bubble, cb, cb); if (e.ov && !Object.keys(e.ov).length) delete e.ov; }
+          delete e.mine; if (!Object.keys(e).length) delete all[k];
+        });
+        return v;
+      }, { type: 'global' });
+    }).then(function () { afterCfgChange(); floorReskin(); });
+  }
+  // 「这张卡用我的默认外观」/「这张卡不用」
+  function myLookUse(on) {
+    var ml = myLook(), cb = cardBaseCfg().bubble, mb = ml ? cfgStack(true, null).o.bubble : null;
+    return writePlayerEntry(function (e) {
+      if (on) delete e.mine; else e.mine = false;
+      if (ml) { if (on) bubOvFix(e, cb, ml.bubble, mb); else bubOvFix(e, ml.bubble, cb, cb); }
+    }).then(function () { afterCfgChange(); floorReskin(); });
+  }
+  // 现在套着默认外观、写进卡里时不写进去的那几样（和这张卡自己的样子不一样的）
+  function myLookLeftOut() {
+    if (!myLookOn()) return [];
+    var a = authorCfg(), c = cardViewCfg(), out = [];
+    [['wall', '壁纸'], ['iconPack', '图标'], ['icons', '图标'], ['shell', '外壳'], ['color', '主色'], ['bubble', '气泡'], ['floorSkin', '气泡']].forEach(function (x) {
+      if (JSON.stringify(a[x[0]]) !== JSON.stringify(c[x[0]]) && out.indexOf(x[1]) === -1) out.push(x[1]);
+    });
+    return out;
+  }
+  // 设置页那一块（renderSettings 在「这张卡的手机」前面插 myLookCardHtml()，绑定 bindMyLook()）：
+  //   没存：一个按钮 + 一行灰字；存了：这张卡用不用（两个小药丸）、存着什么（一行灰字）、更新 / 不用了
+  function myLookCardHtml() { return '<div class="tk-card tk-mylook" id="' + NS + '-ml">' + myLookInner() + '</div>'; }
+  function myLookInner() {
+    var ml = myLook(), on = myLookOn();
+    return '<h3>我的默认外观</h3>' + (ml
+      ? '<div class="tk-pills" id="' + NS + '-ml-on"><span class="tk-pill' + (on ? ' on' : '') + '" data-v="on">这张卡用我的默认外观</span><span class="tk-pill' + (on ? '' : ' on') + '" data-v="off">这张卡不用</span></div>' +
+        '<p class="tk-hint">' + esc(myLookSum(ml)) + '</p>' +
+        '<div class="tk-btns"><button class="tk-btn" data-ml="save">用现在的样子更新默认</button><button class="tk-btn warn" data-ml="clear">不用默认了</button></div>'
+      : '<div class="tk-btns"><button class="tk-btn" data-ml="save">把现在的外观存成默认</button></div>' +
+        '<p class="tk-hint">换卡时自动用：壁纸、图标、外壳、主色、气泡</p>') +
+      '<div class="tk-note" id="' + NS + '-ml-note"></div>';
+  }
+  function myLookSum(ml) {
+    var w = ml.wall || '', b = ml.bubble || {}, SK = typeof SKIN_BY === 'object' && SKIN_BY ? SKIN_BY : {}, out = [];
+    var nm = function (T, k) { return T[k] ? T[k][1] : k; }, ni = Object.keys(ml.icons || {}).length;
+    out.push(!w || w === 'cover' ? '封面当壁纸' : wallPreset(w) ? '「' + WALL_BY[wallPreset(w)][1] + '」壁纸' : isPickedImg(w) ? '相册里的壁纸' : '链接壁纸');
+    out.push((ml.iconPack ? '「' + iconPackName(ml.iconPack) + '」图标' : '自带图标') + (ni ? '（另换了 ' + ni + ' 个）' : ''));
+    if (ml.shell) out.push('「' + nm(SHELL_BY, ml.shell) + '」外壳');
+    if (ml.color) out.push('主色 ' + ml.color);
+    if (b.mine && b.all === b.mine) out.push('「' + nm(SK, b.mine) + '」气泡');
+    else if (b.mine || b.all) out.push('气泡：' + (b.mine ? '我的「' + nm(SK, b.mine) + '」' : '') + (b.mine && b.all ? '，' : '') + (b.all ? 'TA 的「' + nm(SK, b.all) + '」' : ''));
+    if (ml.floorSkin) out.push('正文「' + nm(FLOOR_BY, ml.floorSkin) + '」');
+    return '存着：' + out.join(' · ');
+  }
+  APP_CSS.push(P + ' .tk-mylook .tk-note:empty{display:none}',   // 没话说的时候不占一行空
+    P + ' .tk-mylook .tk-btns .tk-btn{flex:1 1 auto;white-space:nowrap;padding:0 12px}');   // 两个按钮按字数分宽度，「用现在的样子更新默认」不折行（放不下就整个换到下一行）
+  function bindMyLook() {
+    var box = $('ml'); if (!box || box.__tkMl) return; box.__tkMl = 1;
+    var note = function (t, k) { var n = $('ml-note'); if (n) { n.textContent = t; n.className = 'tk-note ' + (k || ''); } };
+    var redo = function (t) { _setFlash = { id: 'ml-note', text: t, cls: 'ok' }; showScreen('settings'); };   // 下面「这张卡的手机」里的壁纸、主色、图标跟着变：整页重画
+    var bad = function (e) { note('没存上：' + ((e && e.message) || e), 'bad'); };
+    box.addEventListener('click', function (ev) {
+      var pl = ev.target && ev.target.closest ? ev.target.closest('#' + NS + '-ml-on .tk-pill') : null;
+      if (pl) {
+        var on = pl.getAttribute('data-v') === 'on'; if (on === myLookOn()) return;
+        myLookUse(on).then(function () { redo(on ? '这张卡用上你的默认外观了' : '这张卡不用默认外观了，回到这张卡自己的样子'); }, bad);
+        return;
+      }
+      var bt = ev.target && ev.target.closest ? ev.target.closest('[data-ml]') : null; if (!bt || bt.disabled) return;
+      if (bt.getAttribute('data-ml') === 'save') {
+        var had = !!myLook(); bt.disabled = true; bt.textContent = '正在存…';
+        myLookSave().then(function () { redo(had ? '更新好了：每张卡都用现在这一套' : '存好了：换卡时自动用这一套'); },
+          function (e) { bt.disabled = false; bt.textContent = had ? '用现在的样子更新默认' : '把现在的外观存成默认'; bad(e); });
+      } else if (bt.getAttribute('data-ml') === 'clear') {
+        if (!phoneConfirm('不用默认外观了？\n每张卡都回到各自原来的样子（作者配的，或者你在那张卡上单独改过的）。')) return;
+        myLookClear().then(function () { redo('不用了：每张卡回到各自原来的样子'); }, bad);
+      }
+    });
   }
 
   // ─── 这个脚本装在哪：角色卡脚本（嵌在卡里）/ 预设脚本 / 全局脚本。按文档：getScriptId() 在哪一棵脚本树里 ───
@@ -2547,7 +2718,7 @@
       }, { type: 'global' });
     });
   }
-  function packBaked(id) { try { return !!id && (baseCfg().iconPack === id || creatorPack() === id); } catch (e) { return false; } }   // 作者写进卡里的、卡的作者自己画的：这张卡上不用买
+  function packBaked(id) { try { return !!id && (cardBaseCfg().iconPack === id || creatorPack() === id); } catch (e) { return false; } }   // 作者写进卡里的、卡的作者自己画的：这张卡上不用买
   // 卡的作者自己画过图标包（卡的「作者」和图标包的作者是同一个名字）、卡里没写图标包 → 算进这张卡的默认（baseCfg / authorCfg），玩家选别的（含「自带」）照存（12-04 Fan：张伟的房客卡没带上黑白猫）
   function creatorPack() {
     try {
@@ -2664,7 +2835,7 @@
       }, { type: 'global' });
     });
   }
-  function floorBaked() { var out = []; try { var c = creatorFloor(), b = baseCfg().floorSkin; if (c) out.push(c); if (b && out.indexOf(b) === -1) out.push(b); } catch (e) {} return out; }   // 这张卡上不用买的
+  function floorBaked() { var out = []; try { var c = creatorFloor(), b = cardBaseCfg().floorSkin; if (c) out.push(c); if (b && out.indexOf(b) === -1) out.push(b); } catch (e) {} return out; }   // 这张卡上不用买的
   function floorUsable(k) { return !!FLOOR_BY[k] && (floorOwned().indexOf(k) !== -1 || floorBaked().indexOf(k) !== -1); }
   // 正文里的气泡现在穿哪套：这张卡的设置 floorSkin（没设过 = 作者那套 / 原版）；买过、或者这张卡送的才算
   function floorSkin() { try { var k = authorCfg().floorSkin; return k && floorUsable(k) ? k : ''; } catch (e) { return ''; } }
@@ -2680,7 +2851,7 @@
       }, { type: 'global' });
     });
   }
-  function shellBaked() { var out = []; try { var c = creatorShell(), b = baseCfg().shell; if (c) out.push(c); if (b && out.indexOf(b) === -1) out.push(b); } catch (e) {} return out; }   // 这张卡上不用买的
+  function shellBaked() { var out = []; try { var c = creatorShell(), b = cardBaseCfg().shell; if (c) out.push(c); if (b && out.indexOf(b) === -1) out.push(b); } catch (e) {} return out; }   // 这张卡上不用买的
   function shellUsable(k) { return !!SHELL_BY[k] && (shellOwned().indexOf(k) !== -1 || shellBaked().indexOf(k) !== -1); }
   function shellSkin() { try { var k = authorCfg().shell; return k && shellUsable(k) ? k : ''; } catch (e) { return ''; } }
   // 挂到手机最外层（打开、换页、换卡、商城里换了都跑一下；没变就不动）
@@ -3082,14 +3253,17 @@
   function pcFoldSet(open) { foldSet($('pc'), open); }
   // 「这张卡开不开手机」是给把手机装成全局 / 跟着预设的人用的（某一张卡不想要手机）；嵌在卡里的手机不显示这一行（12-04 Fan）
   function offRowShown(a) { var m = ''; try { m = scriptMode(); } catch (e) {} return m !== 'character' || !!(a && a.off); }
+  // 「恢复成作者的设置」那一行：作者配过手机，玩家在这张卡上改过、或者套着我的默认外观（12-08）
+  function restoreRowShown(nOv) { return hasAuthorLayer() && (nOv > 0 || myLookOn()); }
+  function restoreRowText(nOv) { var on = myLookOn(); return '这张卡的作者配过手机，' + (nOv || !on ? '你改了其中 ' + nOv + ' 项' + (on ? '，还用着你的默认外观' : '') : '现在用的是你的默认外观'); }
   function phoneCardHtml() {
     var a = authorCfg(), ov = playerOverrides(), nOv = Object.keys(ov).length;
     var pill = function (on, v, label, extra) { return '<span class="tk-pill' + (on ? ' on' : '') + '" data-v="' + esc(v) + '"' + (extra || '') + '>' + label + '</span>'; };
     return '<div class="tk-card tk-pcfold' + (pcFoldOpen() ? '' : ' shut') + '" id="' + NS + '-pc"><h3 id="' + NS + '-pc-h" data-fold="pc" role="button" tabindex="0">这张卡的手机<i class="tk-pc-chev">›</i></h3>' +
       '<p class="tk-pc-sum">聊天软件、装哪些 app、颜色、壁纸、钱包这些。平时不用管，想自己调再点开。</p>' +
       '<p>改了马上生效、马上存：存在你自己的酒馆里，只管这张卡，不会改动卡。</p>' +
-      '<div class="tk-restore" id="' + NS + '-au-restorerow"' + (hasAuthorLayer() && nOv ? '' : ' style="display:none"') + '>' +
-        '<span>这张卡的作者配过手机，你改了其中 ' + nOv + ' 项</span><button class="tk-btn" id="' + NS + '-au-restore">恢复成作者的设置</button></div>' +
+      '<div class="tk-restore" id="' + NS + '-au-restorerow"' + (restoreRowShown(nOv) ? '' : ' style="display:none"') + '>' +
+        '<span>' + esc(restoreRowText(nOv)) + '</span><button class="tk-btn" id="' + NS + '-au-restore">恢复成作者的设置</button></div>' +
       '<p><b>聊天软件</b></p>' +
       '<div class="tk-pills" id="' + NS + '-au-chat">' + pill(a.chat !== 'whatsapp' && a.chat !== 'line', 'wechat', '微信') + pill(a.chat === 'whatsapp', 'whatsapp', 'WhatsApp') + pill(a.chat === 'line', 'line', 'LINE') + '</div>' +
       '<p><b>还装哪些 app</b>（点亮＝装上）</p>' +
@@ -3188,7 +3362,7 @@
         n.textContent = '已存（只对这张卡）'; n.className = 'tk-note ok';
         clearTimeout(savedTimer); savedTimer = setTimeout(function () { if (n.isConnected) n.textContent = ''; }, 2200);
         var row = $('au-restorerow'), nOv = Object.keys(playerOverrides()).length;
-        if (row) { row.style.display = hasAuthorLayer() && nOv ? '' : 'none'; var sp = row.querySelector('span'); if (sp) sp.textContent = '这张卡的作者配过手机，你改了其中 ' + nOv + ' 项'; }
+        if (row) { row.style.display = restoreRowShown(nOv) ? '' : 'none'; var sp = row.querySelector('span'); if (sp) sp.textContent = restoreRowText(nOv); }
       }, function (e) { if (n) { n.textContent = '没存上：' + ((e && e.message) || e); n.className = 'tk-note bad'; } });
     }
     function one(box, pl) { box.querySelectorAll('.tk-pill').forEach(function (q) { q.classList.toggle('on', q === pl); }); }
@@ -3315,8 +3489,9 @@
     });
     var rs = $('au-restore');
     rs.addEventListener('click', function () {
-      if (!phoneConfirm('恢复成作者配好的样子？\n你在这张卡上改过的手机设置（包括通讯录和群）会去掉。聊天记录不受影响。')) return;
-      restoreAuthorCfg().then(function () { _setFlash = { id: 'au-saved', text: '已恢复成作者的设置', cls: 'ok' }; showScreen('settings'); });
+      var mlOn = myLookOn();   // 套着我的默认外观：这张卡也不再用它（12-08）
+      if (!phoneConfirm('恢复成作者配好的样子？\n你在这张卡上改过的手机设置（包括通讯录和群）会去掉' + (mlOn ? '，这张卡也不再用你的默认外观' : '') + '。聊天记录不受影响。')) return;
+      restoreAuthorCfg().then(function () { if (mlOn) floorReskin(); _setFlash = { id: 'au-saved', text: '已恢复成作者的设置' + (mlOn ? '（这张卡不再用你的默认外观）' : ''), cls: 'ok' }; showScreen('settings'); });
     });
 
     // ── 作者那一栏 ──
@@ -3326,10 +3501,11 @@
     $('au-save').addEventListener('click', async function () {
       cbox.innerHTML = '<div class="tk-hint">正在准备…</div>'; cbox.style.display = '';
       notesSave(); try { await _cfgQ; } catch (eQ) {}              // 刚在 app 下面打的那一两句还没存：先存好再拍这一套
-      var prep = await embedImages(cardSnapshot(nameIn.value)), snap = prep.snap;
+      var prep = await embedImages(cardSnapshot(nameIn.value)), snap = prep.snap, mlOn = myLookOn(), mlOut = myLookLeftOut();
       cbox.innerHTML = '<div><b>写进这张卡？</b></div><div class="tk-confirm-sum">' + esc(cfgSummary(snap)) + (prep.bytes ? ' · 图片约 ' + Math.ceil(prep.bytes / 1024) + ' KB 一起写进卡里' : '') + '</div>' +
         (prep.failed.length ? '<div class="tk-hint tk-bad">' + esc(prep.failed.join('、')) + ' 没读出来：卡里记的是你酒馆里的路径，别人导入后看不到这张图。</div>' : '') +
         '<div class="tk-hint">写进去以后，你在这张卡上改过的那些就成了卡里的设置。</div>' +
+        (mlOut.length ? '<div class="tk-hint">你的默认外观不写进卡里（' + esc(mlOut.join('、')) + '写的是这张卡自己的）。</div>' : '') +   // 我的默认外观（12-08）
         '<div class="tk-btns"><button class="tk-btn pri" id="' + NS + '-au-confirm">写进去</button><button class="tk-btn" id="' + NS + '-au-cancel">算了</button></div>';
       cbox.style.display = '';
       $('au-cancel').addEventListener('click', function () { cbox.style.display = 'none'; cbox.innerHTML = ''; });
@@ -3338,7 +3514,8 @@
         var name = cleanName(nameIn.value), msg = '', cls = 'ok';
         try {
           var s = await writeCardCfg(name, snap);
-          msg = '写进卡里了：' + cfgSummary(s) + '。导出这张卡时会一起带走。';
+          msg = '写进卡里了：' + cfgSummary(s) + '。导出这张卡时会一起带走。' + (mlOn ? '这张卡不再用你的默认外观，看到的就是卡里的样子。' : '');
+          if (mlOn) floorReskin();
           if (name) {
             try {
               var renamed = await renameOwnScript(name);
@@ -3418,13 +3595,14 @@
   }
   async function pickToData(file, kind) { var im = await loadImgFile(file); return encodeImg(im, kind); }
   // 存成酒馆的文件：返回 /user/files/…?v=…（换了图地址也变，浏览器不会拿旧图）；传不上去返回 ''
-  async function uploadImg(dataUrl, kind, slot) {
+  // owner：文件名里那一段，默认是这张卡（同一张卡的同一个位置换图是覆盖）；我的默认外观传 'mylook'
+  async function uploadImg(dataUrl, kind, slot, owner) {
     try {
       var ctx = VIEW.SillyTavern && typeof VIEW.SillyTavern.getContext === 'function' ? VIEW.SillyTavern.getContext() : null;
       var hdr = ctx && typeof ctx.getRequestHeaders === 'function' ? ctx.getRequestHeaders() : null;
       if (!hdr || typeof VIEW.fetch !== 'function') return '';
       var ext = /^data:image\/webp/i.test(dataUrl) ? 'webp' : 'jpg';
-      var name = 'tanuki-phone-' + strHash(cardKey()).split('.')[0] + '-' + kind + '-' + strHash(String(slot || kind)).split('.')[0] + '.' + ext;
+      var name = 'tanuki-phone-' + (owner || strHash(cardKey()).split('.')[0]) + '-' + kind + '-' + strHash(String(slot || kind)).split('.')[0] + '.' + ext;
       var r = await VIEW.fetch('/api/files/upload', { method: 'POST', headers: hdr, body: JSON.stringify({ name: name, data: dataUrl.slice(dataUrl.indexOf(',') + 1) }) });
       if (!r || !r.ok) { console.log('[狸猫机] 图片没传上酒馆，改存在设置里', r && r.status); return ''; }
       var j = await r.json(), path = String((j && j.path) || '');
@@ -4753,11 +4931,11 @@
     var nAv = CONTACTS.filter(function (c) { return !!c.avatar; }).length, nRel = CONTACTS.filter(function (c) { return !!c.relation; }).length;
     var apps = enabledApps().filter(function (id) { return id !== 'chat'; });
     var appsSet = apps.length > 0 || a.chat !== def.chat || a.wallet.on;
-    var bub = a.bubble || {}, looks = [];
-    if (a.color) looks.push('主色');
-    if (a.wall && a.wall !== 'cover') looks.push('背景图');
+    var lk = cardViewCfg(), bub = lk.bubble || {}, looks = [];   // 配色背景这一步看的是写进卡里的样子（我的默认外观不算）
+    if (lk.color) looks.push('主色');
+    if (lk.wall && lk.wall !== 'cover') looks.push('背景图');
     if (bub.mine || Object.keys(bub.them || {}).length) looks.push('气泡');
-    if (a.iconPack || Object.keys(a.icons || {}).length) looks.push('图标');
+    if (lk.iconPack || Object.keys(lk.icons || {}).length) looks.push('图标');
     var talked = wizTalked(), diff = wizCardDiff(), mode = scriptMode(), ready = cardHasPhone();
     var st = {
       people: { mark: n ? 'done' : 'todo', state: n ? n + ' 个人' : '还没有' },
@@ -7202,7 +7380,8 @@
   //  帖子存在聊天变量 phoneData()['feed_<平台id>'] 里（换聊天各自独立），每个平台最多留 FD_MAX 条：
   //    { posts: [帖子，最新的在前], hot: [{t:话题, h:热度}]（只有微博用）, at: 上次刷新的时间戳 }
   //    帖子 { id, au:发帖人, me:true＝{{user}}自己发的, ti:标题, tx:正文, img:画面描述, tags:[], bd:板块,
-  //           t:'19:50', d:'11月3日', lk:基础赞数, liked:true＝点过赞, wait:true＝在等大家来评论, cm:[评论] }
+  //           t:'19:50', d:'11月3日', lk:基础赞数, liked:true＝点过赞, wait:true＝在等大家来评论, cm:[评论],
+  //           pt:{fmt:竖/横/方, who:[照片里看得见的人], tags:'英文画面标签', looks?:{名字:英文长相}}＝刷新时顺手写好的画图用的（相册能画时才有，冲洗直接拿它画） }
   //    评论 { id, au, me, tx, t, d, wait:true＝{{user}}的这条在等人回 }
   //  只在玩家点「刷新 / 发布 / 发送」时调模型（各一次）；点赞不调。没有真图片：一张「图」就是一块按帖子 id 定色的渐变卡，上面写着画面里有什么。
   // ══════════════════════════════════════
@@ -7381,6 +7560,7 @@
   //   图：画面里是什么          没配图就不写
   //   签：#标签 #标签           小红书 / Instagram
   //   评：评论人｜内容          跟在帖子后面＝这条帖子的评论；发布 / 发评论时只写这种行
+  //   画幅 / 人物 / 画面 / 长相  跟在「图」后面，画图用的（12-08，只在相册能画时要、也只在那时认）
   //   解析很宽：中英文冒号和 ｜ | 都认，「帖子/作者/正文/标题/图片/评论…」这些叫法也认，行首的 - * 1. 【】 ** 会剥掉；
   //   帖子的几项写在一行里（帖：名字｜标题｜正文）也认；整段 JSON 也认；认不出的行跳过，绝不报错。
 
@@ -7455,7 +7635,7 @@
   // ─── 存取：写都走 updatePhone 队列，读都从 phoneData() 现读 ───
   function fdNormPost(p) {
     if (!p || typeof p !== 'object' || !p.id) return null;
-    return {
+    var o = {
       id: String(p.id), au: fdStr(p.au) || '?', me: !!p.me, ti: fdStr(p.ti), tx: fdStr(p.tx), img: fdStr(p.img),
       tags: Array.isArray(p.tags) ? p.tags.map(fdStr).filter(Boolean) : [], bd: fdStr(p.bd),
       t: fdStr(p.t), d: fdStr(p.d), lk: +p.lk || 0, cn: +p.cn || 0, liked: !!p.liked, wait: !!p.wait,
@@ -7464,6 +7644,18 @@
         return { id: fdStr(c.id) || p.id + 'c' + i, au: fdStr(c.au) || '?', me: !!c.me, tx: fdStr(c.tx), t: fdStr(c.t), d: fdStr(c.d), wait: !!c.wait };
       })
     };
+    var pt = o.img ? fdPtNorm(p.pt) : null; if (pt) o.pt = pt;          // 画图用的（12-08）：有才带，没有的帖子和以前一模一样
+    return o;
+  }
+  // 存着的 pt 认一遍：画面没有英文＝不能用（null）
+  function fdPtNorm(v) {
+    if (!v || typeof v !== 'object' || typeof v.tags !== 'string' || !/[a-z]/i.test(v.tags)) return null;
+    var o = { fmt: /^[竖横方]$/.test(v.fmt) ? v.fmt : '竖', who: Array.isArray(v.who) ? v.who.map(fdStr).filter(Boolean).slice(0, 6) : [], tags: v.tags.slice(0, 1200) };
+    if (v.looks && typeof v.looks === 'object' && !Array.isArray(v.looks)) {
+      var lk = {}; Object.keys(v.looks).forEach(function (n) { var t = fdStr(v.looks[n]); if (n && t && o.who.indexOf(n) !== -1) lk[n] = t.slice(0, 400); });
+      if (Object.keys(lk).length) o.looks = lk;
+    }
+    return o;
   }
   function fdData(pid) {
     var f = phoneData()['feed_' + pid];
@@ -7582,10 +7774,12 @@
       img: ['配图', '图片', '照片', '图', 'image', 'img', 'pic', 'photo'],
       tags: ['标签', '话题', '签', 'tags', 'tag', 'hashtags'],
       cm: ['评论', '回复', '回帖', '评', 'comment', 'reply'],
-      lk: ['点赞', '赞', '热度', 'likes', 'like']
+      lk: ['点赞', '赞', '热度', 'likes', 'like'],
+      pfmt: ['画幅'], pwho: ['人物'], ptag: ['画面'], plook: ['长相']    // 画图用的（12-08）：只在 opt.draw 时认，别的时候照以前当普通的行
     };
     Object.keys(t).forEach(function (k) { t[k].forEach(function (w) { FD_LBL[w] = k; }); });
   })();
+  var FD_PT_K = { pfmt: 1, pwho: 1, ptag: 1, plook: 1 };
   var FD_PLACEHOLDER = /^(发帖人|作者|评论人|回复人|昵称|用户名|网友|名字|路人)(的?名字|昵称)?$/;
   var FD_PREAMBLE = /^(好的|以下|下面|当然|注意?|备注|说明|总结|ok|okay|sure|note)$/i;
   var FD_ECHO = /^(正文|内容|标题|评论内容|回帖内容|照片里拍了什么|板块|话题)([（(].*[）)])?[，,。]?(一句话)?$/;   // 模型照抄了格式说明
@@ -7626,8 +7820,34 @@
     return a.map(function (x) { return fdNone(fdStr(x).replace(/^#+|#+$/g, '')); }).filter(Boolean).slice(0, 6).map(function (x) { return x.slice(0, 16); });
   }
   function fdBlank() { return { au: '', ti: '', tx: '', img: '', tags: [], bd: '', lk: '', cm: [] }; }
+  // 画图用的一行挂到这条上（长相可以好几行）
+  function fdPtPut(p, L) { if (L.k === 'plook') (p.plook = p.plook || []).push(L.v); else p[L.k] = L.v; }
+  // 画图用的几行 → {fmt, who, tags, looks?}（12-08 玩家青空：冲洗要先找 AI 写一次画面 → 刷新时顺手写好）。
+  //   画面和相册 alParse 的「画面」一样洗；画面认不出（没有英文）或者漏了「人物」＝ null：这条冲洗时照以前两步走。画幅认不出按竖（alParse 也是）
+  function fdPtOf(p) {
+    var t = fdStr(p.ptag).replace(/`/g, '').replace(/[，、]/g, ', ').replace(/\s+/g, ' ').trim();
+    try { if (typeof alCamTags === 'function') t = alCamTags(t); } catch (e) {}
+    t = t.slice(0, 1200);
+    if (!/[a-z]/i.test(t) || p.pwho == null) return null;
+    var me = userName(), wv = Array.isArray(p.pwho) ? p.pwho.map(fdStr).join('、') : fdStr(p.pwho), who = [];
+    if (!/^[（(]?\s*(无|没有|没人|none|nobody|no ?one|no humans)\s*[)）]?$/i.test(wv)) wv.split(/[、,，\/;；]+/).forEach(function (x) {
+      var n = fdName(x); if (/^\{\{user\}\}$/i.test(n)) n = me;
+      if (/^(\d\+?\s*(girls?|boys?|others?)|solo|no humans)$/i.test(n)) return;      // 便宜模型偶尔在人物里写「1girl」：那是人数不是名字
+      if (n && !/^(无|none)$/i.test(n) && who.indexOf(n) === -1 && who.length < 6) who.push(n);
+    });
+    var f = fdStr(p.pfmt), fmt = (f.match(/[竖横方]/) || [])[0] || (/landscape|horizontal/i.test(f) ? '横' : /square/i.test(f) ? '方' : '竖');
+    var o = { fmt: fmt, who: who, tags: t }, lk = {};
+    (p.plook || []).forEach(function (v) {                                // 「名字｜英文长相」：只收照片里看得见的人
+      var m = fdStr(v).match(/^([^|｜:：]{1,24}?)\s*[|｜:：]\s*([\s\S]+)$/); if (!m) return;
+      var n = fdName(m[1]), d = m[2].replace(/[，、]/g, ', ').replace(/\s+/g, ' ').trim();
+      if (/^\{\{user\}\}$/i.test(n)) n = me;
+      if (n && who.indexOf(n) !== -1 && /[a-z]/i.test(d) && !lk[n]) lk[n] = d.slice(0, 400);
+    });
+    if (Object.keys(lk).length) o.looks = lk;
+    return o;
+  }
   // 「帖：名字」这一行；模型把几项挤在一行（帖：名字｜标题｜正文｜图：…）也拆得开
-  function fdPostHead(p, v) {
+  function fdPostHead(p, v, draw) {
     var parts = fdStr(v).split(/\s*[|｜]\s*/), free = [];
     var h0 = fdLabel(parts[0]);
     p.au = fdName(h0.k === 'post' ? h0.v : parts[0]);
@@ -7636,6 +7856,7 @@
       var L = fdLabel(x);
       if (L.k === 'tags') p.tags = p.tags.concat(fdTagList(L.v));
       else if (L.k === 'ti' || L.k === 'img' || L.k === 'bd' || L.k === 'tx' || L.k === 'lk') p[L.k] = L.v;
+      else if (draw && FD_PT_K[L.k]) fdPtPut(p, L);
       else free.push(x);
     }
     if (free.length === 1) { if (!p.tx) p.tx = free[0]; }
@@ -7648,10 +7869,14 @@
       var t = lines[i].trim();
       if (!t || t.charAt(0) === '<') continue;                         // 空行、漏网的标签行
       var L = fdLabel(t);
+      if (FD_PT_K[L.k]) {                                              // 画图用的四行（12-08）：这次要了才认，挂在当前这条帖子上（前面还没有帖子就不要）；没要时照以前当普通的行
+        if (!opt.draw) L = { k: '', v: L.s, s: L.s };
+        else { if (cur) fdPtPut(cur, L); continue; }
+      }
       if (L.k === 'hot') { var h = fdHotSplit(L.v); if (h.t) out.hot.push(h); last = 'hot'; continue; }
       if (L.k === 'post') {
         if (!(cur && !cur.au && !cur.tx && !cur.cm.length)) open();    // 题/版写在「帖：」前面时接着用那条
-        fdPostHead(cur, L.v); last = cur.tx ? 'tx' : 'post'; continue;
+        fdPostHead(cur, L.v, opt.draw); last = cur.tx ? 'tx' : 'post'; continue;
       }
       if (L.k === 'cm') { var c = fdSplitCm(L.v); if (c.tx) (cur ? cur.cm : out.cm).push(c); last = 'cm'; continue; }
       if (L.k === 'lk' && opt.loose) { out.lk = (out.lk ? out.lk + '、' : '') + L.v; last = 'lk'; continue; }   // 发布 / 发评论时的「赞：名字、名字」（朋友圈）：不挂在哪条帖子上
@@ -7707,6 +7932,15 @@
       if (!isPost) { if (tx) out.cm.push({ au: fdName(au), tx: tx }); return; }
       var p = { au: au, ti: fdStr(o.title || o['标题']), tx: tx, img: fdStr(o.image || o.img || o.pic || o.photo || o['图'] || o['配图']),
         tags: fdTagList(o.tags || o['标签']), bd: fdStr(o.board || o['板块']), lk: fdStr(o.likes || o.like || o['赞'] || o['点赞']), cm: [] };
+      if (opt.draw) {                                                      // 画图用的（12-08）：这次要了才读
+        var pg = o['画面'] || o.image_prompt || o.imagePrompt || o.danbooru;
+        if (pg != null) {
+          p.ptag = fdStr(pg); p.pfmt = fdStr(o['画幅'] || o.aspect || o.orientation);
+          p.pwho = o['人物'] != null ? o['人物'] : (o.people != null ? o.people : o.characters);
+          var lks = o['长相'] || o.looks;
+          p.plook = Array.isArray(lks) ? lks.map(fdStr) : lks && typeof lks === 'object' ? Object.keys(lks).map(function (n) { return n + '｜' + fdStr(lks[n]); }) : lks ? [fdStr(lks)] : [];
+        }
+      }
       if (Array.isArray(cms)) cms.forEach(function (c) { var x = oneCm(c); if (x && x.tx) p.cm.push(x); });
       out.posts.push(p);
     });
@@ -7756,6 +7990,7 @@
         img: fdClip(fdNone(fdStr(p.img).replace(/^(图|配图)\s*[:：]\s*/, '')), 80), tags: fdTagList(p.tags), bd: fdClip(fdNone(fdStr(p.bd).replace(/[【】\[\]]/g, '')), 8), lk: fdStr(p.lk).slice(0, 160), cm: cms(p.cm) };   // lk 放宽到 160：朋友圈的赞是一串人名（数字的照样只读前面的数）
       if (mine(q.au) || !(q.tx || q.ti || q.img)) return;
       var k = q.au + '|' + q.ti + '|' + q.tx; if (seenP[k]) return; seenP[k] = 1;
+      var pt = q.img && p.ptag != null ? fdPtOf(p) : null; if (pt) q.pt = pt;   // 画图用的（12-08）：有配图、画面认得出才带
       posts.push(q);
     });
     var hot = [];
@@ -7814,7 +8049,7 @@
     // 朋友圈：发帖人不是通讯录里的人整条不要；评论、点赞也只留通讯录里的人（名字换成本名）；赞不是数字，是人名
     if (FEED_APPS[pid].circle) list = list.map(function (r) {
       var au = mmWho(r.au); if (!au) return null;
-      return { au: au, ti: '', tx: [r.ti, r.tx].filter(Boolean).join('\n'), img: r.img, tags: [], bd: '', lk: '', lks: mmLikers(r.lk, au), cm: mmKeepCms(r.cm) };
+      return { au: au, ti: '', tx: [r.ti, r.tx].filter(Boolean).join('\n'), img: r.img, tags: [], bd: '', lk: '', lks: mmLikers(r.lk, au), cm: mmKeepCms(r.cm), pt: r.pt };
     }).filter(Boolean);
     return list.slice(0, 10).map(function (r, i) {
       var id = fdId('p') + i, back = offs[i] || 0;
@@ -7822,6 +8057,7 @@
         var step0 = Math.max(1, Math.round(back / 4));
         var q = { id: id, au: r.au, ti: '', tx: r.tx, img: r.img, tags: [], bd: '', t: fdMinus(now, back), d: day, lk: 0, lks: r.lks, cm: [] };
         if (!q.tx && !q.img) return null;
+        if (q.img && r.pt) q.pt = r.pt;                                    // 画图用的（12-08）
         q.cm = r.cm.slice(0, 6).map(function (c, k) { return { id: id + 'c' + k, au: c.au, tx: c.tx, t: fdMinus(now, Math.max(0, back - (k + 1) * step0)), d: day }; });
         return q;
       }
@@ -7832,6 +8068,7 @@
       if (!fdHas(pid, '签') && r.tags.length && pid === 'weibo') p.tx += ' ' + r.tags.map(function (t) { return '#' + t + '#'; }).join(' ');
       if (fdHas(pid, '版')) p.bd = fdBoard(pid, r.bd);
       if (!p.tx && !p.img && !p.ti) return null;
+      if (p.img && r.pt) p.pt = r.pt;                                      // 画图用的（12-08）：配图留下了才带
       var ai = fdLkNum(r.lk);
       p.lk = ai > 0 ? ai : fdLikes(pid, id, !!contactByName(p.au));
       if (pid !== 'forum' && p.lk >= 60) p.cn = Math.round(p.lk * (0.015 + fdRand(id, 'cn') * 0.05));   // 赞多的帖子评论也多：手机里只放刷出来的几条，数字照实写
@@ -7849,7 +8086,8 @@
 
   // ══════ 提示词 ══════
   // circle（朋友圈）：只从通讯录里挑（群里才有的人不算），带人设的最多 8 个；剩下的人只列名字和关系，让模型知道名单上还有谁
-  async function fdPeopleLines(ctx, must, circle) {
+  // names：给了就把挑中的人的名字放进去（画图用的长相那一段要用，12-08）；不影响写出来的这几行
+  async function fdPeopleLines(ctx, must, circle, names) {
     var picked = [], seen = {}, cap = circle ? 8 : 6;
     function add(c) { if (!c || !c.name || seen[c.name] || picked.length >= cap) return; seen[c.name] = 1; picked.push(c); }
     (must || []).forEach(function (n) { if (n) add(circle ? (mmWho(n) ? contactByName(mmWho(n)) : null) : contactByName(n)); });
@@ -7857,6 +8095,7 @@
       if (ctx && [c.name].concat(c.aliases || []).some(function (x) { return x && ctx.indexOf(x) !== -1; })) add(c);
     });
     fdShuffle((circle ? allContacts() : CONTACTS).slice()).forEach(add);
+    if (names) picked.forEach(function (c) { names.push(c.name); });
     var out = [];
     for (var i = 0; i < picked.length; i++) {
       var c = picked[i], per = '';
@@ -7895,6 +8134,33 @@
   // 12-05 Fan：「如果是看小说的话 不应该有本尊出现吧」「提示词里面要写清楚看看NPC是不是现实里面的人」：先让 AI 看 TA 在这个世界里是不是真人
   function fdIdolCameo() {
     return fdIdol().mode === 'me' ? '' : '- TA要是这个世界里活生生的人，本人偶尔也会来逛，一出现评论区就炸了\n';
+  }
+  // ─── 画图用的（12-08 玩家青空：「ins 好像还没适配，现在还是生图要先生一次提示词」）───
+  //   相册能画（相册 app 开着、画图设好了）时，刷新顺手给每张配图写好画幅 / 人物 / 画面（要求照相册冲洗那次的 alPrompt，压短），存在帖子的 pt 上；
+  //   冲洗时相册直接拿它画，不再另找 AI 构图。画不了时提示词和以前一字不差；论坛没有配图，也不加。
+  //   长相：照片里看得见、长相还没定的熟人顺手写一行（冲洗画成了才存进相册）；{{user}}没定长相的不在这里要（这里没有{{user}}的设定），冲洗那一张照以前两步走
+  function fdPtOn(pid) { try { return fdHas(pid, '图') && typeof alAppOn === 'function' && typeof alCfg === 'function' && alAppOn() && !!alCfg(); } catch (e) { return false; } }
+  var FD_PT_HOW = '英文 danbooru 标签，逗号隔开。先写人数（1girl、1boy、2boys、1girl 1boy、no humans…），要和「人物」对得上（两个女生一个男生就是 2girls, 1boy）；' +
+    '再写动作、表情、姿势、衣着、地点、光线；镜头远近和角度只挑一个（剪影、远景、特写、虚化放在一起会打架）；最后写分级 safe / sensitive / nsfw。' +
+    '只写照片里拍到的：拍照的手机、相机界面不在画里。长相不用写，照片里的人都是成年人';
+  // 「画图用的长相」那一段：挑进提示词的熟人 + {{user}}，定好了的写长相（截短），没定的只列名字（要它在「长相」那行写）；dr.unset＝有没定的
+  function fdPtLooks(dr, ctx) {
+    var lk = {}; try { lk = (typeof alLooks === 'function' && alLooks()) || {}; } catch (e) {}
+    var me = userName(), rows = [], unset = [], seen = {}, more = 0;
+    dr.names.forEach(function (n) { if (!n || n === me || seen[n]) return; seen[n] = 1; if (lk[n]) rows.push('- ' + n + '：' + fdOneLine(lk[n], 100)); else unset.push(n); });
+    Object.keys(lk).forEach(function (n) {                               // 剧情里提到了、长相定好了的别人（和 alPrompt 一样）
+      if (n === me || seen[n] || more >= 3 || !ctx || ctx.indexOf(n) === -1 || !lk[n]) return;
+      seen[n] = 1; more++; rows.push('- ' + n + '：' + fdOneLine(lk[n], 100));
+    });
+    if (lk[me]) rows.push('- {{user}}：' + fdOneLine(lk[me], 100));
+    if (unset.length) rows.push('- 还没定长相：' + unset.join('、') + '（照上面写的这个人推）');
+    dr.unset = unset.length > 0;
+    return rows.length ? '【画图用的长相（写「画面」时对着它数人数、分男女）】\n' + rows.join('\n') + '\n\n' : '';
+  }
+  function fdPtLines(dr) {
+    var L = ['画幅：竖 / 横 / 方，挑一个最合适的（配了图的才写画幅、人物、画面这三行，给画图用）', '人物：照片里看得见的人的名字，用「、」隔开；画面里没有人就写「无」', '画面：' + FD_PT_HOW];
+    if (dr.unset) L.push('长相：名字｜英文标签（发型发色、眼睛、身材、年龄感、常穿的衣服；都是成年人）。只给照片里看得见、上面写着「还没定长相」的人写，一人一行；没有就不写');
+    return L;
   }
   function fdPromptHead(pid, task, people, ctx, cmOnly) {
     var a = FEED_APPS[pid], w = fdWay(pid);
@@ -7941,12 +8207,16 @@
     return L.join('\n');
   }
   function fdCmText(list, pid) { return list.slice(-16).map(function (c) { return (c.me ? fdMeWho(pid) : c.au) + '：' + c.tx; }).join('\n') || '（还没有）'; }
-  function fdFormat(pid, posts, likes) {
+  // dr：画图用的那几行要不要写（fdFeedPrompt 给，相册能画时才有）；没有＝和以前一字不差
+  function fdFormat(pid, posts, likes, dr) {
     var a = FEED_APPS[pid];
     var L = ['【输出格式】每项单独一行，行首是标记字和冒号，照下面的样子写' + (posts ? '，两条' + a.postWord + '之间空一行' : '') + '；只输出这些行。'];
     if (a.circle) {                                                          // 朋友圈：赞是人名；评论可以回复别人
-      if (posts) L.push('帖：发帖人（名单上的名字）', '文：正文（可以写好几行）', '图：照片里拍了什么，一句话' + (a.imgHint || ''),
-        '赞：点赞的人，名字用、隔开（没人赞就不写这一行）');
+      if (posts) {
+        L.push('帖：发帖人（名单上的名字）', '文：正文（可以写好几行）', '图：照片里拍了什么，一句话' + (a.imgHint || ''));
+        if (dr) L.push.apply(L, fdPtLines(dr));
+        L.push('赞：点赞的人，名字用、隔开（没人赞就不写这一行）');
+      }
       else if (likes) L.push('赞：来点赞的人，名字用、隔开（没人赞就不写这一行）');
       L.push((posts ? '评：评论人｜' : '评：名字｜') + a.cmWord + '内容', (posts ? '评：评论人' : '评：名字') + ' 回复 某某｜' + a.cmWord + '内容');
       return L.join('\n');
@@ -7958,6 +8228,7 @@
       if (fdHas(pid, '题')) L.push('题：标题');
       L.push('文：正文（可以写好几行）');
       if (fdHas(pid, '图')) L.push('图：照片里拍了什么，一句话' + (a.imgHint || (a.img === 'some' ? '（这条不配图就不写这一行）' : '')));
+      if (fdHas(pid, '图') && dr) L.push.apply(L, fdPtLines(dr));
       if (fdHas(pid, '签')) L.push('签：#标签 #标签');
       if (pid !== 'forum') L.push('赞：这条大概多少赞（看发帖人在这个世界里有多出名：明星、冠军、大网红几万到几十万，普通人几个到几百）');
       L.push('评：评论人｜' + a.cmWord + '内容', '评：评论人｜' + a.cmWord + '内容');
@@ -7966,10 +8237,13 @@
     }
     return L.join('\n');
   }
-  async function fdFeedPrompt(pid) {
+  // draw：要不要顺手写画图用的那几行（不给＝现看相册能不能画，fdPtOn）
+  async function fdFeedPrompt(pid, draw) {
     _fdWay++;
-    var a = FEED_APPS[pid], ctx = mainContext(), people = await fdPeopleLines(ctx, [], a.circle);
+    var a = FEED_APPS[pid], ctx = mainContext(), dr = fdHas(pid, '图') && (draw === undefined ? fdPtOn(pid) : draw) ? { names: [] } : null;
+    var people = await fdPeopleLines(ctx, [], a.circle, dr ? dr.names : null);
     var seen = fdData(pid).posts.slice(0, 8).map(function (p) { return '- ' + (p.me ? fdMeWho(pid) : p.au) + '：' + fdOneLine(p.ti || p.tx || p.img, 30); });
+    var looks = dr ? fdPtLooks(dr, ctx) : '';
     return fdPromptHead(pid, '你在写这部小说里，{{user}}手机上的「' + a.name + '」刷出来的新内容。', people, ctx) +
       (seen.length ? '【之前刷到过的（这次写新的话题、新的人）】\n' + seen.join('\n') + '\n\n' : '') +
       '【这次要写】\n' +
@@ -7978,7 +8252,7 @@
       (a.idol ? fdIdolCameo() : '') +
       '- ' + (a.cmLine || '每条下面 2～3 条' + a.cmWord + (a.cmMix ? '，' + a.cmMix : '')) + '\n' +
       '- {{user}}自己的' + a.postWord + '和' + a.cmWord + '由{{user}}自己发，这里写别人的\n\n' +
-      fdFormat(pid, true);
+      looks + fdFormat(pid, true, false, dr);
   }
   async function fdReplyPrompt(pid, post, mine) {
     var a = FEED_APPS[pid], ctx = mainContext();
@@ -8040,10 +8314,11 @@
     if (a.circle && !allContacts().length) { FD_FAIL[pid] = '通讯录里还没有人：先加几个联系人，' + a.name + '里才有人发。'; fdRedraw(); return Promise.resolve(); }   // 朋友圈只有通讯录里的人：一个人都没有就不白花一次请求
     return fdRun(pid, 'refresh', async function () {
       // watch：「围观的角色」顺便在末尾说一两句（宿主 §8c）；那一块在交回来之前就剪掉了，fdParse 拿到的和以前一样
-      var raw = await phoneGenerate(await fdFeedPrompt(pid), { raw: true, watch: true, watchFrom: '刷' + a.name, feature: a.name + ' · 刷新', app: pid });
+      var draw = fdPtOn(pid);                                              // 相册能画：这一次顺手要画图用的那几行，也只在这一次认（12-08）
+      var raw = await phoneGenerate(await fdFeedPrompt(pid, draw), { raw: true, watch: true, watchFrom: '刷' + a.name, feature: a.name + ' · 刷新', app: pid });
       if (ep !== FD_EPOCH) return '';
       if (!raw) return '这次没刷出来：AI 没有回话（多半是网络或接口的问题）。';
-      var got = fdParse(raw, { skip: fdSkip(pid) }), posts = fdBuild(pid, got.posts);
+      var got = fdParse(raw, draw ? { skip: fdSkip(pid), draw: true } : { skip: fdSkip(pid) }), posts = fdBuild(pid, got.posts);
       if (!posts.length) {
         console.log('[手机·' + a.name + '] 没读出帖子，模型原文：\n' + raw);
         if (a.circle && got.posts.length) return '这次没刷出来：AI 写的人都不在通讯录里（' + a.name + '只收通讯录里的人）。再试一次通常就好。';
@@ -8229,11 +8504,11 @@
     if (!al || typeof alDevBtn !== 'function' || typeof alAppOn !== 'function' || !alAppOn()) return h;
     return h.replace('</span><i class="fd-heart">', alDevBtn(key, fdPicFrom(p), p.img, '', pid + ':' + p.id) + '</span><i class="fd-heart">');
   }
-  // 冲洗时相册要知道这张图在哪个 app、哪条帖子里（写构图提示词用）
+  // 冲洗时相册要知道这张图在哪个 app、哪条帖子里（写构图提示词用）；pt：刷新时写好的画图用的（12-08，有就不再找 AI 构图，见相册 alShoot）
   function fdPicCtx(ref) {
     var m = String(ref || '').match(/^(\w+):(.+)$/); if (!m || !FEED_APPS[m[1]]) return null;
     var a = FEED_APPS[m[1]], p = fdFind(m[1], m[2]); if (!p) return null;
-    return { app: a.name, word: a.postWord, text: [p.ti, p.tx].filter(Boolean).join('\n').slice(0, 600) };
+    return { app: a.name, word: a.postWord, text: [p.ti, p.tx].filter(Boolean).join('\n').slice(0, 600), pt: p.pt || null };
   }
   function fdRich(pid, s) {
     var h = esc(s || '');
@@ -11396,10 +11671,10 @@
   function skinOwned() {
     try { var v = getVariables({ type: 'global' }) || {}, o = v[SK_OWN_KEY]; var a = o && Array.isArray(o.owned) ? o.owned : []; return a.filter(function (k) { return !!SKIN_BY[k]; }); } catch (e) { return []; }
   }
-  // 作者写进卡里的（玩家那层以下）用到的皮肤：这张卡上不用买
+  // 作者写进卡里的（玩家那层以下）用到的皮肤：这张卡上不用买（只看卡里那几层，宿主 cardBaseCfg；玩家自己的「我的默认外观」不算，12-08）
   function skinBaked() {
     var out = [];
-    try { var b = baseCfg().bubble || {}; if (b.mine) out.push(b.mine); if (b.all) out.push(b.all); Object.keys(b.them || {}).forEach(function (k) { out.push(b.them[k]); }); } catch (e) {}
+    try { var b = cardBaseCfg().bubble || {}; if (b.mine) out.push(b.mine); if (b.all) out.push(b.all); Object.keys(b.them || {}).forEach(function (k) { out.push(b.them[k]); }); } catch (e) {}
     return out.filter(function (k, i, a) { return SKIN_BY[k] && a.indexOf(k) === i; });
   }
   function skinUsable(k) { return !!SKIN_BY[k] && (skinOwned().indexOf(k) !== -1 || skinBaked().indexOf(k) !== -1); }
@@ -24815,6 +25090,8 @@
     var bbs = c.backend === 'baibai' ? alBBStatus() : null;   // 柏宝绘：它现在用 NAI 还是 ComfyUI，权重照那一家的写法
     var czs = c.backend === 'chatu8' ? alCZSet() : null;      // 智绘姬：它现在用哪个模式，权重照那一家的写法
     var fmt = c.backend === 'openai' || c.backend === 'gemini' ? 'plain' : c.backend === 'stcomfy' || c.backend === 'comfy' ? 'comfy' : c.backend === 'baibai' ? (bbs && bbs.backend === 'nai' ? 'nai' : 'comfy') : c.backend === 'chatu8' ? alCZFmt(czs) : c.backend === 'nai' && /latent\.moe/i.test(url || '') ? 'anima' : 'nai';
+    prompt = alAgeTags(prompt);   // 画风串、画面、接在后面的长相：写成未成年的标签剔掉（按人分开的那份也一样）
+    if (split) split = Object.assign({}, split, { base: alAgeTags(split.base), tags: alAgeTags(split.tags), people: (split.people || []).map(function (p) { return Object.assign({}, p, { looks: alAgeTags(p.looks) }); }) });
     prompt = alSyntax(prompt, fmt); neg = alSyntax(neg, fmt);
     if (c.backend === 'chatu8') {   // 智绘姬：尺寸照我们的竖 / 横 / 方交过去（它 Banana 模式只认自己设的尺寸）；种子它只认自己设的，画风样图也一样
       var czw = alCZWhy(); if (czw) throw new Error(alCZSay(czw));
@@ -24988,6 +25265,19 @@
   // 「holding smartphone」这种照片里拍到的东西留着
   var AL_CAM_RE = /^(?:(?:smart)?phone|cell ?phone|mobile(?: phone)?|iphone|camera|instant|polaroid)\s+(?:photo(?:graph(?:y)?)?|picture|pic|shot|snapshot|camera|screen|ui|interface|view(?:finder)?)$|^(?:viewfinder|screenshot|camera (?:ui|interface|app|overlay|view)|phone (?:ui|screen|frame|interface)|pov photo|photo \(medium\))$/i;
   function alCamTags(t) { return String(t || '').split(/\s*,\s*/).filter(function (x) { return x && !AL_CAM_RE.test(x.replace(/[()]/g, function (c) { return c; }).trim()); }).join(', '); }
+  // 照片里的人都是成年人（构图那句早就这么写）：可 AI 写长相时还是会写「teenager」「17 years old」（12-08 翻糖、帖子配图试跑，校园卡上 flash 两次都写了），
+  //   画风串、长相、画面里写成未成年的标签在交给画图前剔掉；「school uniform」这种衣服留着。什么都没剔就原样交（一个字不动）
+  var AL_AGE_RE = /^(?:teens?|teenagers?|teenage(?: girl| boy)?|adolescents?|preteens?|child|children|kids?|toddlers?|bab(?:y|ies)|infants?|loli|lolicon|shota|shotacon|underage|minors?|young (?:girl|boy|teen|child)s?|little (?:girl|boy)s?|(?:elementary|middle|junior high|high) school(?:ers?| students?| girls?| boys?)|schoolgirls?|schoolboys?)$/i;
+  function alAgeBad(x) {
+    var k = String(x || '').replace(/^\s*-?\d*\.?\d+::|::\s*$/g, '').replace(/[(){}\[\]]/g, '').replace(/:\s*-?[\d.]+\s*$/, '').trim();
+    if (AL_AGE_RE.test(k)) return true;
+    var m = k.match(/^(?:aged?\s*)?(\d{1,2})\s*-?\s*(?:years?\s*-?\s*old|yo|y\/o|岁)$/i) || k.match(/^age[ds]?\s*(\d{1,2})$/i);
+    return !!(m && Number(m[1]) < 18);
+  }
+  function alAgeTags(t) {
+    t = String(t == null ? '' : t); var parts = t.split(/\s*,\s*/), keep = parts.filter(function (x) { return !alAgeBad(x); });
+    return keep.length === parts.length ? t : keep.filter(function (x) { return x.trim(); }).join(', ');
+  }
   function alParse(raw) {
     var t = String(raw || '').replace(/```[\w-]*/g, '\n').replace(/\*\*/g, ''), o = { fmt: '竖', who: [], tags: '', looks: {}, note: '' };
     t.split(/\r?\n/).forEach(function (l0) {
@@ -25046,25 +25336,29 @@
     if (c.backend === 'baibai' && alBBWhy()) { alNote('柏宝绘还不能画：' + alBBWhy(), 'warning'); return; }   // 先说，别白花一次构图的请求
     if (c.backend === 'chatu8' && alCZWhy()) { alNote(alCZSay(alCZWhy()), 'warning'); return; }   // 同上
     if (_al.busy) { alNote('上一张还在画，等它好了再拍', 'warning'); return; }
-    if (generating) { alNote('手机正忙（有人在回消息），等它回完再拍', 'warning'); return; }
+    // 信息流的配图：刷新时顺手写好的画面（帖子上的 pt，12-08 玩家青空「生图要先生一次提示词」）能用就不再找 AI 构图，直接画；不能用照以前两步走
+    var fc = recv && recv.post && typeof fdPicCtx === 'function' ? fdPicCtx(recv.post) : null, o = fc ? alPtUse(fc.pt) : null;
+    if (generating && !o) { alNote('手机正忙（有人在回消息），等它回完再拍', 'warning'); return; }   // 直接画的不找 AI，不用等
     sel = String(sel || '').trim().slice(0, AL_SEL_MAX); if (!sel) return;
     var gen = _al.gen, raw = '';
-    if (recv && recv.post && typeof fdPicCtx === 'function') { var fc = fdPicCtx(recv.post); if (fc) { recv.app = fc.app; recv.word = fc.word; recv.text = fc.text; } }
+    if (fc) { recv.app = fc.app; recv.word = fc.word; recv.text = fc.text; }
     if (recv && alByKey(recv.key)) { alRefreshPics(); return; }   // 已经冲过了（别的地方点过）
-    _al.busy = { fl: fl, sel: sel, step: '构图', key: recv ? recv.key : '' }; _al.err = ''; generating = true; alRerender();
-    alNote(recv ? '📷 在冲洗' + recv.from + (recv.app ? '的配图…' : '发来的照片…') : '📷 在构图：先让 AI 把这一段写成画面…');
-    try {
-      raw = await phoneGenerate(await alPrompt(sel, fl, recv), { raw: true, app: 'album', noWatch: true, board: false, feature: AL_APP + (recv ? ' · 冲洗照片' : ' · 拍下这一段') });
-    } catch (e) { raw = ''; _al.err = (e && e.message) || String(e); }
-    generating = false;
-    if (gen !== _al.gen) return;
-    var o = alParse(raw);
     if (!o) {
-      _al.busy = null; alRerender();
-      if (raw) console.log('[手机·' + AL_APP + '] 没认出画面，AI 原话：\n' + raw);
-      alNote(raw ? 'AI 没照样子写画面，这张没画（没花画图额度）。' + (recv ? '再点一次「冲洗」试试' : '再选一次试试') : 'AI 没回（' + (_al.err || '接口出错或回来是空的') + '），这张没画', 'error');
-      return;
-    }
+      _al.busy = { fl: fl, sel: sel, step: '构图', key: recv ? recv.key : '' }; _al.err = ''; generating = true; alRerender();
+      alNote(recv ? '📷 在冲洗' + recv.from + (recv.app ? '的配图…' : '发来的照片…') : '📷 在构图：先让 AI 把这一段写成画面…');
+      try {
+        raw = await phoneGenerate(await alPrompt(sel, fl, recv), { raw: true, app: 'album', noWatch: true, board: false, feature: AL_APP + (recv ? ' · 冲洗照片' : ' · 拍下这一段') });
+      } catch (e) { raw = ''; _al.err = (e && e.message) || String(e); }
+      generating = false;
+      if (gen !== _al.gen) return;
+      o = alParse(raw);
+      if (!o) {
+        _al.busy = null; alRerender();
+        if (raw) console.log('[手机·' + AL_APP + '] 没认出画面，AI 原话：\n' + raw);
+        alNote(raw ? 'AI 没照样子写画面，这张没画（没花画图额度）。' + (recv ? '再点一次「冲洗」试试' : '再选一次试试') : 'AI 没回（' + (_al.err || '接口出错或回来是空的') + '），这张没画', 'error');
+        return;
+      }
+    } else _al.err = '';
     var looks = Object.assign({}, alLooks(), o.looks);
     var prompt = alFullPrompt(c, o.tags, o.who, looks), neg = alNegOf(c);
     var hasFl = fl != null && fl !== '' && !isNaN(Number(fl));
@@ -25136,6 +25430,24 @@
       '画面：英文 danbooru 风格标签，逗号隔开。先写 solo 和性别人数（1girl / 1boy）' + (sx ? '' : '（性别照主页上的名字、自我介绍推）') + '，再写长相（发型发色、眼睛、身材、看着多大）、穿着、表情、姿势、在哪里拍的、光线，都要和主页上写的对得上：' +
       '身份是什么样的人、标签和自我介绍透出来的气质，都落在穿着、神情和地点上。构图是交友软件主页上的照片：只有 TA 一个人、上半身或半身、看着镜头、生活感' +
       '（主页上写了照片拍的是什么就照那个来，但照片里要看得见 TA 本人）。最后写 safe。只写照片里拍下来的东西：拍照用的手机、相机界面不在画里。照片里的人是成年人';
+  }
+  // 信息流帖子上存的画面（apps_feed 刷新时写的 pt：{fmt, who, tags, looks}）→ 和 alParse 回来的一样的 {fmt, who, tags, looks, note}，冲洗直接拿它画。
+  //   不能用＝ null，照以前两步走：画面认不出；或者照片里有通讯录里的人、{{user}}还没定长相，刷新时也没写——
+  //   那一张让 AI 照档案把长相写下来、画成了存好，这个人以后的配图就一步到位（长相前后对得上）。
+  //   这里写的长相只补还没定的人（定好了的以存着的为准）；没有「那天」：相册里那一格空着，玩家想写自己写（翻糖的主页照也是这样）
+  function alPtUse(pt) {
+    if (!pt || typeof pt !== 'object') return null;
+    var tags = alTagsOf(pt.tags); if (!tags) return null;
+    var who = [], have = alLooks(), lk = {}, me = '';
+    (Array.isArray(pt.who) ? pt.who : []).forEach(function (n) { n = alStr(n, 20); if (n && who.indexOf(n) === -1 && who.length < AL_CHAR_MAX) who.push(n); });
+    if (pt.looks && typeof pt.looks === 'object') who.forEach(function (n) { var v = alStr(pt.looks[n], 400); if (v && !have[n]) lk[n] = v; });
+    try { me = userName(); } catch (e) {}
+    var miss = who.some(function (n) {
+      if (have[n] || lk[n]) return false;
+      if (n === me) return true;
+      try { return (allContacts() || []).some(function (c) { return c && personNames(c).indexOf(n) !== -1; }); } catch (e) { return false; }
+    });
+    return miss ? null : { fmt: /^[竖横方]$/.test(pt.fmt) ? pt.fmt : '竖', who: who, tags: tags, looks: lk, note: '' };
   }
   // 别处写好的画面标签（翻糖刷一批时写的）：和 alParse 的「画面」一样洗一遍；没有英文字母＝不能用（''）
   function alTagsOf(v) { var t = alCamTags(String(v == null ? '' : v).replace(/```[\w-]*/g, ' ').replace(/\*\*/g, '').replace(/[，、]/g, ', ').replace(/\s+/g, ' ').trim()).slice(0, 1200); return /[a-z]/i.test(t) ? t : ''; }
@@ -25924,7 +26236,7 @@
     '@keyframes ' + NS + '-alflash{0%,35%{box-shadow:inset 0 0 0 2px rgba(217,102,122,.75);background-color:rgba(247,160,140,.12)}100%{box-shadow:inset 0 0 0 2px transparent}}'
   );
   // 测试台用
-  try { if (typeof VIEW.__albumTestHook === 'function') VIEW.__albumTestHook({ parse: alParse, prompt: alPrompt, full: alFullPrompt, draw: alDraw, shoot: alShoot, list: alList, looks: alLooks, cfg: alCfg, unzip: alUnzip, state: _al, key: alKey, byKey: alByKey, portrait: albumPortrait, bbWhy: alBBWhy, czWhy: alCZWhy }); } catch (e) {}
+  try { if (typeof VIEW.__albumTestHook === 'function') VIEW.__albumTestHook({ parse: alParse, prompt: alPrompt, full: alFullPrompt, draw: alDraw, shoot: alShoot, list: alList, looks: alLooks, cfg: alCfg, unzip: alUnzip, state: _al, key: alKey, byKey: alByKey, portrait: albumPortrait, bbWhy: alBBWhy, czWhy: alCZWhy, ageTags: alAgeTags, ptUse: alPtUse }); } catch (e) {}
   // <<< fragment:album
 
   // ══════════════════════════════════════
@@ -26117,6 +26429,7 @@
           '<p>平板、电脑上看着小，就放大一点：字、气泡、按钮一起变大。只存在这台浏览器里，平板和电脑各调各的；手机上本来就铺满屏幕，不用调。</p>' +
           '<div class="tk-pills" id="' + NS + '-size">' + SIZE_CHOICES.map(function (n) { return '<span class="tk-pill' + (sizePref() === n ? ' on' : '') + '" data-v="' + n + '">' + n + '%</span>'; }).join('') + '</div>' +
           '<p class="tk-hint" id="' + NS + '-sizenote" hidden></p></div>') +
+        myLookCardHtml() +   // 我的默认外观（12-08）：所有卡都用的一套外观
         phoneCardHtml() +
         '<div class="tk-card"><h3>手机专用 API</h3>' +
           '<p>留空 = 用酒馆当前接的模型。填了就走这里，手机聊天不占正文的额度。</p>' +
@@ -26231,6 +26544,7 @@
     $('inj-on').addEventListener('click', function () { var f = readForm(); f.inject = true; saveCfg(f); $('inj-on').classList.add('on'); $('inj-off').classList.remove('on'); refreshInjection(); });
     $('inj-off').addEventListener('click', function () { var f = readForm(); f.inject = false; saveCfg(f); $('inj-off').classList.add('on'); $('inj-on').classList.remove('on'); refreshInjection(); });
     bindAuthorCard();
+    bindMyLook();
     foldBind($('set'));
     bindWizEntry();
     bindHowtoCard();
@@ -31515,6 +31829,8 @@
       replyPrivate: replyPrivate, replyGroup: replyGroup, appNote: appNote, appNoteBlock: appNoteBlock, notesCfgOf: notesCfgOf, savePlayerCfg: savePlayerCfg,
       ppCfg: ppCfg, ppCfgOf: ppCfgOf, ppSave: ppSave, ppBlock: ppBlock, ppWbRead: ppWbRead, ppWbNames: ppWbNames, PP: { KEY: PP_KEY, MAX: PP_MAX, HEAD: PP_HEAD, NAME_MAX: PP_NAME_MAX, LIST_MAX: PP_LIST_MAX },   // 手机提示词（12-08）
       altOf: altOf, altList: altList, altPrompt: altPrompt, altInjText: altInjText,   // 小号（1.21.11）
+      myLook: myLook, myLookOn: function () { return myLookOn(); }, myLookSave: myLookSave, myLookClear: myLookClear, myLookUse: myLookUse, myLookLeftOut: myLookLeftOut, MYLOOK_KEY: MYLOOK_KEY,   // 我的默认外观（12-08）
+      restoreAuthorCfg: restoreAuthorCfg, cardViewCfg: function () { _author = null; return cardViewCfg(); }, cardBaseCfg: cardBaseCfg, shellSkin: shellSkin, iconPackNow: iconPackNow,
       cfgDefaults: cfgDefaults, writeCardCfg: writeCardCfg, STORY_NOW_HEAD: STORY_NOW_HEAD, WATCH_PER_CALL: WATCH_PER_CALL,
       watchAdopt: watchAdopt, watchCancelAdopt: watchCancelAdopt, watchArm: watchArm, wAd: function () { return { id: _wAd.id, gen: _wAd.gen ? JSON.parse(JSON.stringify(_wAd.gen)) : null, everStart: _wAd.everStart, loose: _wAd.loose }; },
       fdRefresh: typeof fdRefresh === 'function' ? fdRefresh : null,gmStart: typeof gmStart === 'function' ? gmStart : null, gmMutate: typeof gmMutate === 'function' ? gmMutate : null,
