@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.21.11';
+  var VERSION = '1.22.0';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -1829,7 +1829,17 @@
     if (/^(https?:)?\/\/\S+$/i.test(a) || /^\/\S*$/.test(a) || /^[\w%.\-]+(\/[\w%.\-]+)+$/.test(a) || /^[\w.\-]+\.(png|jpe?g|gif|webp|avif|bmp)$/i.test(a)) return a;
     return '';
   }
-  function cleanWall(w) { w = String(w == null ? '' : w).trim(); if (!w || w === 'cover') return w; var a = cleanAvatar(w, WALL_DATA_MAX); return a && a !== 'cover' && !/^[\w.\-]+\.\w+$/.test(a) ? a : ''; }
+  function cleanWall(w) { w = String(w == null ? '' : w).trim(); if (!w || w === 'cover') return w; if (wallPreset(w)) return w; var a = cleanAvatar(w, WALL_DATA_MAX); return a && a !== 'cover' && !/^[\w.\-]+\.\w+$/.test(a) ? a : ''; }
+  // 自带的壁纸（12-08，张伟老师「橄榄绿短信」那套带来第一张；Fan：「橄榄绿背景是这套的精髓」）：设置 →「背景图」里点一下换上，不要钱、不用买，存成 wall: 'wp:<代号>'。
+  //   图是现画的 SVG，不写宽高——放在多大的地方就按多大画，细格纹一个像素对一个像素，不会被缩糊；酒馆主题、球的小屏幕、朋友圈封面、通话背景都和别的壁纸一样用它
+  //   [代号, 名字, 画师, 色块（设置里那颗小圆点）, 图]
+  function wpSvg(s) { return 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%">' + s + '</svg>').replace(/[()']/g, function (c) { return '%' + c.charCodeAt(0).toString(16).toUpperCase(); }); }
+  var WALL_PRESETS = [
+    ['olive_lcd', '橄榄绿短信', '张伟', '#adb978', wpSvg('<defs><pattern id="g" width="3" height="3" patternUnits="userSpaceOnUse"><rect width="3" height="3" fill="#adb978"/>' +
+      '<rect width="3" height="1" fill="#303a17" fill-opacity=".043"/><rect width="1" height="3" fill="#303a17" fill-opacity=".043"/></pattern></defs><rect width="100%" height="100%" fill="url(#g)"/>')]   // 屏幕 #ADB978 + #303A17 约 4% 的细格纹（和外壳的屏幕一样）
+  ];
+  var WALL_BY = {}; WALL_PRESETS.forEach(function (x) { WALL_BY[x[0]] = x; });
+  function wallPreset(w) { var m = /^wp:([a-z][a-z0-9_]{0,23})$/.exec(String(w == null ? '' : w).trim()); return m && typeof WALL_BY === 'object' && WALL_BY && WALL_BY[m[1]] ? m[1] : ''; }
   function isPickedImg(a) { return /^data:image\//i.test(String(a || '')) || /^\/?user\/files\//i.test(String(a || '')); }
   var PERSON_SWATCHES = ['#5B7FB0', '#C9848C', '#5FA37E', '#D69A3C', '#7F9CC4', '#8AA37E', '#A88CC2', '#C07A7A', '#7E9C7E', '#7a6a5a'];
   function nameHash(s) { var h = 0; s = String(s || ''); for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return h; }
@@ -1883,6 +1893,7 @@
   var FLOOR_SKINS = [
     ['sketch', '黑白猫手绘', 12, '奶油纸、深棕墨线，每个气泡歪一点点；照着张伟老师那张房客卡的冰箱状态栏画的，字体也是那块冰箱的', ''],
     ['puppy', '蜡笔小狗', 12, '张伟老师画的黑白蜡笔小狗：TA 的第一条上趴一只小狗，你的贴一截爪印胶带；群里每个人右边一样小花样', '新款'],
+    ['olive_lcd', '橄榄绿短信', 12, '把狸猫机换成橄榄绿单色液晶屏，就像在老按键机上收一条短信。', '新款'],   // 12-08 张伟老师投稿；整块是一小片液晶屏，TA 的带像素描边
     ['comic', '漫画对白', 9, '粗黑描边、硬阴影和小尖尾巴，像漫画格子里的对白', '新款'],
     ['washi', '手账胶带', 12, '牛皮纸、虚线边，角上贴一截和纸胶带', '新款'],
     ['cloud', '云朵心事', 8, '软软的白云，尾巴是两颗小圆点', '新款'],
@@ -1894,7 +1905,8 @@
   // 手机外壳（12-07）：[代号, 名字, 价钱, 一句话, 标签]；'' = 核桃木（原来那个，免费，不在表里）。挂在手机最外层：class tk-shell-<代号>（样子在 APP_CSS，跟 PUP_* 那几张图放在一起）
   //   谁拥有：tanuki_phone_skins.shells（全局，跨卡）；用哪套：这张卡的设置 shell（叠层，作者写进卡里的这张卡上不用买）；画师自己的卡上默认穿他那套（creatorShell）
   var SHELL_SKINS = [
-    ['puppy', '蜡笔小狗', 10, '张伟老师画的黑白蜡笔手机壳，顶上趴着一只小狗；和「蜡笔小狗」气泡是一套', '新款']
+    ['puppy', '蜡笔小狗', 10, '张伟老师画的黑白蜡笔手机壳，顶上趴着一只小狗；和「蜡笔小狗」气泡是一套', '新款'],
+    ['olive_lcd', '橄榄绿短信', 10, '把狸猫机换成橄榄绿单色液晶屏，就像在老按键机上收一条短信。', '新款']   // 12-08 张伟老师投稿：壳还是核桃木，只把屏幕换成液晶（样子在 OLV_* 后面）
   ];
   var SHELL_BY = {}; SHELL_SKINS.forEach(function (x) { SHELL_BY[x[0]] = x; });
   function pickCfg(a, withName) {
@@ -2132,8 +2144,9 @@
   function mixHex(h, to, k) { var c = hexRgb(h); return 'rgb(' + c.map(function (v) { return Math.round(v + (to - v) * k); }).join(',') + ')'; }
   // 壁纸：贴了链接用链接（挂了退回封面）；没贴 / 选了封面 = 这张卡的封面；都没有 = 屏幕自带的渐变
   function wallSources() {
-    var w = authorCfg().wall, out = [], cv = safeUrl(coverPath());
-    if (w && w !== 'cover') { var u = catUrl(w); if (u) out.push(u); }
+    var w = authorCfg().wall, out = [], cv = safeUrl(coverPath()), wp = wallPreset(w);
+    if (wp) out.push(WALL_BY[wp][4]);                            // 自带的壁纸（12-08）：现画的图，不经过链接清洗（里面没有引号和括号）
+    else if (w && w !== 'cover') { var u = catUrl(w); if (u) out.push(u); }
     if (cv && out.indexOf(cv) === -1) out.push(cv);
     return out;
   }
@@ -2278,7 +2291,8 @@
   // jsDelivr 三个域名、跟着脚本的提交号（和塔罗、默认头像一样）；有包在用、或者打开小商城的「图标」才去拿 pack.json。
   // 每张图先在后台载好才换上：拿到之前、拿不到都是自带的 SVG（不出破图，大小也一样，不跳）。图只在手机里看，不进提示词、不进正文。
   var ICON_PACKS = [{ id: 'heibaimao', name: '黑白猫', by: '张伟', n: 20, say: '手绘的黑白小猫，趴在每一个 app 上', floor: 'puppy', shell: 'puppy' },   // 12-07 Fan：老师的卡默认穿小狗壳、正文气泡换成蜡笔小狗（原来是 sketch），图标和聊天气泡不变
-    { id: 'puppy', name: '黑白蜡笔小狗', by: '张伟', n: 24, say: '蜡笔画的垂耳小狗，抱着每一个 app' }];   // 只在商城里卖；bubble（画师卡上聊天气泡默认穿哪套）这一项现在没有包在用，机制留着   // floor：这位画师自己的卡上，正文里的气泡用哪套样子（12-04）   // index.json 拿不到时也认得的几套
+    { id: 'puppy', name: '黑白蜡笔小狗', by: '张伟', n: 24, say: '蜡笔画的垂耳小狗，抱着每一个 app' },
+    { id: 'olive_lcd', name: '橄榄绿短信', by: '张伟', n: 24, say: '把狸猫机换成橄榄绿单色液晶屏，就像在老按键机上收一条短信。' }];   // 12-08 也只在商城里卖（creatorPack 认画师的第一套，老师的卡照旧黑白猫）   // 只在商城里卖；bubble（画师卡上聊天气泡默认穿哪套）这一项现在没有包在用，机制留着   // floor：这位画师自己的卡上，正文里的气泡用哪套样子（12-04）   // index.json 拿不到时也认得的几套
   var ICON_PACK_PRICE = 8, ICON_DATA_MAX = AVATAR_DATA_MAX, PACK_OWN_KEY = VAR_NS + '_skins';
   var ICON_IDS = APP_ORDER.concat(['settings', 'ball']);
   var ICON_SHAPE = 'M19 .5h22C53.4.5 59.5 6.6 59.5 19v22c0 12.4-6.1 18.5-18.5 18.5H19C6.6 59.5.5 53.4.5 41V19C.5 6.6 6.6.5 19 .5Z';   // 和自带图标同一个圆角方块
@@ -2410,6 +2424,32 @@
     P + '.tk-shell-puppy.narrow::before{display:none}',
     P + '.tk-shell-puppy.narrow .tk-screen{border-radius:24px}'
   );
+  // 橄榄绿短信（12-08 张伟老师投稿）：老按键机的单色液晶屏——屏幕 #ADB978 上 #303A17 约 4% 的细格纹；
+  //   TA 的气泡外面一圈像素描边是一张九宫格（老师的 frame-them.png，192×192 切 66，画成 22px），两截小尾巴（48×42 画成 16×14）。
+  //   聊天气泡（小商城片段）、正文气泡（FLOOR_CSS）、外壳和商城里的小预览都用这几张
+  var OLV_FRAME = 'url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAMAAAADACAYAAABS3GwHAAACiElEQVR4nO3bMW7CQBRAQTviIFzFNeel5irchFSRSOfIXivmzVQUCCj26a9XyzQBAOTMo79guV1fo7+Dz/W4P4eu0a+RHw7/nQBI2zRebG84+zbJBCBNAKRdzv4Uz2dbBp8imgCkCYC0ea8xZKvDkfZakyYAaQIgTQCkCYA0AZD26ynZaQ9n99c1bAKQJgDSBECaAEgTAGmrrkO758NZvK/VNSdCJgBpAiBNAKQJgDQBkCYA0gRAmgBIEwBpAiBNAKQJgDQBkCYA0gRAmgBIEwBpAiBNAKQJgDQBkCYA0gRAmgBIEwBpAiBNAKQJgDQBkCYA0gRAmgBIEwBpAiBNAKQJgDQBkCYA0gRAmgBIEwBpAiBNAKQJgDQBkCYA0gRAmgBIEwBpAiBNAKQJgDQBkCYA0gRAmgBIEwBpAiBNAKQJgDQBkCYA0gRAmgBIEwBpAiBNAKQJgDQBkCYA0gRAmgBIEwBpAiBNAKQJgDQBkCYA0gRAmgBIEwBpAiBNAKQJgDQBkCYA0gRAmgBIEwBpAiBNAKQJgDQBkCYA0gRAmgBIEwBpAiBNAKQJgDQBkCYA0gRAmgBIEwBpAiBNAKQJgDQBkCYA0gRAmgBIEwBpAiBNAKQJgDQBkCYA0gRAmgBIEwBpAiBNAKQJgDQBkCYA0gRAmgBIEwBpAiBNAKQJgDQBkCYA0gRAmgBIEwBpAiBNAKQJgDQBkCYA0gRA2mXNm5bb9fXz+nF/zkN/EWzwvlbXMAFIEwBpAiBNAKQJgLR5rydrp0Mcaa81aQKQJgDSBECaAEgTAGmb7vU4HWK00WvMBCBNAKStug595PVUOJIJQJoASBv+7y5bILYYfcfMBCBNAAAAMKV8A+jMPyGkiLfMAAAAAElFTkSuQmCC")';
+  var OLV_TAIL_ME = 'url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAqCAYAAAD1T9h6AAADSklEQVR4nO1Yy0tUURj/vvMYH1mQVpskbehB1G4gQqgxIzOVXjCbWrat/gAJ1JX9Jy1mEYHGZOAw5MKN6yBEFFzlY5Ngc8/jizPODZKZ6716Z0Zxfqt7vnPu+c7vfs9zAZpo4lDAA87VEgQnCVhN3vfkescZz+BWnQ4iEpycPgAo5nJLxdDv7Rm7DcgdvkX/+VEUcPoUlUxae3cySps2LryimQKAD6lUSi4uLqqoBErQnsEWBmcZYnu9HJKIiCFDQNMW5b2KBEpAUERu3zpZAJw+kkho4yGwe2j/4PUggAfRwwLmnAXMUU9rrJLQaIuMYZeQjCOW1uijSobtGZcOKLc9z2oa09p8RcTfQjJRJoNHjYyoJFxYWNsBAJfOph4+T17QnnkNBGnGWR8XeJoIwBoL1oItW6hhYNUm0ul0idy3T8u/8jOrU/kvq0NM4BWtzJhRJctsc4GMCCJljboRKBQKuvyIlcjoDnnZGjudaOEMgPYtOLUCC7GGKpBhhY8/N861336mlJmRCS4bRYJFXO+TcW7Dstks5dtWnmplYyOBGM0lDxOAu4qyQHMxkrAErVHWx1Fhdz9CBnBgp/ezkGxEeUYBoIy4D7k0TUSbysgb87mlDV++v/LDIS5LIBEpmRBdnKtXTpBKpYJanRLiyuGxkCACZi0BEjx2w2QyuW88xFmE/iOhyiQIqBi2aiMiN9oYIfng3aHewWw2azKZDA96J+4q+o9EvkyitVW07LYgpEMSsYwhcYQhN1heXg48Y63aZKfUQhrE/Y6e9wD4RiZYl1bugmE1APIA3VQO5nVl5M353NK6f1OspqgWcJZAKIDOz6xO7Ch9TSs7QURbMsEFIgZZBMvBfL4czBgUzLVsxMiv3Auza1tz0yuTO0pfDUOEIgRzvf79OCLcb0nuDHZ3tifEWyJ4JxOss7JrkeGC82LRPvqeW5l1weyCeu/G9WqF/RYkikVsmGBu1N+3MBZRLq0S0YYy8la1YG7UZSSMRSQRoJCiS6B+WS2YG3qbggAiyjOTALApBHJgNBq2Mjca6F+efNfqH+4dHxjp9e4N97xwskwGAivzkSSSHrrY3T966YF7Hh9vuNccnMhxBh63L99EE02cFPwF7CTun7htXj4AAAAASUVORK5CYII=")';
+  var OLV_TAIL_THEM = 'url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAqCAYAAAD1T9h6AAAApUlEQVR4nO3WsQ3CQBBE0e8RhbgVx9RBEVCAKYI6iN0KnUAEIrAlI2s5jXdfdMlJJ81q9qCUUlrqfr0wHPvn+3w5n4g0Xm+f83R/zL5VmBPmhDlhTpgT5oQ5Ye6wZmFFL6nUCYi9jtC36D/PtPDPSZGAyDBCrRomRQJiTyM0BCyvLQ2TIgGRrYXGPzZMigSEuW5LC0U3TIoEhDlhTphT6weUUgrWXu5GGZXKztVZAAAAAElFTkSuQmCC")';
+  var OLV_GRID = 'repeating-linear-gradient(0deg,rgba(48,58,23,.043) 0 1px,transparent 1px 3px),repeating-linear-gradient(90deg,rgba(48,58,23,.043) 0 1px,transparent 1px 3px)';
+  // 外壳「橄榄绿短信」：壳照旧是核桃木，只把屏幕换成液晶——细格纹、四周一圈暗边（压在壁纸上面、app 页面下面）。
+  //   屏幕上的壁纸（卡的封面 / 自己选的图）压成单色：灰度、正片叠底、半透明，像液晶屏上显示的一张图；壁纸选「橄榄绿短信」就是一整片液晶。
+  //   聊天页：顶栏、输入栏换成液晶色，中间那层露出屏幕（有壁纸时蒙六成液晶色）；别的 app 浮着的卡片照旧
+  APP_CSS.push(
+    P + '.tk-shell-olive_lcd .tk-screen{background-color:#adb978;background-image:' + OLV_GRID + ';color:#303a17}',
+    P + '.tk-shell-olive_lcd .tk-screen::after{content:"";position:absolute;inset:0;z-index:2;border-radius:inherit;pointer-events:none;box-shadow:inset 0 0 12px rgba(48,58,23,.38)}',
+    P + '.tk-shell-olive_lcd .tk-wall{filter:grayscale(1) contrast(.9);mix-blend-mode:multiply;opacity:.45}',
+    P + '.tk-shell-olive_lcd .tk-wall[src^="data:image/svg+xml"]{filter:none;mix-blend-mode:normal;opacity:1}',   // 自带壁纸（现画的液晶）本来就是这个颜色，不再压暗
+    P + '.tk-shell-olive_lcd .tk-shade{background:linear-gradient(180deg,rgba(48,58,23,.24) 0%,rgba(48,58,23,0) 20%,rgba(48,58,23,0) 80%,rgba(48,58,23,.16) 100%)}',
+    P + '.tk-shell-olive_lcd .tk-screen.tk-cs{--c-bar:#a2ad6b;--c-ink:#303a17;--c-line:rgba(48,58,23,.4);--c-pg:transparent;--c-wash:rgba(173,185,120,.62);--c-img:none;--c-ibar:#a2ad6b;--c-home:rgba(48,58,23,.5)}',
+    // 12-08 补：聊天页底下的输入框原来是纯白、「我」的默认头像原来是浅蓝方块，在液晶屏上太扎眼——
+    //   输入框换液晶浅色底 + 墨绿字 + 墨绿细边（WhatsApp / LINE 的圆框在外面那层 .tk-field 上，里面的输入框透明）；
+    //   我的默认头像（没头像时的首字）换墨绿底浅色字，和正文那边的圆片头像一个意思。挂在外壳上：这几样是屏幕的颜色，穿整套时一定在
+    P + '.tk-shell-olive_lcd .tk-screen.tk-cs .tk-inbar textarea.tk-in{background:#cbd099;color:#303a17;border:1px solid #414b20;caret-color:#303a17}',
+    P + '.tk-shell-olive_lcd .tk-screen.tk-cs .tk-inbar textarea.tk-in::placeholder{color:rgba(48,58,23,.58)}',
+    P + '.tk-shell-olive_lcd.tk-wa .tk-screen.tk-cs .tk-inbar .tk-field,' + P + '.tk-shell-olive_lcd.tk-ln .tk-screen.tk-cs .tk-inbar .tk-field{background:#cbd099;border:1px solid #414b20;box-shadow:none}',
+    P + '.tk-shell-olive_lcd.tk-wa .tk-screen.tk-cs .tk-inbar .tk-field textarea.tk-in,' + P + '.tk-shell-olive_lcd.tk-ln .tk-screen.tk-cs .tk-inbar .tk-field textarea.tk-in{background:transparent;border:0}',
+    P + '.tk-shell-olive_lcd .tk-screen.tk-cs .tk-ma.tk-mine.ini{background:#414b20;color:#e4e8b8}'
+  );
   function floorFontLoad(sk) {
     var u = FLOOR_FONT[sk]; if (!u) return;
     try { if (DOC.querySelector('link[data-tk-floorfont="' + sk + '"]')) return; var l = DOC.createElement('link'); l.rel = 'stylesheet'; l.href = u; l.setAttribute('data-tk-floorfont', sk); (DOC.head || DOC.documentElement).appendChild(l); } catch (e) {}
@@ -2458,7 +2498,7 @@
   function floorReskin() {
     var k = floorSkin(); if (k) floorFontLoad(k);
     try { DOC.querySelectorAll('#chat .tk-bubs, #chat .tk-bubs-fold').forEach(function (el) {
-      el.className = el.className.replace(/\s*tk-fl-[a-z]+/g, '') + (k ? ' tk-fl-' + k : '');
+      el.className = el.className.replace(/\s*tk-fl-[a-z0-9_]+/g, '') + (k ? ' tk-fl-' + k : '');   // 12-08：代号可以带下划线（olive_lcd）
       if (k) el.querySelectorAll('.bn').forEach(function (n) { n.style.color = ''; });
     }); } catch (e) {}
   }
@@ -2867,9 +2907,11 @@
       '<div class="tk-f"><label>或者自己填色号</label><input id="' + NS + '-au-colhex" placeholder="#F3C7CD" value="' + esc(a.color) + '" autocomplete="off" maxlength="7"></div>' +
       '<p><b>背景图</b>（不填就是这张卡的封面）</p>' +
       '<div class="tk-pills"><span class="tk-pill' + (a.wall === 'cover' || !a.wall ? ' on' : '') + '" id="' + NS + '-au-wallcover">用这张卡的封面</span>' +
-        '<span class="tk-pill' + (isPickedImg(a.wall) ? ' on' : '') + '" id="' + NS + '-au-wallfile">从相册选一张</span></div>' + fileInputHtml('au-wallin') +
+        '<span class="tk-pill' + (isPickedImg(a.wall) ? ' on' : '') + '" id="' + NS + '-au-wallfile">从相册选一张</span>' +
+        WALL_PRESETS.map(function (x) { return '<span class="tk-pill tk-wppill' + (wallPreset(a.wall) === x[0] ? ' on' : '') + '" data-wp="' + x[0] + '" title="' + esc(x[2] ? x[2] + ' 画' : '') + '"><i class="tk-sw" style="background:' + x[3] + ';margin-right:5px"></i>' + esc(x[1]) + '</span>'; }).join('') +   // 自带的壁纸（12-08）
+        '</div>' + fileInputHtml('au-wallin') +
       '<div class="tk-wallprev" id="' + NS + '-au-wallprev" style="display:none"></div>' +
-      '<div class="tk-f"><label>或者贴一个图片链接</label><input id="' + NS + '-au-wall" placeholder="' + (isPickedImg(a.wall) ? '现在用的是相册里选的图' : 'https://…（竖图最好）') + '" value="' + esc(a.wall === 'cover' || isPickedImg(a.wall) ? '' : a.wall) + '" autocomplete="off"></div>' +
+      '<div class="tk-f"><label>或者贴一个图片链接</label><input id="' + NS + '-au-wall" placeholder="' + (isPickedImg(a.wall) ? '现在用的是相册里选的图' : 'https://…（竖图最好）') + '" value="' + esc(a.wall === 'cover' || isPickedImg(a.wall) || wallPreset(a.wall) ? '' : a.wall) + '" autocomplete="off"></div>' +
       '<p><b>钱包</b>（开了以后，发红包、领红包、点外卖都从这一个钱包里走钱；不开就只看价，不扣钱，也不显示余额）</p>' +
       '<div class="tk-pills" id="' + NS + '-au-wal">' + pill(a.wallet.on, 'on', '开钱包') + pill(!a.wallet.on, 'off', '不要钱包') + '</div>' +
       '<div class="tk-f" id="' + NS + '-au-walrow"' + (a.wallet.on ? '' : ' style="display:none"') + '><label>开局有多少钱（元；每个聊天第一次用钱时从这个数开始）</label><input id="' + NS + '-au-walstart" inputmode="numeric" placeholder="0" value="' + a.wallet.start + '" autocomplete="off" maxlength="8"></div>' +
@@ -3014,7 +3056,12 @@
       saved(savePlayerCfg({ color: col }));
     });
     var wallFile = $('au-wallfile'), wallPick = $('au-wallin'), wallPrev = $('au-wallprev');
-    wallCover.addEventListener('click', function () { wallCover.classList.add('on'); wallFile.classList.remove('on'); wallIn.value = ''; wallIn.placeholder = 'https://…（竖图最好）'; saved(savePlayerCfg({ wall: '' })); });
+    var wpPills = wallCover.parentNode ? [].slice.call(wallCover.parentNode.querySelectorAll('[data-wp]')) : [];   // 自带的壁纸（12-08）
+    function wpOff() { wpPills.forEach(function (q) { q.classList.remove('on'); }); }
+    wpPills.forEach(function (pl) {
+      pl.addEventListener('click', function () { wpOff(); pl.classList.add('on'); wallCover.classList.remove('on'); wallFile.classList.remove('on'); wallIn.value = ''; wallIn.placeholder = 'https://…（竖图最好）'; saved(savePlayerCfg({ wall: 'wp:' + pl.dataset.wp })); });
+    });
+    wallCover.addEventListener('click', function () { wpOff(); wallCover.classList.add('on'); wallFile.classList.remove('on'); wallIn.value = ''; wallIn.placeholder = 'https://…（竖图最好）'; saved(savePlayerCfg({ wall: '' })); });
     wallFile.addEventListener('click', function () { wallPick.click(); });
     wallPick.addEventListener('change', async function () {
       var f = this.files && this.files[0]; this.value = ''; if (!f) return;
@@ -3028,7 +3075,7 @@
         $('au-walluse').addEventListener('click', async function () {
           var b = $('au-walluse'); b.disabled = true; b.textContent = '正在存…';
           var u = await storeImg(d, 'wall', 'wall');
-          wallCover.classList.remove('on'); wallFile.classList.add('on'); wallIn.value = ''; wallIn.placeholder = '现在用的是相册里选的图';
+          wpOff(); wallCover.classList.remove('on'); wallFile.classList.add('on'); wallIn.value = ''; wallIn.placeholder = '现在用的是相册里选的图';
           wallPrev.style.display = 'none'; wallPrev.innerHTML = '';
           saved(savePlayerCfg({ wall: u }));
         });
@@ -3036,9 +3083,9 @@
     });
     function wallSave() {
       var w = wallIn.value.trim();
-      if (!w) { if (isPickedImg(authorCfg().wall)) return; wallCover.classList.add('on'); saved(savePlayerCfg({ wall: '' })); return; }
+      if (!w) { if (isPickedImg(authorCfg().wall) || wallPreset(authorCfg().wall)) return; wallCover.classList.add('on'); saved(savePlayerCfg({ wall: '' })); return; }
       if (!cleanWall(w)) { var n = $('au-saved'); n.textContent = '这个链接用不了：要以 http:// 或 https:// 开头的图片地址'; n.className = 'tk-note bad'; return; }
-      wallCover.classList.remove('on'); wallFile.classList.remove('on'); saved(savePlayerCfg({ wall: w }));
+      wpOff(); wallCover.classList.remove('on'); wallFile.classList.remove('on'); saved(savePlayerCfg({ wall: w }));
     }
     wallIn.addEventListener('change', wallSave);
     wallIn.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); wallSave(); } });
@@ -5268,7 +5315,6 @@
   var ABOUT_CREDITS = [
     '💬 聊天以 ```chat 围栏写入正文、渲染成气泡，聊天里的日期与时间分割线 —— 方案来自 UWU 老师',
     '😀 88 张表情包 —— 《霖州往事》作者好大鱼老师授权提供，感谢好大鱼老师',
-    '😀 另外 12 张网络梗图表情包 —— euphoria461 老师整理捐赠，感谢 euphoria461 老师',
     '🎙 语音引擎 —— 移植自常夜灯老师的《镜译》与 Yoren 老师的《通用通讯终端 V4》，感谢两位老师授权',
     '📞 语音 / 视频通话 —— 移植自好大鱼老师的《霖州》，好大鱼老师授权，感谢好大鱼老师',
     '🎛 TOY·LINK 遥控装置 —— 来自我们的好朋友 jackkang 的 TOY·LINK（遥控装置模拟器）'
@@ -5376,6 +5422,7 @@
   //  第一次打开先问两件事（存在玩家这张卡的设置 authorCfg().swipe = {who, photos}，页头的小胶囊随时改）：想刷到谁（男生 / 女生 / 都看）、照片（用图库 / 不用）。
   //  存档在聊天变量 phoneData().swipe：
   //    deck  还没划的主页 [{id,name,age,job,pic,bio,tags,q,a,match,cat, ph:照片 id, phd:照片说明（进人设）, phu:照片网址}]（没照片的人没有 ph*）
+  //          没照片的人可能多两样（12-08）：sx 名单上定的男女（m / f / nn）；dev 玩家点「冲洗」画出来的那张（酒馆文件网址，见下面「冲洗」一节）
   //    hist  划过的 [{p:主页, d:'L'|'R'|'S', m:配上没, ts, day, cid:配上的联系人 id, php:这张照片之前哪一刻划过（撤回时还原）}]，留最近 SW_HIST_MAX 条
   //    seen  {照片 id: 划掉它的时间戳}：照片只有真被划过（← → ↑）才算用过；挑照片时先用没划过的，全划过了挑最久以前划过的
   //    gday  哪个剧情日刷过（刷过就不再自己刷）；fday 哪个剧情日没刷出来（那天只等玩家点「再试一次」）
@@ -5433,8 +5480,9 @@
   // anim/drag＝卡片在飞 / 在手里（这时不重画）；back＝撤回的那张从哪边飞回来；fresh＝新的一批到了还没看（桌面图标上的数字）；
   // gen＝换聊天就 +1，生成回来对不上就丢掉；sday＝这次认到的剧情日；strict＝上一次格式没认出来，重试时把格式说得更死；
   // cfg＝页头点开的那两件事；draft＝正在选的 {who, pho}；cfgBusy / cfgErr＝在存 / 没存上；phMiss＝这一批想放照片但图库没连上（顶上一行小字）
+  // dev＝正在冲洗哪张主页的照片 {id}（同一时间只冲一张）
   var _sw = { busy: false, t0: 0, open: '', match: null, lim: '', anim: false, drag: false, dragEnd: 0, back: '', fresh: 0, gen: 0, sday: '', strict: false, why: '',
-    cfg: false, draft: null, cfgBusy: false, cfgErr: '', phMiss: false };
+    cfg: false, draft: null, cfgBusy: false, cfgErr: '', phMiss: false, dev: null };
 
   // 桌面图标（12-02 重画：珍珠果冻感的一套，画法说明和预览在 图标预览-狸猫机.html；@ 是 id 占位，宿主 iconHtml 画的时候换成唯一前缀）
   var SW_ICON = '<svg class="tk-ic" viewBox="0 0 60 60" aria-hidden="true"><defs><linearGradient id="@b" x1="0" y1="0" x2=".3" y2="1"><stop offset="0" stop-color="#FFC0AE"/><stop offset="1" stop-color="#EC5683"/></linearGradient><radialGradient id="@g" cx=".26" cy=".02" r=".95"><stop offset="0" stop-color="#fff" stop-opacity=".62"/><stop offset=".48" stop-color="#fff" stop-opacity=".08"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient><linearGradient id="@p" x1=".2" y1="0" x2=".6" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#F6ECF2"/></linearGradient><linearGradient id="@h" x1="0" y1="0" x2=".4" y2="1"><stop offset="0" stop-color="#FF9DBB"/><stop offset="1" stop-color="#EE4F7E"/></linearGradient><linearGradient id="@w" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFF4F7"/><stop offset="1" stop-color="#FFC9DA"/></linearGradient></defs><path d="M19 .5h22C53.4.5 59.5 6.6 59.5 19v22c0 12.4-6.1 18.5-18.5 18.5H19C6.6 59.5.5 53.4.5 41V19C.5 6.6 6.6.5 19 .5Z" fill="url(#@b)"/><path d="M19 .5h22C53.4.5 59.5 6.6 59.5 19v22c0 12.4-6.1 18.5-18.5 18.5H19C6.6 59.5.5 53.4.5 41V19C.5 6.6 6.6.5 19 .5Z" fill="url(#@g)"/><ellipse cx="30" cy="47" rx="14" ry="2.4" fill="#6e1534" opacity=".22"/><path d="M19.5 29.5L9.2 22.6c-.8-.5-1.8.1-1.7 1l.6 4.2-.6 4.2c-.1.9.9 1.5 1.7 1l10.3-6.9z" fill="url(#@w)"/><path d="M40.5 29.5l10.3-6.9c.8-.5 1.8.1 1.7 1l-.6 4.2.6 4.2c.1.9-.9 1.5-1.7 1l-10.3-6.9z" fill="url(#@w)"/><path class="d" d="M12 26l3 1.9M12 31.4l3-1.9M48 26l-3 1.9M48 31.4l-3-1.9" stroke="#F7A9C2" stroke-width="1.2" stroke-linecap="round"/><ellipse cx="30" cy="29.5" rx="11.6" ry="9.2" fill="url(#@h)"/><path d="M24.4 22.3c-2.4 4.4-2.4 10 0 14.4M30.8 20.6c-2.5 5.2-2.5 12.6 0 17.8" fill="none" stroke="#fff" stroke-opacity=".32" stroke-width="2.2" stroke-linecap="round"/><ellipse cx="25" cy="24.6" rx="2.6" ry="1.3" fill="#fff" opacity=".9" transform="rotate(-24 25 24.6)"/><path d="M19 1.7h22c11.6 0 17.3 5.7 17.3 17.3v22c0 11.6-5.7 17.3-17.3 17.3H19C7.4 58.3 1.7 52.6 1.7 41V19C1.7 7.4 7.4 1.7 19 1.7Z" fill="none" stroke="#fff" stroke-opacity=".4" stroke-width="1.1"/></svg>';
@@ -5461,6 +5509,13 @@
     P + ' .sw-ph{position:absolute;inset:0;overflow:hidden}',
     P + ' .sw-ph .sw-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 28%;pointer-events:none;-webkit-user-drag:none;user-select:none}',
     P + ' .sw-ph.has-img .sw-ring,' + P + ' .sw-ph.has-img .sw-ini{display:none}',
+    // 没照片：首字底下、圈里面一个淡淡的小「冲洗」（照相册 / 朋友圈配图那个冲洗的样子：细边小胶囊）；有图时藏起来，图没加载出来才露出来
+    P + ' .sw-dev{position:absolute;left:50%;top:calc(36% + min(64px,15cqh));transform:translateX(-50%);z-index:2;margin:0;padding:0 11px;height:22px;line-height:20px;border:1px solid rgba(255,255,255,.66);border-radius:11px;' +
+      'background:rgba(20,12,20,.12);color:#fff;-webkit-text-fill-color:#fff;font-family:inherit;font-size:11px;letter-spacing:2px;white-space:nowrap;opacity:.72;cursor:pointer;transition:opacity .15s,background .15s;-webkit-tap-highlight-color:transparent;touch-action:manipulation}',
+    P + ' .sw-dev:hover,' + P + ' .sw-dev:focus-visible{opacity:1;background:rgba(20,12,20,.24)}',
+    P + ' .sw-dev.busy{cursor:default;animation:' + NS + '-swdev 1.2s ease-in-out infinite}',
+    P + ' .sw-ph.has-img .sw-dev{display:none}',
+    '@keyframes ' + NS + '-swdev{0%,100%{opacity:.5}50%{opacity:.95}}',
     P + ' .sw-avimg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 28%;border-radius:50%;pointer-events:none}',
     P + ' .sw-ring{position:absolute;left:50%;top:36%;width:200px;height:200px;width:min(200px,46cqh);height:min(200px,46cqh);transform:translate(-50%,-50%);border-radius:50%;border:1px solid rgba(255,255,255,.24);box-shadow:0 0 0 18px rgba(255,255,255,.05),0 0 0 19px rgba(255,255,255,.12)}',
     P + ' .sw-ini{position:absolute;left:0;right:0;top:36%;transform:translateY(-54%);text-align:center;font:italic 600 120px/1 Georgia,"Times New Roman",serif;font-size:min(120px,27cqh);color:rgba(255,255,255,.92);text-shadow:0 12px 40px rgba(0,0,0,.22);pointer-events:none}',
@@ -5777,12 +5832,16 @@
     out.forEach(function (p) {
       var sl = slots[p.slot];
       if (sl && sl.ph) { p.ph = sl.ph.id; p.phd = swPhShort(sl.ph); p.phu = sl.ph.u; }
+      else if (sl && /^(m|f|nn)$/.test(sl.want || '')) p.sx = sl.want;   // 没照片的位置：名单上写了男女，冲洗主页照时照这个画
       delete p.slot;
     });
     return out;
   }
   // 这张主页现在画不画照片：玩家选了「用图库」、主页上有照片网址
   function swPhSrc(p) { return p && p.phu && swPhOn() && /^https:\/\//.test(String(p.phu)) ? String(p.phu) : ''; }
+  // 冲洗出来的那张（p.dev，酒馆文件的网址）先用：是玩家自己点了冲洗要的，选了「不用」图库也照样显示；没有再看图库那张
+  var SW_DEV_RE = /^\/user\/files\/tanuki-album-[\w.\-]+$/;
+  function swPicSrc(p) { return p && p.dev && SW_DEV_RE.test(String(p.dev)) ? String(p.dev) : swPhSrc(p); }
   function swImg(u, cls) { return u ? '<img class="' + cls + '" src="' + esc(u) + '" alt="" draggable="false" decoding="async" referrerpolicy="no-referrer" onerror="' + SW_IMG_ERR + '">' : ''; }
 
   // ─── 照片位：按主页 id 种一块渐变（同一个人永远同一块） ───
@@ -5810,9 +5869,9 @@
   // ─── 画面 ───
   function swCardHtml(p, depth) {
     var tags = (p.tags || []).map(function (t) { return '<i>' + esc(t) + '</i>'; }).join(''), ini = swIni(p.name);
-    var img = swImg(swPhSrc(p), 'sw-img');   // 主页照片；没有 / 没加载出来：渐变底 + 首字
+    var img = swImg(swPicSrc(p), 'sw-img');   // 主页照片（冲洗出来的 / 图库的）；没有 / 没加载出来：渐变底 + 首字（+ 冲洗）
     var h = '<div class="sw-card ' + (depth === 0 ? 'top' : (depth === 1 ? 'next' : 'third')) + '" data-id="' + esc(p.id) + '">';
-    h += '<div class="sw-top"><div class="sw-ph' + (img ? ' has-img' : '') + '" style="' + swArt(p.id) + '"><span class="sw-ring"></span><span class="sw-ini' + swCjk(ini) + '">' + esc(ini) + '</span>' + img + '</div><div class="sw-shade"></div>';
+    h += '<div class="sw-top"><div class="sw-ph' + (img ? ' has-img' : '') + '" style="' + swArt(p.id) + '"><span class="sw-ring"></span><span class="sw-ini' + swCjk(ini) + '">' + esc(ini) + '</span>' + swDevBtn(p) + img + '</div><div class="sw-shade"></div>';
     h += '<span class="sw-stamp like">LIKE</span><span class="sw-stamp nope">NOPE</span><span class="sw-stamp super">SUPER LIKE</span>';
     h += '<div class="sw-meta"><div class="sw-nm"><b>' + esc(p.name) + '</b>' + (p.age ? '<span>' + esc(p.age) + '</span>' : '') + '</div>';
     if (p.job) h += '<div class="sw-line">' + swIco('brief', 14) + '<span>' + esc(p.job) + '</span></div>';
@@ -5848,7 +5907,7 @@
     return '<div class="sw-match"><div class="sw-mt">配对成功</div>' +
       '<div class="sw-ms">' + esc((m.sup ? SW_COPY.matchSup : SW_COPY.match).replace('{n}', m.name)) + '</div>' +
       '<div class="sw-avs"><span class="sw-av me' + swCjk(me) + '">' + esc(me) + '</span><span class="sw-av them' + swCjk(ini) + '" style="' + swArt(m.seed, true) + '">' + esc(ini) +
-      swImg(swPhSrc(m), 'sw-avimg') + (m.sup ? '<em class="sw-av-st">' + swIco('star', 13) + '</em>' : '') + '</span></div>' +
+      swImg(swPicSrc(m), 'sw-avimg') + (m.sup ? '<em class="sw-av-st">' + swIco('star', 13) + '</em>' : '') + '</span></div>' +
       '<div class="sw-mh">' + esc(SW_COPY.matchH) + '</div>' +
       '<button class="sw-mb go" data-sw="chat">发消息</button><button class="sw-mb keep" data-sw="keep">继续刷</button></div>';
   }
@@ -5938,6 +5997,7 @@
       else if (k === 'cfgok') swCfgSave();
       else if (k === 'cfgx') { if (!_sw.cfgBusy) { _sw.cfg = false; _sw.draft = null; _sw.cfgErr = ''; var co = bd.querySelector('.sw-cfgo'); if (co && co.parentNode) co.parentNode.removeChild(co); } }
       else if (k === 'note') { _sw.phMiss = false; if (b.parentNode) b.parentNode.removeChild(b); }
+      else if (k === 'dev') { var dc = b.closest('.sw-card'); if (dc) swDevelop(dc.getAttribute('data-id') || ''); }
       return;
     }
     if (_sw.cfg && t.closest && t.closest('.sw-cfgo')) return;   // 点在那一层的空白上：不动下面的卡
@@ -6071,7 +6131,7 @@
         }
         if (had && p.ph) { if (!s.seen || typeof s.seen !== 'object') s.seen = {}; s.seen[p.ph] = rec.ts; }   // 照片真被划过了才算用过
       });
-      if (matched) _sw.match = { cid: c ? c.id : '', name: c ? c.name : p.name, seed: p.id, sup: dir === 'S', phu: p.phu || '' };
+      if (matched) _sw.match = { cid: c ? c.id : '', name: c ? c.name : p.name, seed: p.id, sup: dir === 'S', phu: p.phu || '', dev: p.dev || '' };
       if (matched && c) await swBoardMatch(c, dir === 'S');
     } catch (e) { console.log('[手机·' + SW_APP + '] 记一张没记上', e); }
     finally { _sw.anim = false; swRefresh(); }
@@ -6122,7 +6182,7 @@
   function swMatchContact(p, sup) {
     var base = String(p.name || '').replace(/[|§\r\n]/g, '').trim().slice(0, 24) || '配对的人';
     var extra = { voice: swPersona(p, sup), theme: swTheme(p.id), relation: SW_APP + '配对', from: 'swipe' };
-    var pu = swPhSrc(p); if (pu) extra.avatar = pu;      // 主页照片当头像（存网址；存进通讯录时跟着走）
+    var pu = swPicSrc(p); if (pu) extra.avatar = pu;     // 主页照片当头像（存网址；存进通讯录时跟着走）：冲洗出来的那张先用
     var name = base;
     for (var k = 2; k < 9; k++) {
       if (!contactByName(name)) {                       // 撞了通讯录里已有的人：加个编号，别把主页安到别人头上
@@ -6152,6 +6212,80 @@
     showScreen('chat', c.id);
     // 第一句由{{user}}自己说：这里只在空会话上放一行灰字（只显示，不进记录）
     if (!getHistory(c.id).length) appendMsg({ sender: 'system', text: '你们在' + SW_APP + '上配对了' + (m.sup ? ' · 你点的是超级喜欢' : '') + '，打个招呼吧' });
+  }
+
+  // ─── 没照片的人：小小的「冲洗」（12-08 Fan：「别个不带图的时候，你给人家装一个小小的冲洗按钮就行了」）───
+  //  照片位上露着渐变色卡（图库用完 / 选了「不用」/ 图库没连上 / 抽到不放照片的）时，首字底下一个淡淡的「冲洗」。
+  //  点了交给相册（albumPortrait）：照这个人主页上写的画一张交友软件主页照，用玩家在相册里设好的画图接口和画风串；没设画图接口 = 和朋友圈配图的冲洗一样打开画图设置说一声。
+  //  画好的网址写进这张主页的 dev（牌堆里的、划过记录里的都写），之后卡片、点开的主页、配上以后的头像都用它；划走 / 撤回 / 换批次 / 重开手机都在。
+  //  有照片的人不出这个钮（有图时藏起来），也从不自己去画。相册 app 没开就不出（和朋友圈配图的冲洗一样）。同一时间只冲一张
+  function swDevOn() { try { return typeof albumPortrait === 'function' && typeof alAppOn === 'function' && alAppOn(); } catch (e) { return false; } }
+  function swDevBtn(p) {
+    if (!p || !swDevOn()) return '';
+    var busy = !!(_sw.dev && _sw.dev.id === p.id);
+    return '<button type="button" class="sw-dev' + (busy ? ' busy' : '') + '" data-sw="dev" title="照主页上写的样子画一张照片"' + (busy ? ' aria-busy="true"' : '') + '>' + (busy ? '冲洗中…' : '冲洗') + '</button>';
+  }
+  function swFindP(id) {
+    var d = swDeck(), h = swHist(), i;
+    for (i = 0; i < d.length; i++) if (d[i].id === id) return d[i];
+    for (i = h.length - 1; i >= 0; i--) if (h[i].p.id === id) return h[i].p;
+    return null;
+  }
+  // 给 AI 看的主页：一栏一行（照片说明＝图库那张的说明，或者没照片时 AI 自己写的「照片」一栏）
+  function swDevInfo(p) {
+    var l = ['昵称：' + p.name];
+    if (p.age) l.push('年龄：' + p.age);
+    if (p.job) l.push('身份：' + p.job);
+    if (p.bio) l.push('自我介绍：' + p.bio);
+    if (p.tags && p.tags.length) l.push('标签：' + p.tags.join('、'));
+    if (p.q || p.a) l.push('主页问答：' + (p.q || '') + '——' + (p.a || ''));
+    if (p.phd || p.pic) l.push('主页照片拍的是：' + (p.phd || p.pic));
+    if (p.cat) l.push('类别：' + p.cat);
+    return l.join('\n');
+  }
+  // 男女：刷这一批时名单上定的（p.sx）；没有就看「想刷到谁」（都看 = 让 AI 从主页推）
+  function swDevSex(p) { if (/^(m|f|nn)$/.test(p.sx || '')) return p.sx; var w = swCfg().who; return w === 'm' || w === 'f' ? w : ''; }
+  // 冲洗中 / 冲好了：页面上这张卡原地改（卡片在手里、在飞时也能改，不整页重画）；配上了那层上的头像也补上
+  function swPaintDev(id) {
+    var bd = body(); if (!bd || !swOnPage()) return;
+    var p = swFindP(id), u = p ? swPicSrc(p) : '';
+    [].forEach.call(bd.querySelectorAll('.sw-card'), function (cd) {
+      if (cd.getAttribute('data-id') !== id) return;
+      var ph = cd.querySelector('.sw-ph'); if (!ph) return;
+      if (u && !ph.querySelector('.sw-img')) { ph.insertAdjacentHTML('beforeend', swImg(u, 'sw-img')); ph.classList.add('has-img'); }
+      var ob = ph.querySelector('.sw-dev'), nb = swDevBtn(p || { id: id });
+      if (ob) { if (nb) ob.outerHTML = nb; else ob.parentNode.removeChild(ob); }
+    });
+    var av = _sw.match && _sw.match.seed === id ? bd.querySelector('.sw-match .sw-av.them') : null;
+    if (av && u && !av.querySelector('.sw-avimg')) av.insertAdjacentHTML('beforeend', swImg(u, 'sw-avimg'));
+  }
+  async function swDevelop(id) {
+    if (!id || !swDevOn()) return;
+    if (_sw.dev) { if (_sw.dev.id !== id) phoneToast('warning', '上一张还在冲，等它好了再点', SW_APP); return; }
+    var p = swFindP(id); if (!p) return;
+    var gen = _sw.gen, src = null, err = '';
+    _sw.dev = { id: id }; swPaintDev(id);
+    try {
+      src = await albumPortrait({ app: SW_APP, name: p.name, info: swDevInfo(p), sex: swDevSex(p), file: 'sw-' + id + '-' + Date.now().toString(36), label: SW_APP + ' · ' + p.name + ' 的主页照' });
+    } catch (e) { src = null; err = (e && e.message) || String(e) || '没冲出来'; }
+    if (gen !== _sw.gen) return;                              // 冲的时候换了聊天：这是上一个聊天的人，不存
+    if (src) {
+      try {
+        await swSave(function (s) {                           // 牌堆里的、划过记录里的（撤回时从这里拿回来）都写上
+          (Array.isArray(s.deck) ? s.deck : []).forEach(function (x) { if (x && x.id === id) x.dev = src; });
+          (Array.isArray(s.hist) ? s.hist : []).forEach(function (h) { if (h && h.p && h.p.id === id) h.p.dev = src; });
+        });
+        if (_sw.match && _sw.match.seed === id) _sw.match.dev = src;
+        swHist().forEach(function (h) {                       // 冲的时候已经划过去配上了：联系人还没头像就补上这张
+          var c = h.p.id === id && h.m && h.cid ? findContact(h.cid) : null;
+          if (c && !c.avatar) swPatchContact(c, { avatar: src });
+        });
+      } catch (e2) { console.log('[手机·' + SW_APP + '] 冲好的照片没记上', e2); src = null; err = '照片冲好了，但没记进主页，再点一次试试'; }
+    }
+    _sw.dev = null;
+    swPaintDev(id);
+    if (src) phoneToast('success', '冲好了：' + p.name + ' 的主页照', SW_APP);
+    else if (err) phoneToast('error', err, SW_APP);
   }
 
   // ─── 刷一批：一次调用写 SW_N 个人 ───
@@ -6548,6 +6682,7 @@
       _sw.gen++; _sw.busy = false; _sw.open = ''; _sw.match = null; _sw.lim = ''; _sw.anim = false; _sw.drag = false;
       _sw.back = ''; _sw.fresh = 0; _sw.sday = ''; _sw.strict = false; _sw.why = '';
       _sw.cfg = false; _sw.draft = null; _sw.cfgErr = ''; _sw.phMiss = false;   // 换聊天也可能换了卡：两件事按新卡的设置重新读
+      _sw.dev = null;                                                            // 正在冲的那张是上一个聊天的人：回来对不上 gen，不存
     });
   } catch (e) {}
   // <<< fragment:swipe
@@ -10713,6 +10848,8 @@
   //  12-05 多一个页签「正文气泡」（Fan：「正文的聊天气泡也可以上架几个类型到商城里面吗，默认的，还有给张伟老师做的这版，还有啥手绘版本各种你自己画的美一点」）：
   //    卖正文里那些气泡的样子（剧情里穿插的消息、插进正文的手机聊天）。款式表、谁拥有（tanuki_phone_skins.floors）、用哪套（这张卡的设置 floorSkin）、
   //    样式（FLOOR_CSS 里的 .tk-fl-<代号>）都在宿主 §10 / §1；这里只管页面。原来的「气泡」页签改叫「聊天气泡」。
+  //  12-08 多一个页签「套装」（Fan：「橄榄绿背景是这套的精髓，最好能整套一起换」）：一位画师的一整套（图标、聊天气泡、正文气泡、外壳、自带壁纸），
+  //    一个按钮全换上；没买的几样一起买（比单买便宜一点）。换上就是分别写进各自的设置，之后每一样照样能单独换（BUNDLES，加一行就是一套）。
   // ══════════════════════════════════════
   var SKN_APP = '小商城';                  // 12-03：以前和小剧场片段用同一个变量名，后定义的盖掉前面的，标题成了「小剧场」
   var SK_OWN_KEY = VAR_NS + '_skins';
@@ -10722,7 +10859,8 @@
   var SKINS = [
     ['unicorn', '独角兽', 36, '马卡龙三色渐变，带一颗会跳的小心心', '人气'],
     ['comic', '漫画对白', 9, '粗黑描边加一道硬阴影，带小尾巴；和正文气泡的「漫画对白」是一套', '新款'],
-    ['puppy', '蜡笔小狗', 12, '张伟老师画的黑白蜡笔小狗，趴在气泡上探头；和正文气泡的「蜡笔小狗」是一套', '新款'],   // 12-07 张伟老师投稿；老师自己的卡上默认穿（宿主 creatorBubbleOn）   // 12-05 Fan：「我们不是有个漫画气泡正文的美化吗，也做一套手机app 漫画气泡放在商城」
+    ['puppy', '蜡笔小狗', 12, '张伟老师画的黑白蜡笔小狗，趴在气泡上探头；和正文气泡的「蜡笔小狗」是一套', '新款'],
+    ['olive_lcd', '橄榄绿短信', 12, '把狸猫机换成橄榄绿单色液晶屏，就像在老按键机上收一条短信。', '新款'],   // 12-08 张伟老师投稿（和正文气泡、外壳、图标、壁纸是一套，「套装」页签一键全换）   // 12-07 张伟老师投稿；老师自己的卡上默认穿（宿主 creatorBubbleOn）   // 12-05 Fan：「我们不是有个漫画气泡正文的美化吗，也做一套手机app 漫画气泡放在商城」
     ['frost', '糖霜玻璃', 18, '磨砂玻璃上一层糖霜，透一点点底色', '新款'],
     ['letter', '情书信笺', 16, '横格信纸、和纸胶带和一枚小火漆心', '新款'],
     ['pixel', '像素心动', 12, '八位机的像素边框，角上一颗像素心', '新款'],
@@ -10768,7 +10906,10 @@
   function skinSave(patch) {
     var b = skinCfg(), nb = { mine: b.mine || '', them: Object.assign({}, b.them || {}) };
     if (b.all) nb.all = b.all;
-    if ('mine' in patch) nb.mine = patch.mine || '';
+    if ('mine' in patch) {
+      if (nb.all && nb.all === (b.mine || '')) { if (patch.mine) nb.all = patch.mine; else delete nb.all; }   // 12-08 套装
+      nb.mine = patch.mine || '';
+    }
     if (patch.cid) { if (patch.k) nb.them[patch.cid] = patch.k; else if (nb.all) nb.them[patch.cid] = 'none'; else delete nb.them[patch.cid]; }   // 有 all 时挑「原版」要记下来，不然又穿回 all
     return savePlayerCfg({ bubble: nb });
   }
@@ -10852,13 +10993,14 @@
   function skRerender() { if (currentScreen === 'skins') { var l = $('skl'), y = l ? l.scrollTop : 0; skRender(); var l2 = $('skl'); if (l2) l2.scrollTop = y; } }
   function skRender() {
     var owned = skinOwned(), baked = skinBaked(), mine = skinMine(), on = walletOn(), hasIco = typeof iconPackList === 'function';
-    var tab = _skn.tab === 'ico' && !hasIco ? 'bub' : _skn.tab, tabs = [['bub', '聊天气泡'], ['flr', '正文气泡']].concat(hasIco ? [['ico', '图标']] : []).concat([['shl', '外壳']]);
+    var tab = _skn.tab === 'ico' && !hasIco ? 'bub' : _skn.tab, tabs = [['bub', '聊天气泡'], ['flr', '正文气泡']].concat(hasIco ? [['ico', '图标']] : []).concat([['shl', '外壳'], ['set', '套装']]);
     var h = '<div class="tk-nav"><div class="tk-back" id="' + NS + '-back">‹</div><h2>' + esc(SKN_APP) + '</h2>' + (on ? '<small class="tk-skbal">零钱 ' + fmtCNY(walletBalance()) + '</small>' : '') + '</div>' +
       '<div class="tk-list tk-skshop" id="' + NS + '-skl">' +
       '<div class="tk-sktabs" role="tablist">' + tabs.map(function (t) { return '<button type="button" role="tab" data-tab="' + t[0] + '" aria-selected="' + (tab === t[0]) + '"' + (tab === t[0] ? ' class="on"' : '') + '>' + t[1] + '</button>'; }).join('') + '</div>';
     if (tab === 'ico') { skRenderIcons(h); return; }
     if (tab === 'flr') { skRenderFloor(h); return; }
     if (tab === 'shl') { skRenderShell(h); return; }
+    if (tab === 'set') { skRenderBundle(h); return; }
     h += '<div class="tk-skhero">' + SK_SPARKS +
         '<div class="tk-skhero-t"><b>气泡衣橱</b><small>给聊天气泡换件衣服。买一次就是你的，每张卡都能穿。</small></div>' +
         '<div class="tk-skhero-me">' + skPrevHtml(mine, '你今天好好看', '是新气泡哦') + '<span>我的气泡 · ' + esc(mine ? SKIN_BY[mine][1] : '原版') + '</span></div>' +
@@ -10913,7 +11055,7 @@
     var n0 = iconPackList().map(function (p) { return p.id; }).join();
     icpIndex().then(function () { if (currentScreen === 'skins' && _skn.tab === 'ico' && iconPackList().map(function (p) { return p.id; }).join() !== n0) skRerender(); });
   }
-  function skOpen(from, tab) { _skn.note = null; _skn.back = from || null; _skn.tab = tab === 'ico' || tab === 'flr' || tab === 'shl' ? tab : 'bub'; showScreen('skins'); }
+  function skOpen(from, tab) { _skn.note = null; _skn.back = from || null; _skn.tab = tab === 'ico' || tab === 'flr' || tab === 'shl' || tab === 'set' ? tab : 'bub'; showScreen('skins'); }
 
   // ─── 「正文气泡」页签（12-05）：预览就是一小段真的正文气泡（同一套 .tk-bubs 样式），两个人在群里 + 你回一句 ───
   function skFlPrev(k) {
@@ -10982,7 +11124,7 @@
         '<div class="tk-skfoot"><span class="tk-skprice">' + (use ? '使用中' : !k ? '免费' : own || bk ? '已拥有' : fmtCNY(x[2])) + '</span>' +
           '<button class="tk-skbtn' + (use ? ' on' : act === 'use' ? ' use' : ' buy') + '" data-sact="' + act + '" data-sh="' + k + '">' + (use ? '使用中' : act === 'use' ? '换上' : '购买') + '</button></div></div>';
     });
-    return h + '</div><p class="tk-skfine">只换手机的外壳，屏幕里的东西不变。作者给自己的卡配的那套，在他的卡上不用买。</p>';
+    return h + '</div><p class="tk-skfine">只换手机的外壳（有的连屏幕底色一起换），app 里的东西不变。作者给自己的卡配的那套，在他的卡上不用买。</p>';
   }
   async function skShellBuy(k) {
     var x = SHELL_BY[k]; if (!x || shellOwned().indexOf(k) !== -1) return false;
@@ -11004,6 +11146,91 @@
         if (act === 'buy') skShellBuy(k);
         else if (act === 'use') savePlayerCfg({ shell: k }).then(function () { shellApply(); phoneToast('success', '外壳换成「' + (k ? SHELL_BY[k][1] : '核桃木') + '」了', SKN_APP); skRerender(); });
       });
+    });
+  }
+
+  // ─── 「套装」页签（12-08 Fan：「橄榄绿背景是这套的精髓，最好能整套一起换」）：一位画师的一整套，一个按钮全换上 ───
+  //   BUNDLES 一行一套：icons 图标包 / bubble 聊天气泡（我的和 TA 的一起穿）/ floor 正文气泡 / shell 外壳 / wall 自带壁纸（宿主 WALL_PRESETS，可以没有）；
+  //   price = 一样都没买时整套的价钱（比单买加起来便宜一点）；已经有了几样的，剩下的照同一个折扣算（四舍五入到元）。壁纸不要钱。
+  //   「换上」就是把这几样分别写进这张卡的设置（iconPack / bubble 的 mine 和 all / floorSkin / shell / wall），和一件一件换一样——
+  //   之后哪一样都能单独换掉，套装不锁什么。以后有成套的投稿，这里加一行就行。
+  var BUNDLES = [
+    { id: 'olive_lcd', name: '橄榄绿短信', by: '张伟', tag: '新款', say: '把狸猫机换成橄榄绿单色液晶屏，就像在老按键机上收一条短信。', icons: 'olive_lcd', bubble: 'olive_lcd', floor: 'olive_lcd', shell: 'olive_lcd', wall: 'olive_lcd', price: 36 },
+    { id: 'puppy', name: '蜡笔小狗', by: '张伟', tag: '新款', say: '黑白蜡笔小狗的图标、聊天气泡、正文气泡和手机壳，一次换上', icons: 'puppy', bubble: 'puppy', floor: 'puppy', shell: 'puppy', price: 36 }
+  ];
+  var BDL_BY = {}; BUNDLES.forEach(function (x) { BDL_BY[x.id] = x; });
+  // 一套里有哪几样：{ t 哪一类, lb 名字, k 代号, own 能用（买过 / 这张卡送的）, price 单价, on 这张卡上正穿着 }
+  function bdlParts(bd) {
+    var out = [];
+    if (bd.icons && typeof iconPackList === 'function') out.push({ t: 'icons', lb: '图标', k: bd.icons, own: packOwned().indexOf(bd.icons) !== -1 || packBaked(bd.icons), price: packPrice(bd.icons), on: iconPackNow() === bd.icons });
+    if (bd.bubble && SKIN_BY[bd.bubble]) out.push({ t: 'bubble', lb: '聊天气泡', k: bd.bubble, own: skinUsable(bd.bubble), price: SKIN_BY[bd.bubble][2], on: skinMine() === bd.bubble && skinCfg().all === bd.bubble });
+    if (bd.floor && FLOOR_BY[bd.floor]) out.push({ t: 'floor', lb: '正文气泡', k: bd.floor, own: floorUsable(bd.floor), price: FLOOR_BY[bd.floor][2], on: floorSkin() === bd.floor });
+    if (bd.shell && SHELL_BY[bd.shell]) out.push({ t: 'shell', lb: '外壳', k: bd.shell, own: shellUsable(bd.shell), price: SHELL_BY[bd.shell][2], on: shellSkin() === bd.shell });
+    if (bd.wall && typeof WALL_BY === 'object' && WALL_BY[bd.wall]) out.push({ t: 'wall', lb: '壁纸', k: bd.wall, own: true, price: 0, on: wallPreset(authorCfg().wall) === bd.wall });
+    return out;
+  }
+  // 这一下要付多少：没买的那几样单价加起来，再照整套的折扣（整套价 ÷ 几样单价全加起来）
+  function bdlPay(bd, parts) {
+    var full = 0, miss = 0; parts.forEach(function (p) { full += p.price; if (!p.own) miss += p.price; });
+    if (!miss || !full) return 0;
+    var whole = bd.price != null ? bd.price : full;
+    return miss === full ? whole : Math.max(1, Math.round(miss * whole / full));
+  }
+  async function skBundleGo(id) {
+    var bd = BDL_BY[id]; if (!bd) return false;
+    var parts = bdlParts(bd), miss = parts.filter(function (p) { return !p.own; }), pay = bdlPay(bd, parts), on = walletOn();
+    if (miss.length) {
+      var what = miss.map(function (p) { return p.lb; }).join('、');
+      if (!phoneConfirm(on ? '买下「' + bd.name + '」套装？\n' + what + '，一共 ' + fmtCNY(pay) + '，从零钱里扣。' : '买下「' + bd.name + '」套装？\n' + what + '（这台手机没开钱包，标价看看就好，买了就是你的）')) return false;
+      if (on && pay > 0 && !walletDebit(pay, '套装 · ' + bd.name)) { _skn.note = { t: '零钱不够，只剩 ' + fmtCNY(walletBalance()), bad: true }; skRerender(); return false; }
+      for (var i = 0; i < miss.length; i++) {
+        var p = miss[i];
+        if (p.t === 'icons') await packAddOwned(p.k); else if (p.t === 'bubble') await skinAddOwned(p.k); else if (p.t === 'floor') await floorAddOwned(p.k); else if (p.t === 'shell') await shellAddOwned(p.k);
+      }
+    }
+    var patch = {};
+    parts.forEach(function (p) {
+      if (p.t === 'icons') patch.iconPack = p.k; else if (p.t === 'floor') patch.floorSkin = p.k; else if (p.t === 'shell') patch.shell = p.k; else if (p.t === 'wall') patch.wall = 'wp:' + p.k;
+      else if (p.t === 'bubble') { var b = skinCfg(); patch.bubble = { mine: p.k, them: Object.assign({}, b.them || {}), all: p.k }; }   // 我的和 TA 的都穿；给某个人单独挑过的照旧
+    });
+    await savePlayerCfg(patch); floorReskin(); shellApply();
+    phoneToast('success', '「' + bd.name + '」' + (miss.length ? '买好了，' : '') + '整套已经换上', SKN_APP);
+    _skn.note = null; skRerender();
+    return true;
+  }
+  // 预览：左边一部小手机（这一套的外壳 + 壁纸），右边一排这一套的图标和一对聊天气泡
+  function skBdlPrev(bd) {
+    var wp = bd.wall && typeof WALL_BY === 'object' ? WALL_BY[bd.wall] : null;
+    var h = '<div class="tk-shprev' + (bd.shell && SHELL_BY[bd.shell] ? ' sh-' + bd.shell : '') + '"><i class="tk-shprev-s"' + (wp ? ' style="background:url(\'' + wp[4] + '\') center/cover"' : '') + '></i></div><div class="tk-skbdl-side">';
+    if (bd.icons && typeof packIconHtml === 'function') h += '<div class="tk-skbdl-ics">' + ['chat', 'xhs', 'food', 'settings'].map(packKeyOf).map(function (k) { return '<i>' + packIconHtml(bd.icons, k) + '</i>'; }).join('') + '</div>';
+    if (bd.bubble && SKIN_BY[bd.bubble]) h += skPrevHtml(bd.bubble, '到家了吗？', '快了');
+    return h + '</div>';
+  }
+  function skBundleHtml() {
+    var on = walletOn();
+    var h = '<div class="tk-skhero">' + SK_SPARKS +
+        '<div class="tk-skhero-t"><b>美化套装</b><small>一位画师画的一整套：图标、聊天气泡、正文气泡、外壳，有的还带一张壁纸。点一下全换上；换上以后每一样还能单独换。</small></div>' +
+      '</div>';
+    if (_skn.note) h += '<div class="tk-sknote' + (_skn.note.bad ? ' bad' : '') + '">' + esc(_skn.note.t) + '</div>';
+    h += '<div class="tk-sksec"><b>全部套装</b><small>' + BUNDLES.length + ' 套 · ' + (on ? '从零钱里扣' : '没开钱包，买了就有') + '</small></div><div class="tk-skpks">';
+    BUNDLES.forEach(function (bd) {
+      var parts = bdlParts(bd), miss = parts.filter(function (p) { return !p.own; }), pay = bdlPay(bd, parts);
+      var missSum = miss.reduce(function (s, p) { return s + p.price; }, 0), wear = parts.length > 0 && parts.every(function (p) { return p.on; });
+      var act = wear ? 'on' : miss.length ? 'buy' : 'use';
+      h += '<div class="tk-skcard tk-skbdl' + (wear ? ' on' : '') + '" data-bdl="' + esc(bd.id) + '"><div class="tk-skbdl-prev">' + skBdlPrev(bd) + '</div>' +
+        '<div class="tk-skmeta"><b>' + esc(bd.name) + '</b>' + (bd.tag ? '<i class="tk-sktag">' + esc(bd.tag) + '</i>' : '') + '<small>' + esc(bd.say || '') + '</small>' +
+          (bd.by ? '<span class="tk-skby">' + esc(bd.by) + ' 画</span>' : '') + '</div>' +
+        '<div class="tk-skbdl-parts">' + parts.map(function (p) { return '<span' + (p.own ? ' class="own"' : '') + '>' + esc(p.lb) + '<em>' + (p.own ? (p.price ? '已拥有' : '免费') : fmtCNY(p.price)) + '</em></span>'; }).join('') + '</div>' +
+        '<div class="tk-skfoot"><span class="tk-skprice">' + (wear ? '使用中' : !miss.length ? '都有了' : fmtCNY(pay) + (pay < missSum ? '<s>' + fmtCNY(missSum) + '</s>' : '')) + '</span>' +
+          '<button class="tk-skbtn' + (act === 'on' ? ' on' : act === 'use' ? ' use' : ' buy') + '" data-bact="' + act + '" data-bdl="' + esc(bd.id) + '">' + (act === 'on' ? '使用中' : act === 'use' ? '一键换上' : '买下整套') + '</button></div></div>';
+    });
+    return h + '</div><p class="tk-skfine">套装只是一次帮你全换上，不锁定：之后在各自的页签、设置里，每一样都能单独换。</p>';
+  }
+  function skRenderBundle(head) {
+    body().innerHTML = head + skBundleHtml() + '</div>';
+    skBindTop();
+    body().querySelectorAll('.tk-skbtn[data-bact]').forEach(function (b) {
+      b.addEventListener('click', function () { if (b.getAttribute('data-bact') !== 'on') skBundleGo(b.getAttribute('data-bdl')); });
     });
   }
 
@@ -11173,6 +11400,12 @@
     P + ' .tk-skz .tk-msg .tk-bub.them.tk-sk-puppy.tk-sk-puppy{background:#fff;background-clip:padding-box;margin-top:25px;margin-bottom:5px}',
     P + ' .tk-skz .tk-msg .tk-bub.them.tk-sk-puppy.tk-sk-puppy::before{width:50px;height:27.6px;top:-24.6px;right:auto;left:4px;z-index:1;background-image:' + PUP_A + '}',
     P + ' .tk-skz .tk-msg .tk-bub.them.tk-sk-puppy.tk-sk-puppy::after{content:none}',
+    /* 橄榄绿短信（12-08 张伟老师投稿，照老师的 olive_lcd.css）：老按键机的单色液晶短信；你=墨绿底浅字、圆角 8，右下一截小尾巴；
+       TA=浅橄榄底 + 一圈像素描边（宿主 OLV_FRAME 九宫格，切 66 画成 22px），左下一截像素尾巴 */
+    P + ' .tk-skz .tk-msg .tk-bub.tk-sk-olive_lcd.tk-sk-olive_lcd{background:#414b20;color:#e4e8b8;border:2px solid transparent;border-radius:8px;padding:8px 12px;margin-bottom:8px;background-clip:border-box}',
+    P + ' .tk-skz .tk-msg .tk-bub.them.tk-sk-olive_lcd.tk-sk-olive_lcd{background:#bbc485;color:#303a17;border-image:' + OLV_FRAME + ' 66/22px round}',
+    P + ' .tk-skz .tk-msg .tk-bub.tk-sk-olive_lcd.tk-sk-olive_lcd::after{content:"";opacity:1;width:16px;height:14px;right:2px;bottom:-9px;background:' + OLV_TAIL_ME + ' center/contain no-repeat}',
+    P + ' .tk-skz .tk-msg .tk-bub.them.tk-sk-olive_lcd.tk-sk-olive_lcd::after{left:-3px;right:auto;background-image:' + OLV_TAIL_THEM + '}',
     P + ' .tk-skz .tk-msg .tk-bub[class*=" tk-sk-"]{transition:transform .18s ease}',
     P + ' .tk-skz .tk-msg .tk-bub[class*=" tk-sk-"]:hover{transform:translateY(-1px)}',
     '@media (prefers-reduced-motion:reduce){' + P + ' .tk-skz .tk-bub,' + P + ' .tk-skz .tk-bub::before,' + P + ' .tk-skz .tk-bub::after{animation:none!important;transition:none!important}}',
@@ -11230,10 +11463,24 @@
     P + ' .tk-shprev.sh-puppy{background:#f6f5f2;background-clip:padding-box;border:1.5px solid transparent;border-image:' + PUP_SHELL + ' 52/20px round;border-radius:18px;padding:4px;box-shadow:0 8px 14px -6px rgba(0,0,0,.2)}',
     P + ' .tk-shprev.sh-puppy .tk-shprev-s{border:1px solid #2b2b2b}',
     P + ' .tk-shprev.sh-puppy::before{content:"";position:absolute;right:7px;top:-15px;width:30px;height:16.6px;background:' + PUP_A + ' center/contain no-repeat}',
+    P + ' .tk-shprev.sh-olive_lcd .tk-shprev-s{background-color:#adb978;background-image:' + OLV_GRID + ';box-shadow:inset 0 0 5px rgba(48,58,23,.4)}',   // 12-08 橄榄绿短信：壳不变，屏幕是液晶
     P + ' .tk-skpk-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;padding:13px 12px 11px;background:linear-gradient(180deg,rgba(246,241,233,.9),rgba(255,255,255,.75));border-bottom:1px solid var(--line)}',
     P + ' .tk-skpk-grid>i{display:block;aspect-ratio:1/1;font-style:normal;min-width:0}',
     P + ' .tk-skpk-grid .tk-ic,' + P + ' .tk-skpk-grid .tk-icold{display:block;width:100%;height:100%;filter:drop-shadow(0 2px 3px rgba(58,22,60,.16))}',
-    P + ' .tk-skby{flex-basis:100%;font-size:10px;color:#aaa39c;letter-spacing:.04em}'
+    P + ' .tk-skby{flex-basis:100%;font-size:10px;color:#aaa39c;letter-spacing:.04em}',
+    /* 套装页签（12-08）：左边一部小手机（外壳 + 壁纸），右边一排图标和一对聊天气泡；下面一排小标签：这一套有哪几样、哪几样已经有了 */
+    P + ' .tk-skbdl-prev{display:flex;align-items:center;gap:12px;padding:20px 12px 10px 14px;background:linear-gradient(180deg,rgba(246,241,233,.9),rgba(255,255,255,.75));border-bottom:1px solid var(--line)}',
+    P + ' .tk-skbdl-prev .tk-shprev{flex:none}',
+    P + ' .tk-skbdl-side{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}',
+    P + ' .tk-skbdl-ics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;padding:0 2px}',
+    P + ' .tk-skbdl-ics>i{display:block;aspect-ratio:1/1;font-style:normal;min-width:0}',
+    P + ' .tk-skbdl-ics .tk-ic,' + P + ' .tk-skbdl-ics .tk-icold{display:block;width:100%;height:100%;filter:drop-shadow(0 2px 3px rgba(58,22,60,.16))}',
+    P + ' .tk-skbdl-side .tk-skprev{padding:4px 0 6px;min-height:0;background:none;border-bottom:0}',
+    P + ' .tk-skbdl-parts{display:flex;flex-wrap:wrap;gap:4px;padding:4px 10px 0}',
+    P + ' .tk-skbdl-parts>span{font-size:10px;line-height:1.6;padding:0 7px;border-radius:999px;background:#f6eef4;color:#9a7b96}',
+    P + ' .tk-skbdl-parts>span.own{background:#eef5e6;color:#5c7d3c}',
+    P + ' .tk-skbdl-parts em{font-style:normal;margin-left:4px;opacity:.85}',
+    P + ' .tk-skprice s{margin-left:5px;font-weight:400;font-size:10.5px;color:#b9a7b5}'
   );
   // <<< fragment:skins
 
@@ -23366,12 +23613,35 @@
   //   照酒馆自己的做法拿工作流、填 %prompt% 这些空、交给酒馆后台 /api/sd/comfy/generate 排队等图（浏览器直连 ComfyUI 常被跨域挡）
   // comfy（12-06 玩家喵喵：「自带的有点难用，可以跟智绘姬一样接本地的地址吗」；Fan：「如果不会让手机臃肿才搞」）：手机里只填 ComfyUI 地址、点「读模型」选一个，
   //   工作流用酒馆自带的 Default_Comfy_Workflow.json，经酒馆后台 /api/sd/comfy/*（地址由我们带过去，不碰酒馆「图像生成」的设置，也不怕跨域）。想用自己工作流的走 stcomfy
-  var AL_BACKENDS = ['nai', 'stnai', 'comfy', 'stcomfy', 'openai', 'gemini'];
-  var AL_BK_CN = { nai: 'NovelAI 格式（官方 / 公益站）', stnai: '酒馆里存的 NovelAI', comfy: '本地 ComfyUI（填地址）', stcomfy: '酒馆里配的 ComfyUI', openai: 'OpenAI 格式', gemini: 'Gemini' };
+  // baibai（12-08，Fan 点头）：兼容柏宝绘的公开出图接口（全局 STBaiBaiImage，在酒馆页面上）。用柏宝绘里设好的接口画（NAI 或 ComfyUI 工作流），手机里不填地址、密钥、模型；
+  //   画风串照常拼在前面；不想要的只在它用 ComfyUI 时交过去（NAI 用玩家在柏宝绘里自己那套）；只要回来的图（save: false，不进柏宝绘图库），后面照相册的流程存
+  var AL_BACKENDS = ['nai', 'stnai', 'comfy', 'stcomfy', 'baibai', 'openai', 'gemini'];
+  var AL_BK_CN = { nai: 'NovelAI 格式（官方 / 公益站）', stnai: '酒馆里存的 NovelAI', comfy: '本地 ComfyUI（填地址）', stcomfy: '酒馆里配的 ComfyUI', baibai: '用柏宝绘画', openai: 'OpenAI 格式', gemini: 'Gemini' };
   var AL_COMFY_URL = 'http://127.0.0.1:8188';
-  function alStBk(b) { return b === 'stnai' || b === 'stcomfy'; }   // 借酒馆的：手机里不填地址和密钥
-  var AL_HINT = { nai: '留空＝NovelAI 官网。公益站填站上给的地址，比如 https://latent.moe/api/novelai', stnai: '', comfy: '留空＝http://127.0.0.1:8188（ComfyUI 和酒馆在同一台电脑上）', stcomfy: '', openai: '留空＝OpenAI 官网；中转站填中转地址', gemini: '留空＝Google 官网' };
-  var AL_MH = { nai: '留空＝nai-diffusion-4-5-full（公益站一般只有一个模型，填什么都行）', stnai: '留空＝nai-diffusion-4-5-full', comfy: '点「读模型」从 ComfyUI 里挑；留空＝用读到的第一个', stcomfy: '', openai: '留空＝gpt-image-1', gemini: '留空＝gemini-2.5-flash-image' };
+  function alStBk(b) { return b === 'stnai' || b === 'stcomfy' || b === 'baibai'; }   // 借酒馆 / 柏宝绘的：手机里不填地址和密钥
+  var AL_HINT = { nai: '留空＝NovelAI 官网。公益站填站上给的地址，比如 https://latent.moe/api/novelai', stnai: '', comfy: '留空＝http://127.0.0.1:8188（ComfyUI 和酒馆在同一台电脑上）', stcomfy: '', baibai: '', openai: '留空＝OpenAI 官网；中转站填中转地址', gemini: '留空＝Google 官网' };
+  var AL_MH = { nai: '留空＝nai-diffusion-4-5-full，也可以填 nai-diffusion-5-full（公益站一般只有一个模型，填什么都行）', stnai: '留空＝nai-diffusion-4-5-full', comfy: '点「读模型」从 ComfyUI 里挑；留空＝用读到的第一个', stcomfy: '', baibai: '', openai: '留空＝gpt-image-1', gemini: '留空＝gemini-2.5-flash-image' };
+  // 柏宝绘：兼容柏宝绘的公开出图接口。只认 apiVersion 1；alBBWhy() 是画不了的原因（'' = 能画）：没装 / 版本对不上 / 它自己说的没配好的原因（reason 原样）
+  function alBB() { try { var a = VIEW.STBaiBaiImage; return a && typeof a === 'object' ? a : null; } catch (e) { return null; } }
+  function alBBOk() { var a = alBB(); return a && a.apiVersion === 1 && typeof a.generate === 'function' && typeof a.getBackendStatus === 'function' ? a : null; }
+  function alBBStatus() { var a = alBBOk(); if (!a) return null; try { return a.getBackendStatus() || null; } catch (e) { return null; } }
+  function alBBWhy() {
+    if (!alBB()) return '没装柏宝绘';
+    if (!alBBOk()) return '柏宝绘的接口版本对不上（手机认的是 v1），更新一下柏宝绘或狸猫机';
+    var s = alBBStatus();
+    if (!s) return '柏宝绘没回它的出图设置，刷新一下酒馆再试';
+    return s.configured ? '' : String(s.reason || '柏宝绘里的出图接口还没配好');
+  }
+  // generate 抛的错按 error.code 分支，各说一句人话（不认 message 的文案；not_configured / backend_error 的 message 是它写给人看的，带上）
+  function alBBErr(e) {
+    var code = e && e.code, msg = String((e && e.message) || '').trim();
+    if (code === 'aborted') return '柏宝绘那边把这一张取消了，再点一次试试';
+    if (code === 'not_configured') return '柏宝绘还没配好' + (msg ? '：' + msg : '') + '（去柏宝绘里把出图接口配好再画）';
+    if (code === 'invalid_args') return '这一张的画面是空的，柏宝绘没法画（再拍 / 再冲一次试试）';
+    if (code === 'rate_limited') return '柏宝绘那边被限流了（它已经自己等过、重试过了），过一会儿再画';
+    if (code === 'backend_error') return '柏宝绘出图没成' + (msg ? '：' + msg : '') + '。多半是它的接口配置或网络的问题，立刻再点多半还是一样，去柏宝绘里看看';
+    return '柏宝绘出图没成' + (msg ? '：' + msg.slice(0, 120) : '');
+  }
   // 画风（每张都先放）：Anima / NovelAI 都认的质量词；玩家可以在设置里换
   var AL_STYLE = 'masterpiece, best quality, score_7, newest, year 2025';
   // 画风：存好几套，点一下切换（12-05 Fan：「可以储存几个画风自己自由切换那种吗…帮我存好几个画风哦」）。[名字, 画风标签（每张都先放）, 这一套另外不想要的]
@@ -23631,11 +23901,43 @@
     } catch (e) { return null; }
   }
   // → { data: dataUrl, seed }
-  async function alDraw(c, prompt, neg, size, seed) {
-    var url = c.url, w = size[0], h = size[1];
+  // split（可以不给）：alSplitOf 拆好的 { base: 画风 + 画面, people: [{name, looks}], tags }——官方 NovelAI 4 以上、柏宝绘按人分开画；别的接口只认 prompt 那一整串
+  async function alDraw(c, prompt, neg, size, seed, split) {
+    var url = c.url, w = size[0], h = size[1], askSeed = seed > 0 ? Math.floor(seed) : 0;   // 调用的人指定了种子（画风样图）
     seed = seed || Math.floor(Math.random() * 4294967295);
-    var fmt = c.backend === 'openai' || c.backend === 'gemini' ? 'plain' : c.backend === 'stcomfy' || c.backend === 'comfy' ? 'comfy' : c.backend === 'nai' && /latent\.moe/i.test(url || '') ? 'anima' : 'nai';
+    var bbs = c.backend === 'baibai' ? alBBStatus() : null;   // 柏宝绘：它现在用 NAI 还是 ComfyUI，权重照那一家的写法
+    var fmt = c.backend === 'openai' || c.backend === 'gemini' ? 'plain' : c.backend === 'stcomfy' || c.backend === 'comfy' ? 'comfy' : c.backend === 'baibai' ? (bbs && bbs.backend === 'nai' ? 'nai' : 'comfy') : c.backend === 'nai' && /latent\.moe/i.test(url || '') ? 'anima' : 'nai';
     prompt = alSyntax(prompt, fmt); neg = alSyntax(neg, fmt);
+    if (c.backend === 'baibai') {   // 兼容柏宝绘的公开出图接口：竖 / 横交给它（方图按竖），不进它的图库，回来一张 data URL
+      var bbw = alBBWhy(); if (bbw) throw new Error(bbw === '没装柏宝绘' ? '没装柏宝绘（或者它还没启动好）：装好再画，或者在相册的画图设置里换一个接口' : '柏宝绘还不能画：' + bbw);
+      var bq = { prompt: prompt, size: w > h ? 'landscape' : 'portrait', save: false };
+      if (askSeed) bq.seed = askSeed;                          // 画风样图要同一个种子；平时不给，照玩家在柏宝绘里的设置
+      if (!(bbs && bbs.backend === 'nai') && neg) bq.negative = neg;   // 不想要的只对 ComfyUI 有用；NAI 用玩家在柏宝绘里自己那套
+      // 照片里的人：先在柏宝绘的角色库里找（按名字，大小写 / 全半角放宽；通讯录里这个人的别名也算），找到了长相用它的 tag（玩家在柏宝绘里认真定过的，比手机存的优先）；
+      //   它支持多人物（supportsCharacters）→ 一人一条交过去、prompt 里只放画风 + 画面；不支持 → 照旧把长相接在后面
+      var bbp = [];
+      if (split && split.base && split.people && split.people.length) {
+        var lib = {};
+        try { var cl = alBBOk().getCharacters(); ((cl && cl.characters) || []).forEach(function (x) { if (x && x.name && x.tag) { var k = alNameKey(x.name); if (!lib[k]) lib[k] = x; } }); } catch (e) {}
+        bbp = split.people.map(function (p) {
+          var names = [p.name]; try { var ct = contactLoose(p.name); if (ct) names = names.concat(personNames(ct)); } catch (e) {}
+          var hit = null; names.some(function (n) { hit = lib[alNameKey(n)] || null; return !!hit; });
+          return { name: p.name, tag: String(hit ? hit.tag : p.looks || '').trim(), nl: hit ? String(hit.nl || '') : '', lib: !!hit };
+        }).filter(function (x) { return x.tag; });
+        if (bbp.length && bbs && bbs.supportsCharacters) {   // 角色库里的 tag 本来就以 1girl / 1boy 开头；手机存的长相补上人数标签
+          bq.prompt = alSyntax(split.base, fmt);
+          bq.characters = bbp.map(function (x) { return { name: x.name, tag: alSyntax(x.lib ? x.tag : alCharCaption(x.name, x.tag, split.tags), fmt), nl: x.nl }; });
+        }
+        else if (bbp.length) bq.prompt = alSyntax([split.base].concat(bbp.map(function (x) { return x.tag; })).join(', ').replace(/\s*,\s*(,\s*)+/g, ', ').slice(0, 1900), fmt);
+      }
+      var bg;
+      try { bg = await alBBOk().generate(bq); } catch (e) { throw new Error(alBBErr(e)); }
+      if (!bg || !/^data:image\/[\w.+-]+;base64,/.test(String(bg.dataUrl || ''))) throw new Error('柏宝绘没回图片');
+      // 它这一次到底用上了多人物没有（charactersApplied）：记下来；交了人物却没用上，人的长相这一张就没画进去，控制台说一声
+      _al.lastBB = { sent: bq.characters ? bq.characters.map(function (x) { return x.name; }) : [], fromLib: bbp.filter(function (x) { return x.lib; }).map(function (x) { return x.name; }), applied: !!bg.charactersApplied };
+      if (bq.characters && !bg.charactersApplied) console.log('[手机·' + AL_APP + '] 柏宝绘这一张没用上多人物提示（' + _al.lastBB.sent.join('、') + '）');
+      return { data: String(bg.dataUrl), seed: typeof bg.seed === 'number' ? bg.seed : 0, chars: !!bg.charactersApplied };
+    }
     if (c.backend === 'stcomfy' || c.backend === 'comfy') {   // ComfyUI：拿工作流、填空（和酒馆自己画图一样的空），酒馆后台去排队等图，回来 { format, data(base64) }
       var sd;
       if (c.backend === 'comfy') {   // 本地 ComfyUI（填地址）：酒馆自带的默认工作流 + 手机里填的地址和模型，别的用常见的默认值
@@ -23688,13 +23990,23 @@
       if (!im) throw new Error('Gemini 没回图片（多半是内容被它拦了）');
       return { data: 'data:' + (im.inlineData.mimeType || 'image/png') + ';base64,' + im.inlineData.data, seed: 0 };
     }
-    // NovelAI 格式（官方 / 公益站中转）：返回 zip；v4 的提示词是嵌套的
+    // NovelAI 格式（官方 / 公益站中转）：返回 zip；4 和 4 以上的提示词是嵌套的（v4_prompt / v4_negative_prompt）
+    // 12-08 玩家报 nai-diffusion-5-full 回 422「params_version 与模型不兼容」：5 及以上要 params_version 4（再加同样的嵌套），4.x 照旧 3（4.5 用 3 画过）
     var model2 = c.model || 'nai-diffusion-4-5-full', lat = /latent\.moe/i.test(url);
-    var params = { params_version: 3, width: w, height: h, scale: 5, sampler: lat ? 'k_euler' : 'k_euler_ancestral', steps: lat ? 12 : 28, n_samples: 1, seed: seed,
+    var naiV = parseInt((String(model2).match(/nai-diffusion-(\d+)/) || [])[1] || '0', 10);
+    var params = { params_version: naiV >= 5 ? 4 : 3, width: w, height: h, scale: 5, sampler: lat ? 'k_euler' : 'k_euler_ancestral', steps: lat ? 12 : 28, n_samples: 1, seed: seed,
       ucPreset: 0, qualityToggle: false, negative_prompt: neg, noise_schedule: 'karras' };
-    if (/nai-diffusion-4/.test(model2)) {
-      params.v4_prompt = { caption: { base_caption: prompt, char_captions: [] }, use_coords: false, use_order: true };
-      params.v4_negative_prompt = { caption: { base_caption: neg, char_captions: [] }, legacy_uc: false };
+    // 按人分开（官方 NovelAI 4 / 4.5 / 5）：base_caption 只放画风 + 画面；照片里看得见、有长相的人一人一条 char_captions（人数标签 + 长相，不定位置），
+    //   负面那边同样条数的空条，characterPrompts 也照官方网页那样带上同样几条。公益站（latent.moe，Anima）认不认这一套没把握，照旧接在后面；3 代也照旧
+    var cc = [];
+    if (naiV >= 4 && fmt === 'nai' && split && split.base) {
+      cc = (split.people || []).filter(function (p) { return p.looks; }).slice(0, AL_CHAR_MAX).map(function (p) { return { char_caption: alSyntax(alCharCaption(p.name, p.looks, split.tags), fmt), centers: [{ x: 0.5, y: 0.5 }] }; });
+      if (cc.length) prompt = alSyntax(split.base, fmt);
+    }
+    if (naiV >= 4) {
+      params.v4_prompt = { caption: { base_caption: prompt, char_captions: cc }, use_coords: false, use_order: true };
+      params.v4_negative_prompt = { caption: { base_caption: neg, char_captions: cc.map(function () { return { char_caption: '', centers: [{ x: 0.5, y: 0.5 }] }; }) }, legacy_uc: false };
+      if (cc.length) params.characterPrompts = cc.map(function (x) { return { prompt: x.char_caption, uc: '', center: { x: 0.5, y: 0.5 }, enabled: true }; });
     }
     var nr = await alFetch((url || 'https://image.novelai.net') + '/ai/generate-image', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + c.key },
       body: JSON.stringify({ input: prompt, model: model2, action: 'generate', parameters: params }) }, 180000);
@@ -23747,7 +24059,8 @@
       '照下面的样子写五行，每行一样，别的都不用写：\n' +
       '画幅：竖 / 横 / 方，挑一个最合适的\n' +
       '人物：照片里看得见的人的名字，用「、」隔开；画面里没有人就写「无」\n' +
-      '画面：英文 danbooru 风格标签，逗号隔开。先写人数（1girl、1boy、2boys、1girl 1boy、no humans…），再写这一刻的动作、表情、姿势、衣着、地点、光线、镜头远近，最后写一个分级（safe / sensitive / nsfw）。只写照片里拍下来的东西：拍照用的手机、相机界面不在画里。长相不用写，照片里的人都是成年人\n' +
+      '画面：英文 danbooru 风格标签，逗号隔开。先写人数（1girl、1boy、2boys、1girl 1boy、no humans…），人数要和上面「人物」那一行写的人对得上（两个女生一个男生就是 2girls, 1boy）；' +
+        '再写这一刻的动作、表情、姿势、衣着、地点、光线；镜头远近和角度挑一个最合适的写一个就好，剪影、远景、特写、虚化这类放在一起会互相打架，选一个。最后写一个分级（safe / sensitive / nsfw）。只写照片里拍下来的东西：拍照用的手机、相机界面不在画里。长相不用写，照片里的人都是成年人\n' +
       '长相：名字｜英文标签（发型发色、眼睛、身材、年龄感、常穿的衣服）。只给〈人物〉里写着「长相还没定」、又出现在照片里的人写，一人一行；都定好了就整行不写\n' +
       '那天：两三句中文，用' + me + '的口气写' + (recv ? (recv.app ? (recv.from === me ? '发这条' + recv.word + '那天的事' : '刷到这张照片那天的事') : '收到这张照片那天的事') : '那天发生了什么') + '，像相册背面手写的一行字';
   }
@@ -23768,10 +24081,41 @@
     });
     return o.tags && /[a-z]/i.test(o.tags) ? o : null;
   }
+  // 一整串：画风 + 画面 + 每个人的长相接在后面（存进相册的那一条；不会按人分开的接口照这一串画）
   function alFullPrompt(c, tags, who, looks) {
     var lk = (who || []).map(function (n) { return looks[n]; }).filter(Boolean);
     return [alStyleOf(c).s || AL_STYLE, tags].concat(lk).join(', ').replace(/\s*,\s*(,\s*)+/g, ', ').slice(0, 1900);
   }
+  // 按人分开（12-08 玩家青空截的一条：「1girl, 2boys, silhouette … corridor」后面整串粘着一个女生的长相，模型分不清是谁的，三个人糊在一起，「像说梦话」）：
+  //   会按人分开的接口（官方 NovelAI 4 / 4.5 / 5 的 char_captions、柏宝绘的 characters）拿 base（画风 + 画面）和每个人各自的长相分开交过去；
+  //   people：照片里看得见的人（alParse 的「人物」那一行，最多 AL_CHAR_MAX 个），looks 是手机存的长相（可能是空的，柏宝绘那边能补）
+  var AL_CHAR_MAX = 6;   // NovelAI 一张图最多 6 个人物提示
+  function alSplitOf(c, tags, who, looks) {
+    var people = [], seen = {};
+    (who || []).forEach(function (n) { n = String(n || '').trim(); if (!n || seen[n] || people.length >= AL_CHAR_MAX) return; seen[n] = 1; people.push({ name: n, looks: String((looks || {})[n] || '').trim() }); });
+    return { base: alFullPrompt(c, tags, [], {}), people: people, tags: String(tags || '') };
+  }
+  // 这个人是男是女（长相里没写 1girl / 1boy 时补一个人数标签用）：长相里的词 → 通讯录里这个人的人设 / {{user}}的设定 → 画面里只有一种性别时就是那一种；都看不出 = ''
+  function alSexOf(name, looks, tags) {
+    var t = ' ' + String(looks || '').toLowerCase() + ' ';
+    if (/\b(girl|woman|female|lady|schoolgirl|maid)\b/.test(t)) return 'f';
+    if (/\b(boy|man|male|gentleman|schoolboy|butler)\b/.test(t)) return 'm';
+    try {
+      if (name === userName()) { var mp = String(substitudeMacros('{{persona}}') || ''); var g = mp.indexOf('{{') === -1 ? avdGenderOf(mp) : ''; if (g) return g; }
+      else { var ct = contactLoose(name); if (ct) { var h = avdHint(ct.name, [ct.voice, ct.relation].filter(Boolean).join(' ')); if (/f/.test(h)) return 'f'; if (/m/.test(h)) return 'm'; } }
+    } catch (e) {}
+    var b = String(tags || '').toLowerCase(), gf = /\b\d*\+?girls?\b/.test(b), gm = /\b\d*\+?boys?\b/.test(b);
+    return gf && !gm ? 'f' : gm && !gf ? 'm' : '';
+  }
+  // 一个人的那一条：人数标签（1girl / 1boy）放最前面，后面是长相；长相里本来写了人数标签就挪到最前面
+  function alCharCaption(name, looks, tags) {
+    var lk = String(looks || '').replace(/^[\s,]+|[\s,]+$/g, ''), m = lk.match(/(?:^|,\s*)(1girl|1boy|1other)\s*(?=,|$)/i);
+    if (m) { lk = lk.replace(m[0], '').replace(/^[\s,]+/, ''); return m[1].toLowerCase() + (lk ? ', ' + lk : ''); }
+    var sx = alSexOf(name, lk, tags);
+    return (sx ? (sx === 'f' ? '1girl' : '1boy') + ', ' : '') + lk;
+  }
+  // 名字对名字：大小写、全角半角、空格和间隔号都放宽
+  function alNameKey(s) { s = String(s == null ? '' : s); try { s = s.normalize('NFKC'); } catch (e) {} return s.replace(/[\s·・•.。_\-]/g, '').toLowerCase(); }
 
   // ─── 拍一张 ───
   function alNote(msg, kind) { phoneToast(kind || 'info', msg, AL_APP); }
@@ -23779,6 +24123,7 @@
   async function alShoot(sel, fl, recv) {
     var c = alCfg();
     if (!c) { alNeedCfg(recv ? '点一次「冲洗」' : '选中那段字点一次「📷 拍下来」'); return; }
+    if (c.backend === 'baibai' && alBBWhy()) { alNote('柏宝绘还不能画：' + alBBWhy(), 'warning'); return; }   // 先说，别白花一次构图的请求
     if (_al.busy) { alNote('上一张还在画，等它好了再拍', 'warning'); return; }
     if (generating) { alNote('手机正忙（有人在回消息），等它回完再拍', 'warning'); return; }
     sel = String(sel || '').trim().slice(0, AL_SEL_MAX); if (!sel) return;
@@ -23813,7 +24158,8 @@
     _al.busy = { fl: rec.fl, sel: rec.sel, step: '画图', id: rec.id, key: rec.key || '' }; alRerender();
     alNote('📷 在画…（公益站一般十来秒，官方 NovelAI 也差不多）');
     var got = null, err = '';
-    try { got = await alDraw(c, rec.prompt, neg, AL_SIZE[rec.fmt] || AL_SIZE['竖']); } catch (e) { err = (e && e.message) || String(e); }
+    var split = rec.tags ? alSplitOf(c, rec.tags, rec.who || [], Object.assign({}, alLooks(), newLooks || {})) : null;   // 按人分开的那份（和 rec.prompt 同一套长相）
+    try { got = await alDraw(c, rec.prompt, neg, AL_SIZE[rec.fmt] || AL_SIZE['竖'], 0, split); } catch (e) { err = (e && e.message) || String(e); }
     if (gen !== _al.gen) { _al.busy = null; return; }
     if (!got) { _al.busy = null; alRerender(); alNote(err || '画图失败', 'error'); return; }
     _al.busy.step = '存'; alRerender();
@@ -23850,6 +24196,52 @@
     if (p.src) alUnfile(p.src);
     if (p.idb) alDbDo('readwrite', function (s) { return s['delete'](p.idb); });
     showScreen('album'); alRefreshPics();
+  }
+  // ─── 冲洗一张主页照给别的 app（12-08 Fan：「别个不带图的时候，你给人家装一个小小的冲洗按钮就行了」——翻糖里没照片的人）───
+  //  o = { app: 'app 名', name: 'TA 的名字', info: '主页上写的（中文，一栏一行）', sex: 'm' | 'f' | 'nn' | '', file: '存酒馆文件用的 id', label: '相册页上「在画」那一行' }
+  //  和朋友圈配图的冲洗一样两次请求：手机找 AI 把主页写成英文画面标签（构图＝交友软件主页照），再用相册的画图设置 + 现在的画风串画。
+  //  画好存进酒馆文件（user/files），返回网址；不进相册（那是陌生人主页上的照片）。存不进酒馆就算没成（网址要能当头像用）。
+  //  没填画图设置：和冲洗一样打开画图设置、说一声，返回 null；换了聊天也返回 null；别的没成抛一句给玩家看的话
+  function alPortraitPrompt(o) {
+    var sx = o.sex === 'm' ? '男' : o.sex === 'f' ? '女' : o.sex === 'nn' ? '男生，打扮成女孩子的样子（男娘）' : '';
+    return '交友 app「' + o.app + '」上，' + o.name + '的主页没放照片。照 TA 主页上写的样子，替 TA 拍一张放在主页上的照片。\n\n' +
+      '〈TA 的主页〉\n' + o.info + (sx ? '\n性别：' + sx : '') + '\n\n' +
+      '只写一行，别的都不用写：\n' +
+      '画面：英文 danbooru 风格标签，逗号隔开。先写 solo 和性别人数（1girl / 1boy）' + (sx ? '' : '（性别照主页上的名字、自我介绍推）') + '，再写长相（发型发色、眼睛、身材、看着多大）、穿着、表情、姿势、在哪里拍的、光线，都要和主页上写的对得上：' +
+      '身份是什么样的人、标签和自我介绍透出来的气质，都落在穿着、神情和地点上。构图是交友软件主页上的照片：只有 TA 一个人、上半身或半身、看着镜头、生活感' +
+      '（主页上写了照片拍的是什么就照那个来，但照片里要看得见 TA 本人）。最后写 safe。只写照片里拍下来的东西：拍照用的手机、相机界面不在画里。照片里的人是成年人';
+  }
+  async function albumPortrait(o) {
+    var c = alCfg();
+    if (!c) { alNeedCfg('点一次「冲洗」'); return null; }
+    if (c.backend === 'baibai' && alBBWhy()) throw new Error('柏宝绘还不能画：' + alBBWhy());   // 先说，别白花一次构图的请求
+    if (_al.busy) throw new Error('相册那边还有一张在画，等它好了再冲');
+    if (generating) throw new Error('手机正忙（有人在回消息），等它回完再冲');
+    var gen = _al.gen, raw = '', why = '', mine = { fl: null, sel: String(o.label || o.name || ''), step: '构图', key: '' };
+    var paint = function () { try { if (isOpen() && /^album/.test(currentScreen)) showScreen(currentScreen, currentChatId); } catch (e) {} };
+    _al.busy = mine; generating = true; paint();
+    try {
+      try { raw = await phoneGenerate(alPortraitPrompt(o), { raw: true, app: 'album', noWatch: true, board: false, feature: AL_APP + ' · 冲洗主页照' }); }
+      catch (e) { raw = ''; why = (e && e.message) || String(e); }
+      finally { generating = false; }
+      if (gen !== _al.gen) return null;
+      var pz = alParse(raw);
+      if (!pz) {
+        if (raw) console.log('[手机·' + AL_APP + '] 主页照没认出画面，AI 原话：\n' + raw);
+        throw new Error(raw ? 'AI 没照样子写画面，这张没画（没花画图额度）。再点一次「冲洗」试试' : 'AI 没回（' + (why || '接口出错或回来是空的') + '），这张没画');
+      }
+      mine.step = '画图'; paint();
+      var got = await alDraw(c, alFullPrompt(c, pz.tags, [], {}), alNegOf(c), AL_SIZE['竖']);
+      if (gen !== _al.gen) return null;
+      if (!got || !got.data) throw new Error('画图失败');
+      mine.step = '存'; paint();
+      var data = await alToWebp(got.data), src = await alUpload(data, String(o.file || ('pf' + Date.now().toString(36))).replace(/[^\w.\-]/g, '_').slice(0, 80));
+      if (gen !== _al.gen) return null;
+      if (!src) throw new Error('照片画好了，但存不进酒馆（传文件没成），这张没留下。再点一次「冲洗」试试');
+      return src;
+    } finally {
+      if (_al.busy === mine) { _al.busy = null; paint(); }
+    }
   }
   // 回到那一楼：滚到那一楼、闪一下；窄屏先把手机收起来
   function alGoFloor(fl) {
@@ -24169,15 +24561,22 @@
   }
   function alSetInner(scope) {
     var c = alSaved() || alClean({}), st = alStBk(c.backend), cw = alComfyWhy(), sd = alSdCfg() || {};
+    var bbOff = !alBBOk(), bbWhy = alBBWhy(), bbs = bbOff ? null : alBBStatus();   // 柏宝绘没装（或版本对不上）：那一项灰掉，旁边小字说原因
     return '<p>正文里选中一段字，旁边会浮出「📷 拍下来」：AI 先把这一段写成画面，再交给这里填的画图服务画成照片，放进「相册」。点了才画，一次一张。地址、密钥和画风存在这个酒馆的设置里（换浏览器、用手机开同一个酒馆也在），不进卡、不进聊天。</p>' +
-      '<div class="tk-f"><label>接口</label><div class="tk-pills" id="' + NS + '-' + scope + '-bk">' + AL_BACKENDS.map(function (b) { return '<span class="tk-pill' + (c.backend === b ? ' on' : '') + '" data-v="' + b + '">' + esc(AL_BK_CN[b]) + '</span>'; }).join('') + '</div></div>' +
+      '<div class="tk-f"><label>接口</label><div class="tk-pills" id="' + NS + '-' + scope + '-bk">' + AL_BACKENDS.map(function (b) {
+        var off = b === 'baibai' && bbOff;
+        var pill = '<span class="tk-pill' + (c.backend === b ? ' on' : '') + (off ? ' al-pdis' : '') + '" data-v="' + b + '"' + (off ? ' aria-disabled="true" title="' + esc(bbWhy) + '"' : '') + '>' + esc(AL_BK_CN[b]) + '</span>';
+        return off ? '<span class="al-pgrp">' + pill + '<small class="al-pwhy">' + esc(bbWhy === '没装柏宝绘' ? '没装柏宝绘' : '柏宝绘版本对不上') + '</small></span>' : pill;   // 小字和那一项捆在一起，不被折到下一行
+      }).join('') + '</div></div>' +
+      '<p class="tk-hint al-bbh"' + (c.backend === 'baibai' ? '' : ' hidden') + '>用柏宝绘里设好的接口画（NAI 或 ComfyUI 工作流），手机这边不用再填。' +
+        (bbWhy ? '<br><b class="al-bad">' + esc(bbWhy) + '</b>' : bbs ? '<br>现在：' + (bbs.backend === 'nai' ? 'NAI' : 'ComfyUI') + (bbs.model ? (bbs.backend === 'nai' ? ' · 模型「' : ' · 工作流「') + esc(String(bbs.model)) + '」' : '') + (bbs.backend === 'nai' ? '（不想要的用柏宝绘里那套）' : '') : '') + '</p>' +
       '<p class="tk-hint al-stnh"' + (c.backend === 'stnai' ? '' : ' hidden') + '>用酒馆里存的 NovelAI 密钥（酒馆顶上「API 连接」→ NovelAI 那里填的），这里不用再填一遍。</p>' +
       '<p class="tk-hint al-stch"' + (c.backend === 'stcomfy' ? '' : ' hidden') + '>用酒馆「扩展 → 图像生成」里配的 ComfyUI：地址、工作流、模型都在那里改，那边能画出图，这里就能用。' +
         (cw ? '<br><b class="al-bad">' + esc(cw) + '</b>' : '<br>现在：工作流「' + esc(String(sd.comfy_workflow || '')) + '」' + (sd.model ? ' · 模型「' + esc(String(sd.model)) + '」' : '')) + '</p>' +
       '<div class="al-netf"' + (st ? ' hidden' : '') + '>' +
       '<div class="tk-f"><label>地址 <small class="al-h" data-h="url">' + esc(AL_HINT[c.backend]) + '</small></label><input id="' + NS + '-' + scope + '-url" value="' + esc(c.url) + '" autocomplete="off" name="tk-img-url"></div>' +
       '<div class="tk-f al-keyf"' + (c.backend === 'comfy' ? ' hidden' : '') + '><label>密钥 <small>站上 / 后台生成的 API key</small></label><input id="' + NS + '-' + scope + '-key" type="password" value="' + esc(c.key) + '" autocomplete="new-password" name="tk-img-key"></div></div>' +
-      '<div class="tk-f al-modf"' + (c.backend === 'stcomfy' ? ' hidden' : '') + '><label>模型 <small class="al-h" data-h="model">' + esc(AL_MH[c.backend]) + '</small></label><input id="' + NS + '-' + scope + '-model" value="' + esc(c.model) + '" autocomplete="off" name="tk-img-model" list="' + NS + '-' + scope + '-mlist"><datalist id="' + NS + '-' + scope + '-mlist"></datalist>' +
+      '<div class="tk-f al-modf"' + (c.backend === 'stcomfy' || c.backend === 'baibai' ? ' hidden' : '') + '><label>模型 <small class="al-h" data-h="model">' + esc(AL_MH[c.backend]) + '</small></label><input id="' + NS + '-' + scope + '-model" value="' + esc(c.model) + '" autocomplete="off" name="tk-img-model" list="' + NS + '-' + scope + '-mlist"><datalist id="' + NS + '-' + scope + '-mlist"></datalist>' +
         '<div class="tk-btns al-cmbtn"' + (c.backend === 'comfy' ? '' : ' hidden') + '><button class="tk-btn" id="' + NS + '-' + scope + '-cmread">读模型（顺便试试连不连得上）</button></div></div>' +
       alStyleFld(scope, c) +
       '<div class="tk-f"><label>不想要的 <small>留空用默认</small></label><textarea id="' + NS + '-' + scope + '-neg" rows="2" placeholder="' + esc(AL_NEG) + '">' + esc(c.neg) + '</textarea></div>' +
@@ -24199,12 +24598,13 @@
     var bk = g('bk'); if (!bk) return;
     bk.querySelectorAll('.tk-pill').forEach(function (p) {
       p.addEventListener('click', function () {
+        if (p.classList.contains('al-pdis')) return;   // 柏宝绘没装：灰着，点不上
         bk.querySelectorAll('.tk-pill').forEach(function (q) { q.classList.toggle('on', q === p); });
         var v = p.getAttribute('data-v'), card = bk.closest('.tk-card, .al-root');
         if (card) {
-          var u = card.querySelector('.al-h[data-h=url]'), m = card.querySelector('.al-h[data-h=model]'), nf = card.querySelector('.al-netf'), sh = card.querySelector('.al-stnh'), ch = card.querySelector('.al-stch'), mf = card.querySelector('.al-modf');
+          var u = card.querySelector('.al-h[data-h=url]'), m = card.querySelector('.al-h[data-h=model]'), nf = card.querySelector('.al-netf'), sh = card.querySelector('.al-stnh'), ch = card.querySelector('.al-stch'), mf = card.querySelector('.al-modf'), bh = card.querySelector('.al-bbh');
           if (u) u.textContent = AL_HINT[v]; if (m) m.textContent = AL_MH[v];
-          if (nf) nf.hidden = alStBk(v); if (sh) sh.hidden = v !== 'stnai'; if (ch) ch.hidden = v !== 'stcomfy'; if (mf) mf.hidden = v === 'stcomfy';
+          if (nf) nf.hidden = alStBk(v); if (sh) sh.hidden = v !== 'stnai'; if (ch) ch.hidden = v !== 'stcomfy'; if (mf) mf.hidden = v === 'stcomfy' || v === 'baibai'; if (bh) bh.hidden = v !== 'baibai';
           var kf = card.querySelector('.al-keyf'), cb = card.querySelector('.al-cmbtn'); if (kf) kf.hidden = v === 'comfy'; if (cb) cb.hidden = v !== 'comfy';
         }
       });
@@ -24219,6 +24619,7 @@
       if (c.url && !/^https?:\/\//i.test(c.url)) { note('地址要以 http:// 或 https:// 开头', 'bad'); return; }
       if (!alSave(c)) { note('存不进去', 'bad'); return; }
       if (c.backend === 'stcomfy') { var cw2 = alComfyWhy(); if (cw2) { note('存好了。不过' + cw2 + '，配好就能画', 'bad'); return; } }
+      if (c.backend === 'baibai') { var bw2 = alBBWhy(); if (bw2) { note('存好了。不过' + bw2 + (bw2 === '没装柏宝绘' ? '，装好就能画' : ''), 'bad'); return; } }
       if (c.backend !== 'stnai') { note('存好了。去正文选中一段字试试「📷 拍下来」', 'ok'); if (after) after(); return; }
       // 酒馆里还没存 NovelAI 的密钥：先说一声（这时不刷新这一页，免得这句话一闪就没）
       alNovelKey().then(function (has) {
@@ -24525,7 +24926,12 @@
     // 画风串那一页：样图 + 名字 + 标签（等宽小字）+ 用这个 / 试画 / 改；正在用的那张卡描一圈桃红
     P + ' .al-stp.more{background:transparent;border-style:dashed;color:#B44A5E}',
     P + ' .al-sthint{margin:8px 2px 10px;font-size:12px;line-height:1.7;color:var(--ink2)}',
-    P + ' .al-stch .al-bad{color:#b5424f;font-weight:600}',
+    P + ' .al-stch .al-bad,' + P + ' .al-bbh .al-bad{color:#b5424f;font-weight:600}',
+    // 柏宝绘没装：那一项灰掉、点不上，旁边一行小字
+    P + ' .al-bbh[hidden]{display:none}',
+    P + ' .tk-pill.al-pdis{opacity:.45;cursor:not-allowed;filter:grayscale(1)}',
+    P + ' .tk-pills .al-pgrp{display:inline-flex;align-items:center;gap:5px}',
+    P + ' .tk-pills .al-pwhy{font-size:11px;color:var(--ink2);white-space:nowrap}',
     P + ' .al-sthint code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11px;background:rgba(217,102,122,.08);color:#B44A5E;padding:0 4px;border-radius:4px}',
     P + ' .al-stadd{display:block;width:100%;margin:0 0 12px}',
     P + ' .al-stc{display:flex;gap:11px;margin:0 0 10px;padding:10px;border-radius:14px;background:#FFFDF8;box-shadow:0 2px 8px rgba(120,60,60,.10);border:1.5px solid transparent}',
@@ -24572,7 +24978,7 @@
     '@keyframes ' + NS + '-alflash{0%,35%{box-shadow:inset 0 0 0 2px rgba(217,102,122,.75);background-color:rgba(247,160,140,.12)}100%{box-shadow:inset 0 0 0 2px transparent}}'
   );
   // 测试台用
-  try { if (typeof VIEW.__albumTestHook === 'function') VIEW.__albumTestHook({ parse: alParse, prompt: alPrompt, full: alFullPrompt, draw: alDraw, shoot: alShoot, list: alList, looks: alLooks, cfg: alCfg, unzip: alUnzip, state: _al, key: alKey, byKey: alByKey }); } catch (e) {}
+  try { if (typeof VIEW.__albumTestHook === 'function') VIEW.__albumTestHook({ parse: alParse, prompt: alPrompt, full: alFullPrompt, draw: alDraw, shoot: alShoot, list: alList, looks: alLooks, cfg: alCfg, unzip: alUnzip, state: _al, key: alKey, byKey: alByKey, portrait: albumPortrait, bbWhy: alBBWhy }); } catch (e) {}
   // <<< fragment:album
 
   // ══════════════════════════════════════
@@ -25848,11 +26254,14 @@
   //   ② 剧情总结：酒馆自带的「总结」（Summarize：某一楼的 extra.memory）、柚月の记忆的「记忆总结」表、小说总结插件的大总结，≤ STORY_SUMM_MAX 字
   //   ③ 更早的剧情：最近 N 楼之前那些楼里，预设让模型写的每楼摘要（<Memory> / <summary> / <!-- 摘要: --> …），≤ STORY_OLD_MAX 字，超了留最近的
   //   ④ 最近 N 楼原文：有 <content> 只读那一段；思维链 / 规划 / 吐槽 / 弹幕 / 摘要块 / 注释拿掉；每楼 ≤ STORY_FLOOR_MAX 字
+  //   另外：装了柏宝书时，它藏起来的那些楼的摘要（readBaiBai）放在 ④ 前面（有 ③ 时在 ③ 前面：按时间它管的是最早的那些楼），≤ STORY_BBB_MAX 字
   // 摘要标签是从这段聊天自己认的，每次读都按楼重认（按每楼的内容做记号缓存，翻页 / 删楼 / 改楼自己失效）；
   // 不存「第一楼提取的标签」，中途换预设、前后两段用的标签不一样，两种都认（一楼一楼决定）。
   var STORY_FLOOR_MAX = 2000;          // ④ 每楼最多多少字（Fan 9-16：「主线每楼读2000啊至少」；旧版 320 字手机等于失明）
   var STORY_OLD_MAX = 3000, STORY_OLD_EACH = 500;       // ③ 一共 / 一楼最多多少字
   var STORY_TABLE_MAX = 1500, STORY_SUMM_MAX = 1500;    // ① ②
+  // 柏宝书（readBaiBai）：它把旧楼层藏起来、换成摘要注入，手机读正文就丢了这一截。放在最近几楼原文前面，上限和 ③ 一样，超了留最近的
+  var STORY_BBB_MAX = 3000, STORY_BBB_HEAD = '〔更早的剧情（摘要）：柏宝书记的，前面已经藏起来的那些楼〕';
   var STORY_FALLBACK_N = 6, STORY_FALLBACK_LEN = 120;   // 更早的楼一条摘要都没有：最后 6 楼（只算 AI 的楼）各取开头 120 字，好歹有点远处的剧情
   var STORY_SUM_MIN = 15;              // 摘要块认出来的正文少于这么多字不算（状态栏、占位）
   // 算「摘要」的标签名（不分大小写）；同一个名字在至少 2 楼里认出像样的摘要，才算这段聊天的摘要来源。
@@ -26014,6 +26423,16 @@
     } catch (e) { console.log('[狸猫机] 读记忆表格出错', e); }
     return out;
   }
+  // 柏宝书：兼容柏宝书的公开读取接口（全局 STBaiBaiBook，在酒馆页面上，不在脚本自己的 iframe 里）。
+  //   getInjectedHistory().relativeText 和它正常注入的一样：只有已经藏起来、移出滑动窗口的那些楼的摘要。只认 apiVersion 1；没装 / 抛错 / 空 → ''
+  function readBaiBai() {
+    try {
+      var api = VIEW.STBaiBaiBook;
+      if (!api || api.apiVersion !== 1 || typeof api.getInjectedHistory !== 'function') return '';
+      var h = api.getInjectedHistory(), t = h && typeof h.relativeText === 'string' ? h.relativeText : '';
+      return t.replace(/\r\n?/g, '\n').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+    } catch (e) { return ''; }
+  }
   // 把这段聊天拆好：最近 N 楼原文 + 更早的摘要 + 插件里的总结 / 表格（不拼字，拼字在 storyText）
   function storyBuild() {
     var msgs = []; try { msgs = getChatMessages('0-{{lastMessageId}}') || []; } catch (e) { msgs = []; }
@@ -26027,7 +26446,7 @@
     _storyMemo = memo;
     var cut = Math.max(0, floors.length - n), recent = floors.slice(cut), older = floors.slice(0, cut);
     function clean(f) { if (f.o.clean == null) f.o.clean = storyClean(f.raw); return f.o.clean; }
-    var r = { n: n, floors: floors.length, older: older.length, recent: [], now: [], sums: [], tags: {}, fallback: [], plot: [], tables: [], summ: [], off: cfg.plotOld === false };
+    var r = { n: n, floors: floors.length, older: older.length, recent: [], now: [], sums: [], tags: {}, fallback: [], plot: [], tables: [], summ: [], bbb: '', off: cfg.plotOld === false };
     var rl = [];
     recent.forEach(function (f) {
       var t = clean(f); if (t.length > STORY_FLOOR_MAX) t = t.slice(0, STORY_FLOOR_MAX) + '…';
@@ -26049,6 +26468,7 @@
       yz.sums.forEach(function (t) { r.summ.push({ src: '柚月の记忆', text: t }); });
       if (nv) r.summ.push({ src: '小说总结插件', text: nv });
     }
+    r.bbb = readBaiBai();                  // 柏宝书：藏起来的那些楼的摘要（storyText 放在最近几楼原文前面）
     // ③ 认摘要来源（整段聊天里 AI 的楼，至少 2 楼）→ 更早的楼一楼一楼取
     var cnt = {};
     floors.forEach(function (f) { if (f.role !== 'assistant') return; if (!f.o.sums) f.o.sums = storyFloorSums(f.raw); Object.keys(f.o.sums).forEach(function (k) { cnt[k] = (cnt[k] || 0) + 1; }); });
@@ -26058,7 +26478,7 @@
       Object.keys(f.o.sums).forEach(function (k) { var s = f.o.sums[k]; if (cnt[k] >= 2 && (!best || s.text.length > best.text.length)) best = s; });
       if (best) { r.sums.push({ id: f.id, text: best.text, label: best.label }); r.tags[best.label] = (r.tags[best.label] || 0) + 1; }
     });
-    if (!r.sums.length && !r.plot.length && older.length) {
+    if (!r.sums.length && !r.plot.length && older.length) {   // 有柏宝书时照旧：它的窗口比最近 N 楼长时，中间那几楼只有这里能带上
       older.filter(function (f) { return f.role === 'assistant'; }).slice(-STORY_FALLBACK_N).forEach(function (f) {
         var t = clean(f).replace(/\s+/g, ' ').trim(); if (t.length < 4) return;
         r.fallback.push({ id: f.id, text: t.length > STORY_FALLBACK_LEN ? t.slice(0, STORY_FALLBACK_LEN) + '…' : t });
@@ -26091,8 +26511,10 @@
     else if (r.fallback.length) { oldLines = r.fallback.map(function (x) { return '第' + (x.id + 1) + '楼：' + x.text; }); oldLabel = '〔更早的剧情：这段聊天没写摘要，只带每楼开头一小段〕'; }
     var summLines = r.summ.map(function (s) { return '（' + s.src + '）' + s.text.replace(/\n{2,}/g, '\n'); });
     var tabLines = []; r.tables.forEach(function (t) { tabLines.push('【' + t.name + '】'); t.lines.forEach(function (l) { tabLines.push('- ' + l); }); });
-    // 三段较远的，按优先（③ 最近的剧情最要紧 → ② → ①）分 budget；oneCap：各自的上限
+    var bbbLines = r.bbb ? r.bbb.split('\n').filter(function (l) { return l.trim(); }) : [];
+    // 较远的几段，按优先（柏宝书 → ③ 最近的剧情最要紧 → ② → ①）分 budget；cap：各自的上限
     var secs = [
+      { key: 'bbb', label: STORY_BBB_HEAD, lines: bbbLines, cap: STORY_BBB_MAX, tail: true },
       { key: 'old', label: oldLabel, lines: oldLines, cap: STORY_OLD_MAX, tail: true },
       { key: 'summ', label: '〔剧情总结（' + r.summ.map(function (s) { return s.src; }).filter(function (x, i, a) { return a.indexOf(x) === i; }).join(' / ') + '）〕', lines: summLines, cap: STORY_SUMM_MAX, tail: true },
       { key: 'tab', label: '〔记忆表格（「柚月の记忆」插件记的）〕', lines: tabLines, cap: STORY_TABLE_MAX, tail: false }
@@ -26120,11 +26542,11 @@
       if (s.tail) { var tl = storyTail(lines, room); lines = tl.lines; dropped = tl.dropped; }
       else { var acc = [], used = 0; for (var i = 0; i < lines.length; i++) { if (used + lines[i].length + 1 > room) { dropped = lines.length - i; break; } acc.push(lines[i]); used += lines[i].length + 1; } lines = acc; }
       if (!lines.length) return;
-      var body = (dropped && s.key === 'old' ? '……（更早还有 ' + dropped + ' 条放不下，没带）\n' : '') + lines.join('\n') + (dropped && !s.tail ? '\n……（后面还有 ' + dropped + ' 行放不下）' : '');
+      var body = (dropped && s.key === 'old' ? '……（更早还有 ' + dropped + ' 条放不下，没带）\n' : dropped && s.key === 'bbb' ? '……（更早的还有 ' + dropped + ' 行放不下，没带）\n' : '') + lines.join('\n') + (dropped && !s.tail ? '\n……（后面还有 ' + dropped + ' 行放不下）' : '');
       out[s.key] = s.label + '\n' + body; s.used = lines.length; s.dropped = dropped;
       budget -= out[s.key].length + 1;
     });
-    var far = ['tab', 'summ', 'old'].filter(function (k) { return out[k]; }).map(function (k) { return out[k]; });
+    var far = ['tab', 'summ', 'bbb', 'old'].filter(function (k) { return out[k]; }).map(function (k) { return out[k]; });   // 柏宝书那段在 ③ 前面（它管的是最早藏起来的那些楼），没有 ③ 就紧挨着最近几楼
     if (!far.length) { res.text = [rec, nowBlk].filter(Boolean).join('\n'); return res; }
     res.text = far.join('\n') + (rec ? '\n〔最近的剧情：最近 ' + Math.min(r.n, r.floors) + ' 楼原文〕\n' + rec : '') + (nowBlk ? '\n' + nowBlk : '');
     if (typeof opt === 'number' && res.text.length > opt) res.text = res.text.slice(-opt);
@@ -26142,6 +26564,7 @@
       bits.push('读到 ' + r.sums.length + ' 楼的摘要（' + Object.keys(r.tags).join(' ') + '）' + (tl.dropped ? '，太长只带最近 ' + tl.lines.length + ' 楼' : ''));
     } else if (r.plot.length) bits.push('「柚月の记忆」的剧情摘要 ' + r.plot.length + ' 条');
     else if (r.fallback.length) bits.push('没找到摘要，只带再往前 ' + r.fallback.length + ' 楼的开头一小段');
+    if (r.bbb) bits.unshift('柏宝书的剧情摘要');
     if (r.tables.length) bits.push('记忆表格 ' + r.tables.length + ' 张');
     r.summ.forEach(function (s) { bits.push(s.src === '柚月の记忆' ? '柚月の记忆的总结' : s.src); });
     bits = bits.filter(function (x, i, a) { return a.indexOf(x) === i; });
@@ -28313,6 +28736,20 @@
     '.tk-fl-puppy .bd{color:#4a4a4a;font-size:11.5px;letter-spacing:.5px}',
     '.tk-fl-puppy .bd::before,.tk-fl-puppy .bd::after{height:0;background:none;border-top:1.6px dashed rgba(43,43,43,.5)}',
     '.tk-bubs-fold.tk-fl-puppy>summary{border:2px solid #2b2b2b;border-radius:16px;background:#fff;color:#232323;font-family:"Tanugo-R-TTF",-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}',
+    /* 橄榄绿短信（12-08 张伟老师投稿，照老师的 olive_lcd.css）：整块是一小片橄榄绿液晶屏（细格纹、细边框）；TA=浅橄榄底 + 像素描边（OLV_FRAME 九宫格），
+       你=墨绿底浅字；第一条带一截小尾巴（群里第 2–5 种底色的人不带）；头像是墨绿圆片（照老师的效果图）。整块自己带底色，酒馆黑白主题都看得清 */
+    '.tk-fl-olive_lcd{--fink:#303a17;--ffaint:#3d491d;--fpaper:#bbc485;--frose:#414b20;--frose-ink:#e4e8b8;--fline:#414b20;--fsky:#303a17;--ft1:#bbc485;--ft2:#cbd099;--ft3:#aebc7e;--ft4:#d4d3a0;--ft5:#bccb98}',
+    '.tk-fl-olive_lcd.tk-bubs{background-color:#adb978;background-image:' + OLV_GRID + ';border:1px solid #556130;border-radius:10px;padding:8px 10px}',
+    '.tk-fl-olive_lcd .bb{position:relative;color:#303a17;background:#bbc485;border:2px solid transparent;border-radius:8px;border-image:' + OLV_FRAME + ' 66/22px round;padding:8px 12px}',
+    '.tk-fl-olive_lcd .br:not(.cont) .bb{margin-bottom:8px}',
+    '.tk-fl-olive_lcd .br[data-tt="2"]:not(.me) .bb{background-color:var(--ft2)}', '.tk-fl-olive_lcd .br[data-tt="3"]:not(.me) .bb{background-color:var(--ft3)}',
+    '.tk-fl-olive_lcd .br[data-tt="4"]:not(.me) .bb{background-color:var(--ft4)}', '.tk-fl-olive_lcd .br[data-tt="5"]:not(.me) .bb{background-color:var(--ft5)}',
+    '.tk-fl-olive_lcd .br.me .bb{background:#414b20;color:#e4e8b8;border-image:none;border-radius:8px}',
+    '.tk-fl-olive_lcd .br:not(.cont) .bb::after{content:"";position:absolute;pointer-events:none;width:16px;height:14px;bottom:-9px;left:-3px;background:' + OLV_TAIL_THEM + ' center/contain no-repeat}',
+    '.tk-fl-olive_lcd .br.me:not(.cont) .bb::after{left:auto;right:2px;background-image:' + OLV_TAIL_ME + '}',
+    '.tk-fl-olive_lcd .br[data-tt="2"]:not(.me) .bb::after,.tk-fl-olive_lcd .br[data-tt="3"]:not(.me) .bb::after,.tk-fl-olive_lcd .br[data-tt="4"]:not(.me) .bb::after,.tk-fl-olive_lcd .br[data-tt="5"]:not(.me) .bb::after{content:none}',
+    '.tk-fl-olive_lcd .av,.tk-fl-olive_lcd .br.me .av{background-color:#414b20;color:#e4e8b8;border-color:#414b20;border-radius:50%}',
+    '.tk-bubs-fold.tk-fl-olive_lcd>summary{background:#bbc485;color:#303a17;border:1px solid #556130;border-radius:8px}',
     /* 漫画对白：粗黑描边 + 硬阴影 + 小尖尾巴 */
     '.tk-fl-comic{--fink:#1d1b1a;--ffaint:#57514b;--fpaper:#fff7d1;--frose:#ffb3c6;--frose-ink:#1d1b1a;--fline:#1d1b1a;--fsky:#1d1b1a;--ft1:#ffe48c;--ft2:#c4efcf;--ft3:#c6e2ff;--ft4:#e3d2ff;--ft5:#ffd1ad}',
     '.tk-fl-comic .br{gap:13px}', '.tk-fl-comic .bb,.tk-fl-comic .br.me .bb{position:relative;border:2.2px solid #1d1b1a;border-radius:18px;box-shadow:3px 3px 0 #1d1b1a;font-weight:500}',
