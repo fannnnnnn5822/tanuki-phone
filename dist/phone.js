@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.22.12';
+  var VERSION = '1.22.13';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -545,7 +545,7 @@
   function bqbToText(t) { return t.replace(/<bqb>(.*?)<\/bqb>/g, '(表情:$1)'); }
   // 一条消息 → 喂给模型 / 回灌主线用的一行文字（红包、语音都翻成人话）
   function msgToText(m) {
-    if (m.kind === 'redpacket') return '[发了一个' + packetName() + ' ¥' + m.amount + (m.note ? '，留言：' + m.note : '') + (m.opened ? '（已被领取）' : '') + ']';
+    if (m.kind === 'redpacket') return '[发了一个' + packetName() + ' ¥' + cnyAmt(m.amount) + (m.note ? '，留言：' + m.note : '') + (m.opened ? '（已被领取）' : '') + ']';
     if (m.kind === 'voice') return '[语音 ' + (m.secs || 1) + '″]' + m.text;
     if (m.kind === 'call' && typeof callMsgText === 'function') return callMsgText(m);   // 📞 通话那一行（§4v）
     if (m.kind === 'claim') return '[领取了对方的红包]';
@@ -1729,6 +1729,7 @@
     P + ' .tk-send:hover{transform:scale(1.06)}', P + ' .tk-send.busy{opacity:.45;pointer-events:none}',
     P + ' .tk-send{position:relative}',
     P + ' .tk-send.has{animation:' + NS + '-nudge 1.6s ease-in-out infinite}',
+    P + ' .tk-send.ask{animation:none}', P + ' .tk-send.ask::after{display:none}',   // 让 TA 回：和攒着时一样亮，不晃、不带数字
     P + ' .tk-send.has::after{content:attr(data-n);position:absolute;top:-6px;right:-6px;min-width:17px;height:17px;padding:0 4px;border-radius:9px;',
     'background:#e2536a;color:#fff;font:700 10px/17px sans-serif;text-align:center;border:2px solid #fff;box-sizing:content-box}',
     '@keyframes ' + NS + '-nudge{0%,100%{box-shadow:0 2px 6px rgba(91,147,214,.35)}50%{box-shadow:0 2px 14px rgba(91,147,214,.7)}}',
@@ -2360,6 +2361,7 @@
   function afterCfgChange() {
     _author = null; applyPeople();
     try { applySkin(); applyOff(); refreshSyncRule(); refreshInjection(); } catch (e) { console.log('[狸猫机] 设置生效时出错', e); }
+    try { if (typeof forumArm === 'function') forumArm(); } catch (e) {}   // 论坛开关
     try { extArmAll(); } catch (e) {}   // 卡里的 app（§11）：点灭了的 app 挂着的那件拿下来，点亮了再挂
   }
 
@@ -3775,7 +3777,9 @@
   }
 
   // ─── 各 app 共用的小工具（外卖 / 小游戏 / 聊天红包都用；原样搬自 SD 购物 app 的那几个）───
-  function fmtCNY(n) { var v = Number(n) || 0; return '￥' + v.toLocaleString('en-US'); }
+  // 金额：整数照旧（￥52、￥5,000），带零头的才写两位小数（￥0.10）——以前写进正文的记录都是整数的样子
+  function cnyAmt(n) { var v = Math.round((Number(n) || 0) * 100) / 100; return v === Math.round(v) ? String(v) : v.toFixed(2); }
+  function fmtCNY(n) { var v = Math.round((Number(n) || 0) * 100) / 100; return '￥' + (v === Math.round(v) ? v.toLocaleString('en-US') : v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })); }
   function phoneUid(pre) { return pre + Date.now() + Math.floor(Math.random() * 1000); }
   // 确认：平常用浏览器的确认框。有的环境把确认框挡了（套壳的 app、勾过「不再让这个网页弹框」）：confirm 一眨眼就回「取消」，看着像点了没反应
   //   （12-07 玩家茹若：删聊天记录、买气泡都点不动）。人点「取消」至少要零点几秒，所以瞬间回「取消」就当是被挡了，往后改用手机自己的小卡
@@ -3858,8 +3862,9 @@
   function walletBalance() {
     var w = phoneData().wallet, b = (w && w.balance != null && isFinite(w.balance)) ? Number(w.balance) : authorCfg().wallet.start;
     var done = (w && Array.isArray(w.log)) ? w.log.map(function (x) { return x && x.k; }) : [];
-    _walPend.forEach(function (x) { if (done.indexOf(x.k) === -1) b += x.delta; });   // 已经写进变量的那笔不重复算
-    return b;
+    b = Math.round(b * 100);
+    _walPend.forEach(function (x) { if (done.indexOf(x.k) === -1) b += Math.round(x.delta * 100); });   // 已入账的不重复算
+    return b / 100;
   }
   function walletLog() { var w = phoneData().wallet; return (w && Array.isArray(w.log)) ? w.log.filter(function (x) { return x && x.amount; }) : []; }
   function walletWrite(delta, note) {
@@ -3868,7 +3873,7 @@
     return updatePhone(function (p) {
       var w = (p.wallet && typeof p.wallet === 'object') ? p.wallet : { balance: start, log: [] };
       if (w.balance == null || !isFinite(w.balance)) w.balance = start;
-      w.balance = Number(w.balance) + delta;
+      w.balance = (Math.round(Number(w.balance) * 100) + Math.round(delta * 100)) / 100;
       if (!Array.isArray(w.log)) w.log = [];
       w.log.push({ k: k, d: delta < 0 ? '-' : '+', amount: Math.abs(delta), what: String(note || '').slice(0, 60), time: hhmm() });
       if (w.log.length > 20) w.log = w.log.slice(-20);
@@ -3877,13 +3882,13 @@
   }
   // 扣款：钱包关着 → 不扣、直接放行；钱不够 → 不扣、说一声、返回 false
   function walletDebit(n, note) {
-    n = Math.round(Number(n) || 0); if (n <= 0 || !walletOn()) return true;
+    n = Math.round((Number(n) || 0) * 100) / 100; if (n <= 0 || !walletOn()) return true;
     var bal = walletBalance();
     if (n > bal) { phoneToast('warning', '💸 余额不够（' + fmtCNY(bal) + '）——这笔先放放，或者等回款', '钱包'); return false; }
     walletWrite(-n, note);
     return true;
   }
-  function walletCredit(n, note) { n = Math.round(Number(n) || 0); if (n > 0 && walletOn()) walletWrite(n, note); }
+  function walletCredit(n, note) { n = Math.round((Number(n) || 0) * 100) / 100; if (n > 0 && walletOn()) walletWrite(n, note); }
 
   // ─── 选人菜单（送礼 / 转发 / 外卖点给谁）：盖一层遮罩，点外面就收；收起时调 opts.onClose（app 拿它补一次重画）───
   var _pickOnClose = null;
@@ -7814,6 +7819,143 @@
       if (f.posts.length > FD_MAX) f.posts = f.posts.slice(0, FD_MAX);
     });
   }
+  // 论坛：独立存档，正文用掉后可随翻页恢复。
+  var FA_KEY = 'feed_forum_arm', FA_INJ_ID = VAR_NS + '_forum_pend';
+  var FA_SKIP = ['extension', 'first_message', 'command', 'quiet', 'impersonate'];
+  var _fa = { armed: '', item: null, gen: null, everStart: false, loose: false, drop: Object.create(null), timer: 0, epoch: 0 };
+  function faState() { var s = phoneData()[FA_KEY]; return s && typeof s === 'object' ? s : {}; }
+  function faPend() { var p = faState().pend; return p && p.id ? p : null; }
+  function faWrite(fn) {
+    var epoch = _fa.epoch;
+    return updatePhone(function (p) {
+      if (epoch !== _fa.epoch) return;
+      var s = p[FA_KEY]; if (!s || typeof s !== 'object') s = {};
+      fn(s); p[FA_KEY] = s;
+    });
+  }
+  function faLive() { return typeof _live === 'undefined' || !!_live; }
+  function faOn() { return faLive() && !phoneOff() && enabledApps().indexOf('forum') !== -1; }
+  function faLine(s, n) { return fdStr(s).replace(/\s+/g, ' ').slice(0, n); }
+  function faNote(p) {
+    var cm = (p.cm || []).slice(0, 2).map(function (c) {
+      return faLine((c.me ? fdMeWho('forum') : c.au) + '：' + c.tx, 60);
+    });
+    return '[幕后提示（来自玩家）：这一轮，' + FEED_APPS.forum.name + (p.bd ? '「' + fdStr(p.bd) + '」版' : '') + '里有这么一条帖子——\n' +
+      '〈' + (p.me ? fdMeWho('forum') : fdStr(p.au)) + '〉' + fdStr(p.ti) + '：' + faLine(p.tx, 300) + '\n' +
+      (cm.length ? '热评：' + cm.join(' / ') + '\n' : '') +
+      '把它当成这个故事世界里真实存在的帖子：已经发出来了，有人在看、在转、在议论。让它自然地进到这一轮——谁刷到了、聊起来、转给{{user}}、帖子里说的事有了动静。正文里只写发生的事，这段提示本身不用提。]';
+  }
+  function faDraw() {
+    if (currentScreen === 'feed' && currentChatId === 'forum' || currentScreen === 'feedpost' && String(currentChatId).indexOf('forum:') === 0) fdRedraw();
+  }
+  function faDisarm() {
+    try { uninjectPrompts([FA_INJ_ID]); } catch (e) {}
+    _fa.armed = ''; _fa.item = null;
+  }
+  function faArm(p) {
+    faDisarm();
+    if (!faOn()) return;
+    if (p === undefined) { p = faPend(); if (p && _fa.drop[p.id]) p = null; }
+    else if (p && p.id) delete _fa.drop[p.id];
+    if (!p || !p.id) return;
+    var id = p.id;
+    try {
+      injectPrompts([{ id: FA_INJ_ID, position: 'in_chat', depth: 0, role: 'system', content: faNote(p), should_scan: false, filter: function () { return faFilter(id); } }]);
+      _fa.armed = id; _fa.item = p;
+    } catch (e) { phoneToast('error', '这条帖子没挂上，请再试一次', FEED_APPS.forum.name); }
+  }
+  function faFilter(id) {
+    var g = _fa.gen; if (g && !g.ended) g.calls++;
+    if (_fa.armed !== id || !faOn() || generating || _genPend.length || g && FA_SKIP.indexOf(g.type) !== -1) return false;
+    if (g && !g.ended) { if (!g.id) g.id = id; if (g.id === id) g.seen = true; }
+    else _fa.loose = true;
+    return true;
+  }
+  function forumArm() { faArm(); }
+  function forumDisarm() {
+    clearTimeout(_fa.timer); _fa.timer = 0;
+    faDisarm(); _fa.gen = null; _fa.loose = false;
+  }
+  function faMark(id) {
+    var p = fdFind('forum', id); if (!p) return;
+    var was = _fa.item;
+    faArm(p); if (_fa.armed !== p.id) return;
+    faWrite(function (s) { s.pend = p; }).then(faDraw); faDraw();
+    phoneToast('success', (was && was.id !== id ? '换成了「' + p.ti + '」，' : '') + '已插入：下一轮正文会写到这条帖子（再点「已插入」可以取消）', FEED_APPS.forum.name);
+  }
+  function faUndo() {
+    var p = _fa.item || faPend();
+    faDisarm(); if (p) _fa.drop[p.id] = 1;
+    faWrite(function (s) { delete s.pend; }).then(faDraw); faDraw();
+    if (p) phoneToast('info', '好，下一轮不写这条帖子了', FEED_APPS.forum.name);
+  }
+  function faSwipe(fl) {
+    try { var m = getChatMessages(String(fl)); return m && m[0] ? Number(m[0].swipe_id || 0) : 0; } catch (e) { return 0; }
+  }
+  function faOnStart(type, opt, dry) {
+    if (!faLive() || dry === true || type === 'quiet' || generating || _genPend.length) return;
+    _fa.everStart = true; _fa.loose = false;
+    _fa.gen = { id: _fa.armed, seen: false, calls: 0, type: String(type || ''), ended: false };
+  }
+  function faOnEnd() { if (_fa.gen) _fa.gen.ended = true; }
+  function faOnReceived(mid, type) {
+    if (!faLive() || generating || _genPend.length || FA_SKIP.indexOf(String(type || '')) !== -1) return;
+    var g = _fa.gen, p = _fa.item, loose = _fa.loose; _fa.gen = null; _fa.loose = false;
+    if (!p || !faOn() || (g ? g.id !== p.id || FA_SKIP.indexOf(g.type) !== -1 || !g.seen && g.calls !== 0 : _fa.everStart || !loose)) return;
+    var fl = floorId(mid), sw = faSwipe(fl);
+    faDisarm(); _fa.drop[p.id] = 1; faDraw();
+    return faWrite(function (s) {
+      if (s.pend && s.pend.id === p.id) delete s.pend;
+      var old = s.last, last = JSON.parse(JSON.stringify(p));
+      last.fl = fl; last.sws = old && old.id === p.id && old.fl === fl && Array.isArray(old.sws) ? old.sws.slice() : [];
+      if (last.sws.indexOf(sw) === -1) last.sws.push(sw);
+      s.last = last;
+    }).then(faDraw);
+  }
+  function faRepend(last) {
+    if (_fa.armed && _fa.armed !== last.id) return;
+    var p = JSON.parse(JSON.stringify(last)); delete p.fl; delete p.sws;
+    faArm(p); if (_fa.armed !== p.id) return;
+    faWrite(function (s) { s.pend = p; }).then(faDraw); faDraw();
+  }
+  function faOnSwiped(mid) {
+    if (!faLive()) return;
+    var last = faState().last;
+    if (!last || !last.id || !Array.isArray(last.sws) || floorId(mid) !== last.fl) return;
+    if (last.sws.indexOf(faSwipe(last.fl)) === -1) faRepend(last);
+    else if (_fa.armed === last.id) {
+      faDisarm(); _fa.drop[last.id] = 1; faDraw();
+      faWrite(function (s) { if (s.pend && s.pend.id === last.id) delete s.pend; }).then(faDraw);
+    }
+  }
+  function faOnDeleted() {
+    if (!faLive()) return;
+    var last = faState().last, fl = null;
+    try { fl = getLastMessageId(); } catch (e) {}
+    if (last && last.id && last.fl != null && fl != null && fl < last.fl && !_fa.armed) faRepend(last);
+  }
+  function faOnChat() {
+    _fa.epoch++; forumDisarm(); _fa.drop = Object.create(null); _fa.everStart = false;
+    _fa.timer = setTimeout(function () { _fa.timer = 0; if (faLive()) { forumArm(); faDraw(); } }, 600);
+  }
+  function faButton(pid, p) {
+    if (pid !== 'forum') return '';
+    if (!_fa.armed && faOn()) faArm();
+    var on = _fa.armed === p.id;
+    return '<button type="button" class="fd-arm' + (on ? ' on' : '') + '" data-fd="' + (on ? 'forum-undo' : 'forum-arm') + '" data-id="' + esc(p.id) + '" aria-pressed="' + on + '"' + (on ? ' title="再点一下取消"' : '') + '>' +
+      (on ? '已插入' : '插入正文') + '</button>';
+  }
+  try {
+    eventOn(tavern_events.CHAT_CHANGED, faOnChat);
+    if (tavern_events.GENERATION_STARTED) eventOn(tavern_events.GENERATION_STARTED, faOnStart);
+    if (tavern_events.GENERATION_ENDED) eventOn(tavern_events.GENERATION_ENDED, faOnEnd);
+    if (tavern_events.GENERATION_STOPPED) eventOn(tavern_events.GENERATION_STOPPED, faOnEnd);
+    if (tavern_events.MESSAGE_RECEIVED) eventOn(tavern_events.MESSAGE_RECEIVED, faOnReceived);
+    if (tavern_events.MESSAGE_SWIPED) eventOn(tavern_events.MESSAGE_SWIPED, faOnSwiped);
+    if (tavern_events.MESSAGE_DELETED) eventOn(tavern_events.MESSAGE_DELETED, faOnDeleted);
+  } catch (e) {}
+  _fa.timer = setTimeout(function () { _fa.timer = 0; if (faLive() && !_fa.armed) forumArm(); }, 1500);
+
   function fdPostIn(f, id) {
     for (var i = 0; i < f.posts.length; i++) {
       var p = f.posts[i];
@@ -8747,7 +8889,7 @@
       return '<div class="fd-card fd-th" data-fd="open" data-id="' + esc(p.id) + '">' +
         '<div class="fd-tt">' + (p.bd ? '<span class="fd-bd">' + esc(p.bd) + '</span>' : '') + esc(p.ti || fdOneLine(p.tx, 30)) + '</div>' +
         (p.tx ? '<div class="fd-sn">' + esc(fdOneLine(p.tx, 60)) + '</div>' : '') +
-        '<div class="fd-meta"><span class="fd-mau">' + esc(fdAu(pid, p)) + '</span><span>' + p.cm.length + ' 回复</span><span>最后回复 ' + esc(fdWhen(last)) + '</span></div></div>';
+        '<div class="fd-meta"><span class="fd-mau">' + esc(fdAu(pid, p)) + '</span><span>' + p.cm.length + ' 回复</span><span>最后回复 ' + esc(fdWhen(last)) + '</span>' + faButton(pid, p) + '</div></div>';
     }).join('');
   }
   function fdFloor(pid, n, au, me, op, tx, when, extra) {
@@ -8758,7 +8900,7 @@
   function fdForumView(pid, p) {
     var h = '<div class="fd-card fd-ftop"><div class="fd-tt big">' + (p.bd ? '<span class="fd-bd">' + esc(p.bd) + '</span>' : '') + esc(p.ti || fdOneLine(p.tx, 30)) + '</div>' +
       '<div class="fd-meta"><span>浏览 ' + fdNum(fdLog(p.id, 'v', 30, 9000) + p.cm.length * 7) + '</span><span>回复 ' + p.cm.length + '</span></div></div>';
-    h += fdFloor(pid, 1, p.au, p.me, true, p.tx, fdWhen(p), (p.img ? fdPicImg(pid, p, '', true) : '') + '<div class="fd-ft fd-fft">' + fdLikeBtn(p) + '</div>');
+    h += fdFloor(pid, 1, p.au, p.me, true, p.tx, fdWhen(p), (p.img ? fdPicImg(pid, p, '', true) : '') + '<div class="fd-ft fd-fft">' + fdLikeBtn(p) + faButton(pid, p) + '</div>');
     p.cm.forEach(function (c, i) {
       var op = c.me ? p.me : (!p.me && c.au === p.au);
       h += fdFloor(pid, i + 2, c.au, c.me, op, c.tx, fdWhen(c) + (c.wait ? ' · 等回复' : ''));
@@ -9016,6 +9158,8 @@
     else if (act === 'idol') { FD_IDOLPICK = !FD_IDOLPICK; fdRedraw(); }
     else if (act === 'idolset') fdFanSetIdol(pid, id);
     else if (act === 'open') { var w = $('fd-wrap'); if (w) FD_SCROLL[pid] = w.scrollTop; showScreen('feedpost', pid + ':' + id); }
+    else if (pid === 'forum' && act === 'forum-arm') faMark(id);
+    else if (pid === 'forum' && act === 'forum-undo') faUndo();
     else if (act === 'like') fdLike(pid, id);
     else if (act === 'retry') fdRetry(pid, postId);
     else if (act === 'send') fdSendComment(pid, postId);
@@ -9292,6 +9436,9 @@
     P + ' .fd-pc{font-size:12px;line-height:1.5;padding:1px 11px;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
     P + ' .fd-ig .fd-igt{padding:4px 11px 10px;font-size:10px;letter-spacing:.03em}',
     // 论坛
+    P + ' .fd-forum .fd-meta{flex-wrap:wrap;align-items:center}',
+    P + ' .fd-forum .fd-arm{margin-left:auto;padding:2px 4px;border:0;border-radius:4px;background:transparent;color:inherit;font:inherit;cursor:pointer;white-space:nowrap}',
+    P + ' .fd-forum .fd-arm.on{color:var(--fd-acc);background:rgba(59,103,135,.10)}',
     P + ' .fd-th{cursor:pointer;padding:9px 12px}',
     P + ' .fd-tt{font-size:13.5px;font-weight:600;line-height:1.45;color:var(--ink);word-break:break-word}', P + ' .fd-tt.big{font-size:15px}',
     P + ' .fd-bd{display:inline-block;margin-right:6px;padding:0 6px;border-radius:4px;font-size:10px;font-weight:600;line-height:17px;vertical-align:1px;background:var(--fd-acc);color:#fff}',
@@ -14275,7 +14422,11 @@
       c.url = c.url.replace(/\/(?:proxy\/v1\/tts|v1\/tts|compat\/v1\/audio\/speech|v1\/audio\/speech|compat\/v1|v1)$/i, '').replace(/\/+$/, '');
       if (/^https?:\/\/api\.fish\.audio$/i.test(c.url)) c.url = '';
     }
+    // 12-09 公益站 audio.latent.moe（和酒馆的 OpenAI Compatible TTS 一样填 https://audio.latent.moe/v1）：手机自己会拼 /v1/audio/speech，
+    //    以前填了 /v1 就成了 /v1/v1/audio/speech → 404。OpenAI 兼容的地址只要前半截
+    if (c.backend === 'openai') c.url = c.url.replace(/\/(?:v1\/audio\/speech|audio\/speech|v1)$/i, '').replace(/\/+$/, '');
     c.key = vcStr(o.key, 500); c.model = vcStr(o.model, 120); c.voice = vcIdClean(o.voice);
+    if (c.backend === 'openai') { var lv = vlLibSlug(c.voice); if (lv) c.voice = lv; }
     c.refAudio = vcStr(o.refAudio, 300); c.promptText = vcStr(o.promptText, 300); c.groupId = vcStr(o.groupId, 60);
     c.speed = vcNum(o.speed, 0.5, 2) || VC_SPEED; c.moanSpeed = vcNum(o.moanSpeed, 0.5, 2);
     c.callVoice = o.callVoice !== false; c.auto = o.auto === true; c.viaProxy = o.viaProxy === true;
@@ -14351,6 +14502,8 @@
   }
   // 填的 ID（或网址）→ { b, v } 或 { why }。fish.audio 的网址（音色页 /m/<id>、发现页带着的）里找那串 32 位的；ElevenLabs 的网址认 voiceId=
   function vlFishId(s) { var m = String(s || '').match(/(?:^|[^0-9a-f])([0-9a-f]{32})(?![0-9a-f])/i); return m ? m[1] : ''; }
+  // 音色库网页的网址里拿音色名：https://audio.latent.moe/v/huohuo（也认带语言前缀的 /zh/v/huohuo）→ huohuo；不是这种网址 → ''
+  function vlLibSlug(s) { var m = String(s || '').trim().match(/^https?:\/\/(?:[\w-]+\.)*latent\.moe(?:\/[a-z]{2}(?:-[A-Za-z]{2,4})?)?\/v\/([A-Za-z0-9][\w.-]{0,63})\/?(?:[?#].*)?$/i); return m ? m[1] : ''; }
   function vlIsUrl(s) { return /^(?:https?:\/\/|(?:www\.)?fish\.audio\/)/i.test(String(s || '')); }
   function vlPathy(s) { return /[\\\/]/.test(s) || /\.(wav|mp3|flac|ogg|m4a|opus)$/i.test(s); }
   function vlIdFrom(s, b0) {
@@ -14359,6 +14512,8 @@
       if (/^(?:https?:\/\/)?(?:[\w-]+\.)*fish\.audio(?:[\/?#:]|$)/i.test(s)) { var f = vlFishId(s); return f ? { b: 'fish', v: f } : { why: '网址里没找到音色 ID' }; }
       var q = s.match(/[?&#](?:voiceId|voice_id)=([A-Za-z0-9]{8,64})/);
       if (q && b0 === 'eleven') return { b: 'eleven', v: q[1] };
+      var ls = vlLibSlug(s);                                     // latent 音色库的音色页（OpenAI 兼容）
+      if (ls && b0 === 'openai') return { b: 'openai', v: ls };
       return { why: '认不出这个网址' };
     }
     var v = vcIdClean(s);
@@ -14380,6 +14535,8 @@
       var t = s.length > 40 ? s.slice(0, 39) + '…' : s, n = '', idp = '', m;
       if ((m = s.match(/(?:https?:\/\/|(?:www\.)?fish\.audio\/)\S*/i))) { idp = m[0]; n = s.slice(0, m.index) + ' ' + s.slice(m.index + m[0].length); }
       else if (b0 === 'local' && (m = s.match(/(^|\s)((?:[A-Za-z]:)?[\\\/]\S.*)$/))) { idp = m[2]; n = s.slice(0, m.index); }
+      // Fish 紧贴名字时，只取末尾 32 位（12-09 玩家喵喵：「王也a1cbac…」这样一行没空格）
+      else if (b0 === 'fish' && (m = s.match(/^(.*?)([0-9a-f]{32})$/i))) { n = m[1]; idp = m[2]; }
       else {
         var parts = s.split(/\s+/); idp = parts.pop(); n = parts.join(' ');
         if ((m = idp.match(/^(.+?)[:：,，|｜=]+([^:：,，|｜=]+)$/))) { n = (n + ' ' + m[1]).trim(); idp = m[2]; }   // 「少年音：9927…」名字和 ID 粘在一起
@@ -14437,6 +14594,9 @@
     if (r.status === 429) return who + ' 限流了，等一会儿再试';
     if (r.status === 400 && /reference_id/i.test(detail)) return who + ' 要先填「默认音色」';
     if (r.status === 400) return who + ' 念不了这段（多半是内容限制）：' + detail;
+    // 12-09：音色填成了显示名（「霍霍 | Huohuo」）→ latent 回 404 voice_not_found；地址拼错了 → 404 网页
+    if (r.status === 404 && /voice_not_found|no such voice|voice.{0,20}not found/i.test(detail)) return who + ' 找不到这个音色：填音色页网址最后那一截（例如 huohuo），或者把音色页的网址整条贴进来';
+    if (r.status === 404) return who + ' 的地址不对（404）：地址填到域名，或者到 /v1 为止';
     return who + ' 出声失败 HTTP ' + r.status;
   }
   // ElevenLabs 出错回 { detail: { status, message } }：额度、密钥、免费档被停、音色不对，各说各的
@@ -15038,10 +15198,10 @@
 
   // ══════ 设置页「语音」一块（宿主 renderSettings 里插一行 voiceSettingsHtml() + bindVoiceSettings()）══════
   var VC_HINT = {
-    url: { fish: '留空＝直连 fish.audio 官网；自己架了中转才填', local: '默认 http://127.0.0.1:9880', openai: '中转站填中转地址；留空走官方', gemini: '留空走官方', minimax: '国内的密钥留空；海外 minimax.io 的密钥填 https://api.minimax.io', eleven: '留空走官方' },
+    url: { fish: '留空＝直连 fish.audio 官网；自己架了中转才填', local: '默认 http://127.0.0.1:9880', openai: '中转站填中转地址（带不带 /v1 都行）；留空走官方', gemini: '留空走官方', minimax: '国内的密钥留空；海外 minimax.io 的密钥填 https://api.minimax.io', eleven: '留空走官方' },
     key: { fish: '<a href="https://fish.audio/app/api-keys/" target="_blank" rel="noopener">fish.audio 后台 → API Keys</a> 新建一个贴进来', openai: 'API Key', gemini: 'API Key', minimax: 'API Key', eleven: '<a href="https://elevenlabs.io/app/settings/api-keys" target="_blank" rel="noopener">elevenlabs.io → API Keys</a> 新建一个（权限勾上 Text to Speech 和 Voices 读）' },
     model: { fish: '留空＝s2.1-pro-free（Fish 说免费到 2026 年 11 月底，之后可能要 API 额度）', local: '说话人 / 音色名，留空走默认', openai: '留空＝tts-1', gemini: '留空＝gemini-2.5-flash-preview-tts', minimax: '留空＝speech-02-turbo', eleven: '留空＝eleven_multilingual_v2（中文也念得好）；想快一点换 eleven_flash_v2_5，想更有感情试 eleven_v3' },
-    voice: { fish: '没单独配声音的人都用它。点下面一个，或者去 <a href="https://fish.audio/zh-CN/discovery" target="_blank" rel="noopener">fish.audio 音色库</a> 点一个音色，网址末尾那串就是', openai: 'alloy / echo / nova 等（留空＝nova）', gemini: 'Kore / Puck 等（留空＝Kore）', minimax: '音色 ID，比如 female-tianmei（留空＝female-shaonv）', eleven: '没单独配声音的人都用它。填好密钥点「读我的音色」挑一个，或者贴音色 ID' }
+    voice: { fish: '没单独配声音的人都用它。点下面一个，或者去 <a href="https://fish.audio/zh-CN/discovery" target="_blank" rel="noopener">fish.audio 音色库</a> 点一个音色，网址末尾那串就是', openai: 'alloy / echo / nova 等（留空＝nova）；latent 公益站：贴音色页的网址，或者填网址最后那一截（例如 huohuo）', gemini: 'Kore / Puck 等（留空＝Kore）', minimax: '音色 ID，比如 female-tianmei（留空＝female-shaonv）', eleven: '没单独配声音的人都用它。填好密钥点「读我的音色」挑一个，或者贴音色 ID' }
   };
   var _vcFlash = null;
   function vcPills(id, cur, opts) { return '<div class="tk-pills" id="' + NS + '-' + id + '">' + opts.map(function (o) { return '<span class="tk-pill' + (cur === o[0] ? ' on' : '') + '" data-v="' + o[0] + '">' + o[1] + '</span>'; }).join('') + '</div>'; }
@@ -15182,7 +15342,7 @@
   //   一行一个音色：名字、ID 头尾、不是现在这家的写上是哪家、这张卡里几个人在用；试听 / 改（改名、换 ID，在这一行下面展开）/ 删（问一句，用它的人用回默认音色）
   //   「加一个」「一次加好几个」（一行一个，边贴边看认出了什么）；「给这张卡里的人配声音」：一人一个下拉框，选了马上存进这张卡（玩家那层 tts.them）
   var _vlOpen = '';   // 展开着的那一块：'add' / 'bulk' / 'e:<库 id>' / ''
-  var VL_ID_LABEL = { fish: '音色 ID，或者 fish.audio 音色页的网址', local: '参考音频路径（服务器上那个 wav）', openai: '音色名，比如 nova', gemini: '音色名，比如 Kore', minimax: '音色 ID，比如 female-tianmei', eleven: '音色 ID' };
+  var VL_ID_LABEL = { fish: '音色 ID，或者 fish.audio 音色页的网址', local: '参考音频路径（服务器上那个 wav）', openai: '音色名，比如 nova；latent 公益站可以贴音色页网址', gemini: '音色名，比如 Kore', minimax: '音色 ID，比如 female-tianmei', eleven: '音色 ID' };
   var VL_BULK_EG = { fish: '温柔姐姐 https://fish.audio/m/…\n冷淡学长 9927a47b9bd0490abaa81dd3b45dc0dc', local: '温柔姐姐 D:/voice/a.wav\n冷淡学长 D:/voice/b.wav', openai: '温柔姐姐 nova\n冷淡学长 onyx', gemini: '温柔姐姐 Kore\n冷淡学长 Charon', minimax: '温柔姐姐 female-tianmei\n冷淡学长 male-qn-jingying', eleven: '温柔姐姐 21m00Tcm4TlvDq8ikWAM' };
   // 这张卡里的人：通讯录、卡里写好的群成员、这个聊天里临时加的（资料页能配声音的就是这些人）
   function vlPeople() { var seen = {}, out = []; CONTACTS.concat(EXTRAS, dynContacts()).forEach(function (p) { if (p && p.id && !seen[p.id]) { seen[p.id] = 1; out.push(p); } }); return out; }
@@ -26729,6 +26889,7 @@
       await updatePhone(function (p) { delete p.tarot; });   // 塔罗（§4t）的抽牌记录
       _walPend = [];
       watchCancelAdopt();
+      if (typeof forumDisarm === 'function') forumDisarm();   // 论坛待用帖
       if (typeof newsDisarm === 'function') newsDisarm();   // 同城（§4n）：挂着的「让这件事发生」一起拿掉
       if (typeof pawDisarm === 'function') pawDisarm();     // 狸猫魔爪（§4p）：挂着的那一爪一起收回
       extDisarmAll();                                       // 卡里的 app（§11）：挂着的那件一起拿下来
@@ -26821,10 +26982,10 @@
       '<div class="tk-stk" id="' + NS + '-stk"><div class="tk-grid" id="' + NS + '-grid"></div></div>' +
       '<div class="tk-more" id="' + NS + '-more">' +
         '<div class="tk-tabs"><div class="tk-tab on" data-t="rp">\u{1F9E7} 红包</div><div class="tk-tab" data-t="vc">\u{1F3A4} 语音</div><div class="tk-tab" data-t="ph">\u{1F4F7} 照片</div>' + (gmOn ? '<div class="tk-tab" data-t="gm">\u{1F3B2} 玩游戏</div>' : '') + '</div>' +
-        '<div class="tk-form on" data-f="rp"><input id="' + NS + '-rp-amt" inputmode="numeric" placeholder="金额（元）" autocomplete="off" name="tk-rp-amt">' +
+        '<div class="tk-form on" data-f="rp"><input id="' + NS + '-rp-amt" inputmode="decimal" placeholder="金额（元）" autocomplete="off" name="tk-rp-amt">' +
           '<input id="' + NS + '-rp-note" placeholder="留言（可不填）" maxlength="20" autocomplete="off" name="tk-rp-note">' +
           '<button class="tk-go" id="' + NS + '-rp-go">塞钱进红包</button>' +
-          (walletOn() ? '<div class="tk-tip" id="' + NS + '-rp-bal">零钱 ' + fmtCNY(walletBalance()) + '</div>' : '') + '</div>' +
+          '<div class="tk-tip" id="' + NS + '-rp-bal">' + (walletOn() ? '零钱 ' + fmtCNY(walletBalance()) : '') + '</div></div>' +
         '<div class="tk-form" data-f="vc"><textarea id="' + NS + '-vc-text" placeholder="想说的话打在这里，会变成一条语音" autocomplete="off" name="tk-vc-text"></textarea>' +
           '<button class="tk-go vc" id="' + NS + '-vc-go">发送语音</button><div class="tk-tip">对方看到的是语音条，时长按字数算；点语音条能展开文字</div></div>' +
         // 📷 照片（12-06 玩家：「微信可以给对方发图吗」）：写下照片上拍的是什么，对方读的是这段字；相册里有照片的，可以挑一张一起发（聊天里显示那张图）
@@ -26859,10 +27020,11 @@
         $('more').querySelectorAll('.tk-form').forEach(function (f) { f.classList.toggle('on', f.dataset.f === t.dataset.t); });
       });
     });
-    function rpTip(t, bad) { var tb = $('rp-bal'); if (!tb) return; tb.textContent = t || ('零钱 ' + fmtCNY(walletBalance())); tb.classList.toggle('bad', !!bad); }
+    function rpTip(t, bad) { var tb = $('rp-bal'); if (!tb) return; tb.textContent = t || (walletOn() ? '零钱 ' + fmtCNY(walletBalance()) : ''); tb.classList.toggle('bad', !!bad); }
     $('rp-go').addEventListener('click', function () {
-      var amt = Math.round(parseFloat($('rp-amt').value));
-      if (!amt || amt < 1) { $('rp-amt').focus(); return; }
+      var amt = Number($('rp-amt').value);
+      amt = isFinite(amt) ? Math.round(Math.min(amt, 20000) * 100) / 100 : 0;
+      if (amt < 0.01) { rpTip('金额最少 0.01 元，请填写有效金额', true); $('rp-amt').focus(); return; }
       var rp = { kind: 'redpacket', amount: Math.min(amt, 20000), note: ($('rp-note').value || '恭喜发财').trim().slice(0, 20), opened: false, text: '' };
       if (walletOn()) {          // 开了钱包：塞钱进红包时就扣（对方领的时候不再动钱）；钱不够不发。对方在回的时候也能攒（扣钱和记录都在写队列里，不会被那边盖掉）
         if (!walletDebit(rp.amount, '发红包 · ' + chatLabel(chatId))) { rpTip('零钱不够，只剩 ' + fmtCNY(walletBalance()), true); return; }
@@ -27013,7 +27175,7 @@
       inner = '<div class="tk-bub rp' + (m.opened ? ' opened' : '') + '" data-rp="' + (m.id || '') + '">' +
         '<div class="rp-top"><span class="rp-ico">' + TKI.rp + '</span><div class="rp-txt"><div class="rp-note">' + esc(m.note || '恭喜发财') + '</div>' +
         '<div class="rp-st">' + (m.opened ? '已领取' : (me ? '等待对方领取' : '点击领取')) + '</div></div></div>' +
-        '<div class="rp-foot">' + packetName() + (m.opened || me ? ' · ¥' + esc(m.amount) : '') + '</div></div>';
+        '<div class="rp-foot">' + packetName() + (m.opened || me ? ' · ¥' + esc(cnyAmt(m.amount)) : '') + '</div></div>';
     } else if (m.kind === 'voice') {
       var w = Math.min(180, 70 + (m.secs || 1) * 4);
       inner = '<div class="tk-bub vc' + bubbleSkin(me, m.sender, 1) + '" style="width:' + w + 'px" data-vc="1"><span class="vc-play">▶</span><span class="vc-wave"><i></i><i></i><i></i><i></i><i></i></span><span class="vc-sec">' + (m.secs || 1) + '″</span></div>' +
@@ -27060,7 +27222,11 @@
   }
   function closeStickers() { stickerOpen = false; var s = $('stk'), b = $('stkbtn'); if (s) s.classList.remove('open'); if (b) b.classList.remove('on'); }
   function closeMore() { var m = $('more'), p = $('plus'); if (m) m.classList.remove('open'); if (p) p.classList.remove('on'); }
-  function setBusy(on) { generating = on; var s = $('send'); if (s) s.classList.toggle('busy', on); if (on) redoRemove(); else syncRedo(); }
+  function setBusy(on) {
+    generating = on; var s = $('send'); if (s) s.classList.toggle('busy', on); if (on) redoRemove(); else syncRedo();
+    // 回完（含回了个空）：➤ 跟着变——对方没回就亮成「让 TA 回」
+    if (!on && s) { var ck = currentScreen === 'group' ? 'g_' + currentChatId : currentScreen === 'chat' ? currentChatId : ''; if (ck) { try { syncSendBtn(ck); } catch (e) {} } }
+  }
 
   // ══════════════════════════════════════
   //  §8  发送 / 生成
@@ -27101,10 +27267,10 @@
   function bumpPending(chatId, d) { return updatePhone(function (p) { var n = (p['q_' + chatId] || 0) + d; if (n > 0) p['q_' + chatId] = n; else delete p['q_' + chatId]; }); }
   function syncSendBtn(chatId) {
     var s = $('send'), i = $('in'); if (!s) return;
-    var n = pendingCount(chatId);
-    s.classList.toggle('has', n > 0); s.setAttribute('data-n', n > 0 ? String(n) : '');
+    var n = pendingCount(chatId), ask = n === 0 && askAgainOk(chatId);   // ask：对方还没回，➤ 亮着、点了让 TA 回（不显示数字）
+    s.classList.toggle('has', n > 0 || ask); s.classList.toggle('ask', ask); s.setAttribute('data-n', n > 0 ? String(n) : '');
     // 12-03 改短：「回车先攒着 · 点 ➤ 发送」在真酒馆里（系统中文字体比测试台宽）折成两行
-    if (i) i.placeholder = n > 0 ? '已攒 ' + n + ' 条，点 ➤ 发' : '回车先攒着，点 ➤ 发';
+    if (i) i.placeholder = n > 0 ? '已攒 ' + n + ' 条，点 ➤ 发' : ask ? 'TA 还没回，点 ➤ 让 TA 回' : '回车先攒着，点 ➤ 发';
     if (typeof gmInputHint === 'function') { try { gmInputHint(chatId); } catch (e) {} }   // 小游戏（§4f）：这局靠发消息走时换成游戏的提示
     phFit(i);
   }
@@ -27194,7 +27360,7 @@
     if (walletOn()) { walletCredit(hit.amount, '领红包 · ' + (hit.senderName || chatLabel(chatId))); phoneToast('success', '🧧 +' + fmtCNY(hit.amount) + ' 进了零钱', '钱包'); }
     el.classList.add('opened');
     var st = el.querySelector('.rp-st'), ft = el.querySelector('.rp-foot');
-    if (st) st.textContent = '已领取'; if (ft) ft.textContent = packetName() + ' · ¥' + hit.amount;
+    if (st) st.textContent = '已领取'; if (ft) ft.textContent = packetName() + ' · ¥' + cnyAmt(hit.amount);
     var cm = { sender: 'user', kind: 'claim', text: '', time: hhmm(), d: stampD() };
     hist.push(cm); appendMsg(cm);
     try { if (navigator.vibrate) navigator.vibrate(20); } catch (e) {}
@@ -27236,14 +27402,36 @@
       if (id.indexOf('g_') === 0) await replyGroup(id.slice(2)); else await replyPrivate(id);
     }
     flushing = false;
+    chats.forEach(function (id) { if (viewing(id)) syncSendBtn(id); });   // 对方回了个空：发完这一刻 ➤ 才变成「让 TA 回」（回的时候还算在发）
     if (currentScreen === 'home') renderHome();
   }
   var flushing = false;
 
+  // 让 TA 再回一次（12-09 玩家 kiki：「发送消息空回后这个小箭头就发不出去了，只能把最后一条删掉重新发一遍」）：
+  //   对方回了个空 / 出错没回 → 最后一句真话是{{user}}说的、这个聊天没攒着的 → ➤ 亮着，点了不加新消息、直接让 TA 回（照 flushAll 的路子）
+  //   旁白行、通话行、小游戏里的句子不算「最后一句」，往前找
+  function askAgainOk(chatId) {
+    if (!chatId || generating || flushing || pendingCount(chatId) > 0) return false;
+    var h = getHistory(chatId);
+    for (var i = h.length - 1; i >= 0; i--) {
+      var m = h[i]; if (!m || m.sender === 'system' || m.kind === 'call' || m.g) continue;
+      return m.sender === 'user';
+    }
+    return false;
+  }
+  async function askAgain(chatId) {
+    if (!askAgainOk(chatId)) return;
+    flushing = true;
+    try {
+      try { setBusy(true); await ensureCards(cardPeopleOf(chatId), chatId); } catch (eC) { console.log('[狸猫机] 读人物设定出错，照常回', eC); }
+      if (chatId.indexOf('g_') === 0) await replyGroup(chatId.slice(2)); else await replyPrivate(chatId);
+    } finally { flushing = false; if (generating) setBusy(false); }
+    if (viewing(chatId)) syncSendBtn(chatId);
+  }
   async function sendPrivate(cid) {
     if (generating) return;
     await queueText(cid);
-    if (!pendingChats().length) return;
+    if (!pendingChats().length) return askAgain(cid);
     await flushAll(cid);
   }
   async function replyPrivate(cid, ro) {
@@ -27289,7 +27477,7 @@
     if (generating) return;
     var chatId = 'g_' + gid;
     await queueText(chatId);
-    if (!pendingChats().length) return;
+    if (!pendingChats().length) return askAgain(chatId);
     await flushAll(chatId);
   }
   // 🔄 重roll：删掉最后一句{{user}}之后对方说的所有话，重新生成；正文只补写新一轮（水位线推到删完的位置）
@@ -27625,8 +27813,9 @@
   // 对方输出的一行 → 消息对象（识别红包/语音/领取，其余当文字）
   function parseNpcLine(line, c) {
     var m;
-    if ((m = line.match(/^\(?\s*红包\s*\+?\s*(\d+(?:\.\d+)?)\s*(?:[|｜:：]\s*(.*?))?\s*\)?$/))) {
-      return { sender: c.id, senderName: c.name, avatar: msgAv(c.avatar), kind: 'redpacket', amount: Math.min(200, Math.max(1, Math.round(parseFloat(m[1])))), note: (m[2] || '恭喜发财').slice(0, 20), opened: false, text: '', time: hhmm(), d: stampD() };
+    if ((m = line.match(/^\(?\s*红包\s*\+?\s*(\d+(?:\.\d+)?)\s*(?:[|｜:：]\s*(.*?))?\s*\)?$/)) ||
+        (m = line.match(/^\[\s*红包\s*[|｜]\s*(\d+(?:\.\d+)?)\s*(?:[|｜]\s*(.*?))?\s*\]$/))) {
+      return { sender: c.id, senderName: c.name, avatar: msgAv(c.avatar), kind: 'redpacket', amount: Math.min(200, Math.max(0.01, Math.round(parseFloat(m[1]) * 100) / 100)), note: (m[2] || '恭喜发财').slice(0, 20), opened: false, text: '', time: hhmm(), d: stampD() };
     }
     if ((m = line.match(/^\(?\s*语音\s*[|｜:：+]\s*(.+?)\s*\)?$/))) {
       return { sender: c.id, senderName: c.name, avatar: msgAv(c.avatar), kind: 'voice', text: m[1].slice(0, 120), secs: voiceSecs(m[1]), time: hhmm(), d: stampD() };
@@ -28953,7 +29142,7 @@
       var x = (isG ? who + '里' : '{{user}}和' + who + '私聊') + '：' + (u ? '{{user}}「' + bbClip(bbMsg(u), 16) + '」，' : '') + rn + '「' + bbClip(bbMsg(r), 22) + '」';
       return updatePhone(function (p) {
         bbPut(p, 'chat', x, { c: cid, key: 'chat:' + cid });
-        said.forEach(function (m2) { if (m2.kind === 'redpacket') bbPut(p, 'pay', (m2.senderName || who) + '给{{user}}发了' + packetName() + ' ¥' + m2.amount + (m2.note ? '（' + m2.note + '）' : ''), { c: cid }); });
+        said.forEach(function (m2) { if (m2.kind === 'redpacket') bbPut(p, 'pay', (m2.senderName || who) + '给{{user}}发了' + packetName() + ' ¥' + cnyAmt(m2.amount) + (m2.note ? '（' + m2.note + '）' : ''), { c: cid }); });
       });
     } catch (e) { return Promise.resolve(); }
   }
@@ -28972,7 +29161,7 @@
   // {{user}}发的红包（攒着就算；撤回时按 key 撤）
   function bbPacket(chatId, m) {
     var who = bbWho(chatId); if (!who) return Promise.resolve();
-    var x = (chatId.indexOf('g_') === 0 ? '{{user}}在' + who + '发了' : '{{user}}给' + who + '发了') + packetName() + ' ¥' + m.amount + (m.note ? '（' + m.note + '）' : '');
+    var x = (chatId.indexOf('g_') === 0 ? '{{user}}在' + who + '发了' : '{{user}}给' + who + '发了') + packetName() + ' ¥' + cnyAmt(m.amount) + (m.note ? '（' + m.note + '）' : '');
     return bbAdd('pay', x, { c: chatId, key: 'rp:' + m.id });
   }
   // 给 AI 看的那一块（空的就是 ''）。skip：这一次回的是哪个聊天（那个聊天自己那一条不带）
@@ -30214,6 +30403,7 @@
     }
     phoneOpen = false; _deskEdit = false; _wizTrip = null;
     try { uninjectPrompts([INJ_ID, SYNC_INJ_ID]); } catch (e) {}
+    try { if (typeof forumDisarm === 'function') forumDisarm(); } catch (e) {}   // 论坛休眠
     try { if (typeof newsDisarm === 'function') newsDisarm(); } catch (e) {}   // 同城（§4n）：歇着的这份不留提示，醒着的那份按存档重挂
     try { if (typeof pawDisarm === 'function') pawDisarm(); } catch (e) {}     // 狸猫魔爪（§4p）：同上
     try { if (typeof albumDisarm === 'function') albumDisarm(); } catch (e) {} // 相册（§4a）：正文上的选字监听和 📷 收掉
@@ -30227,6 +30417,7 @@
     applyPeople(); currentScreen = homeScreen(); currentChatId = null;
     mount(); applySkin(); applyOff(); startFloorObserver(); refreshInjection(); refreshSyncRule();
     setTimeout(syncOpening, 900);                                    // 开场白里写着的手机消息（§8b 正文穿插）：这一页没读过就读一遍
+    try { if (typeof forumArm === 'function') forumArm(); } catch (e) {}   // 论坛重挂
     try { if (typeof newsArm === 'function') newsArm(); } catch (e) {}   // 同城（§4n）：按这个聊天的存档重挂「让这件事发生」那一件
     try { if (typeof pawArm === 'function') pawArm(); } catch (e) {}     // 狸猫魔爪（§4p）：按这个聊天的存档重挂挂着的那一爪
     try { if (typeof albumArm === 'function') albumArm(); } catch (e) {}   // 相册（§4a）：正文上选中一段 → 📷
@@ -30685,7 +30876,7 @@
   }
   function ilbText(it) {
     if (it.k === 'voice') return '[语音 ' + (it.secs || 1) + '″] ' + it.text;
-    if (it.k === 'pay') return '[转账] ￥' + it.amount + (it.note ? ' ' + it.note : '');
+    if (it.k === 'pay') return '[转账] ￥' + cnyAmt(it.amount) + (it.note ? ' ' + it.note : '');
     if (it.k === 'pic') return '[图片] ' + it.text;
     if (it.k === 'recall') return '撤回了一条消息';
     return String(it.text || '').replace(/<bqb>(.*?)<\/bqb>/g, '[表情] $1');
@@ -32252,6 +32443,10 @@
       restoreAuthorCfg: restoreAuthorCfg, cardViewCfg: function () { _author = null; return cardViewCfg(); }, cardBaseCfg: cardBaseCfg, shellSkin: shellSkin, iconPackNow: iconPackNow,
       cfgDefaults: cfgDefaults, writeCardCfg: writeCardCfg, STORY_NOW_HEAD: STORY_NOW_HEAD, WATCH_PER_CALL: WATCH_PER_CALL,
       watchAdopt: watchAdopt, watchCancelAdopt: watchCancelAdopt, watchArm: watchArm, wAd: function () { return { id: _wAd.id, gen: _wAd.gen ? JSON.parse(JSON.stringify(_wAd.gen)) : null, everStart: _wAd.everStart, loose: _wAd.loose }; },
+      // 论坛测试：事件、存档与宿主生命周期。
+      forumTest: typeof faNote === 'function' ? { id: FA_INJ_ID, key: FA_KEY, env: window, note: faNote, state: faState, save: fdSave, me: fdMeWho,
+        start: faOnStart, end: faOnEnd, received: faOnReceived, swiped: faOnSwiped, deleted: faOnDeleted, chat: faOnChat, arm: forumArm,
+        sleep: phSleep, wake: phWake, off: setCardOff, flush: function () { return _wQ; } } : null,
       fdRefresh: typeof fdRefresh === 'function' ? fdRefresh : null,gmStart: typeof gmStart === 'function' ? gmStart : null, gmMutate: typeof gmMutate === 'function' ? gmMutate : null,
       gmGame: typeof gmGame === 'function' ? gmGame : null, vgAi: typeof vgAi === 'function' ? vgAi : null, gamesInjectionText: typeof gamesInjectionText === 'function' ? gamesInjectionText : null, tySetTarget: typeof tySetTarget === 'function' ? tySetTarget : null, tyStart: typeof tyStart === 'function' ? tyStart : null,
       tyStop: typeof tyStop === 'function' ? tyStop : null, callBoardLine: typeof callBoardLine === 'function' ? callBoardLine : null, swBoardMatch: typeof swBoardMatch === 'function' ? swBoardMatch : null,
