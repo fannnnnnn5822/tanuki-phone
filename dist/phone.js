@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.22.11';
+  var VERSION = '1.22.12';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -359,7 +359,7 @@
   var CHATTER_TAGS = ['tucao', 'danmu'];
   // 读正文时整块跳过（不是正文，也不是摘要）：诗羽毒舌 utaha_whisper；MoM 段评 hc（夹在 <content> 里）；泉此方 advice、IzumiEdit；MVU UpdateVariable；
   // 选项 options / option / selection / branches / opt；小猫之神的猫猫留言 comment；诗羽 special_status；小剧场 wine（LENI）/ sidestory（Ako）/ Bonus（镜）/ section（留光）/ small_theater…
-  var SKIP_TAGS = ['utaha_whisper', 'hc', 'advice', 'izumiedit', 'updatevariable', 'options', 'option', 'selection', 'branches', 'opt', 'comment', 'special_status', 'wine', 'sidestory', 'bonus', 'section', 'small_theater\\w*'];
+  var SKIP_TAGS = ['utaha_whisper', 'hc', 'advice', 'izumiedit', 'updatevariable', 'tableedit', 'options', 'option', 'selection', 'branches', 'opt', 'comment', 'special_status', 'wine', 'sidestory', 'bonus', 'section', 'small_theater[^\\s>]*'];
   // 楼号「（第N楼）」：ningyao 的悬浮窗出楼后写在楼首
   var FLOOR_NO_RE = /（\s*第\s*\d+\s*楼\s*）/g;
   // 标签名后面用 (?=[\s>]) 不用 \b：名字可能以 ~ 结尾（konatan_planning~），也可能是中文（<正文>，\b 在中文后面不成立）
@@ -405,7 +405,7 @@
   // 还有待办、日程、计划、提醒、约定后面写的时间：那是以后要发生的事，不是现在（陆明彻卡的状态栏「待办事项：〔1〕2025-05-16 09:00·…」排在摘要后面，以前认成了它）
   var CLK_TODO_RE = /(?:待办|待辦|日程|计划|計劃|备忘|提醒|预约|约定|to-?do|schedule|agenda|deadline)[^\n|｜]*/gi;
   // 认时间时另外整块不看（12-04 真机）：Ako 的主线记录 akonote（写的是之后的安排「10月18日下午14:00 Luna 已答应去看展」）、选项、小剧场类（别的时候的事）
-  var CLOCK_SKIP_RE = tagBlockRe(['akonote', 'options', 'option', 'selection', 'branches', 'opt', 'wine', 'sidestory', 'bonus', 'small_theater\\w*']);
+  var CLOCK_SKIP_RE = tagBlockRe(['akonote', 'options', 'option', 'selection', 'branches', 'opt', 'wine', 'sidestory', 'bonus', 'small_theater[^\\s>]*']);
   function clockPrep(txt) { return storyDrop(CLOCK_SKIP_RE, storyDrop(NOISE_RE, String(txt || ''))).replace(/```[\s\S]*?```/g, ' ').replace(CLK_TODO_RE, ' '); }
   // 预设的写法（预设分析第 1 条，29 个预设的时间模板）：日期 = YYYY年M月D日 / YYYY-M-D / YYYY/M/D / YYYY.M.D / YYYY - M - D / M月D日（日 / 号）；
   // 同一行里日期后面 40 个字以内（中间可以有星期、天气、地点…，最后一个字不是数字）跟着 HH:MM；后面再跟 - – — ~ ～ > → 至 到 和第二个 HH:MM（可以带日期）就取第二个
@@ -4961,6 +4961,7 @@
     P + ' .tk-f textarea:focus{border-color:var(--sky)}',
     P + ' .tk-f input::placeholder,' + P + ' .tk-f textarea::placeholder{color:var(--ink3);-webkit-text-fill-color:var(--ink3);opacity:1}',
     P + ' .tk-hint,' + P + ' .tk-card p.tk-hint{font-size:10.5px;color:var(--ink3);margin:0;line-height:1.5}',
+    P + ' .tk-card p.tk-plotinfo{white-space:pre-line}',
     P + ' .tk-card p.tk-incard{color:var(--ink2)}',
     P + ' .tk-pcfold>h3{display:flex;align-items:center;justify-content:space-between;cursor:pointer;-webkit-tap-highlight-color:transparent}',
     P + ' .tk-pc-chev{font-style:normal;font-size:16px;line-height:1;opacity:.5;transform:rotate(90deg);transition:transform .2s ease;margin-left:8px}',
@@ -26619,7 +26620,7 @@
         '<div class="tk-card"><h3>手机读多少正文</h3>' +
           '<p>回消息、刷动态之前，手机先读正文最近这么多楼的原文（每楼最多 ' + STORY_FLOOR_MAX + ' 字；楼里有 &lt;content&gt; 就只读那一段，思维链、吐槽、弹幕不读）。人设另外从卡的世界书里拉，不用设。</p>' +
           '<div class="tk-pills" id="' + NS + '-plotn">' + PLOTN_CHOICES.map(function (n) { return '<span class="tk-pill' + (plotN() === n ? ' on' : '') + '" data-v="' + n + '">' + n + ' 楼</span>'; }).join('') + '</div>' +
-          '<p><b>更早的剧情也读摘要</b>：再往前的楼不读原文，读每楼的摘要（预设让 AI 写在楼里的 &lt;摘要&gt;、&lt;Memory&gt; 这类，手机自己认，中途换了预设也认）；装了记忆表格（柚月の记忆）、开了酒馆的总结，也一起读。只读不写，不消耗回复。</p>' +
+          '<p><b>更早的剧情也读摘要</b>：再往前的楼不读原文，读每楼的摘要（预设让 AI 写在楼里的 &lt;摘要&gt;、&lt;Memory&gt; 这类，手机自己认，中途换了预设也认）；装了柏宝书、数据库、记忆表格（柚月の记忆），开了酒馆的总结，也一起读。只读不写，不消耗回复。</p>' +
           '<p class="tk-hint tk-plotinfo" id="' + NS + '-plotinfo">' + esc(storyInfo()) + '</p>' +
           '<div class="tk-pills"><span class="tk-pill' + (c.plotOld !== false ? ' on' : '') + '" id="' + NS + '-po-on">开</span><span class="tk-pill' + (c.plotOld === false ? ' on' : '') + '" id="' + NS + '-po-off">关，只读最近几楼</span></div>' +
         '</div>' +
@@ -27688,6 +27689,8 @@
   var STORY_TABLE_MAX = 1500, STORY_SUMM_MAX = 1500;    // ① ②
   // 柏宝书（readBaiBai）：它把旧楼层藏起来、换成摘要注入，手机读正文就丢了这一截。放在最近几楼原文前面，上限和 ③ 一样，超了留最近的
   var STORY_BBB_MAX = 3000, STORY_BBB_HEAD = '〔更早的剧情（摘要）：柏宝书记的，前面已经藏起来的那些楼〕';
+  var STORY_ACU_MAX = 8000, STORY_ACU_HEAD = '〔更早的剧情（摘要）：「数据库」插件记的纪要 / 总结〕';
+  var STORY_ACUO_MAX = 3000, STORY_ACUO_HEAD = '〔剧情大纲：「数据库」插件记的〕';
   var STORY_FALLBACK_N = 6, STORY_FALLBACK_LEN = 120;   // 更早的楼一条摘要都没有：最后 6 楼（只算 AI 的楼）各取开头 120 字，好歹有点远处的剧情
   var STORY_SUM_MIN = 15;              // 摘要块认出来的正文少于这么多字不算（状态栏、占位）
   // 算「摘要」的标签名（不分大小写）；同一个名字在至少 2 楼里认出像样的摘要，才算这段聊天的摘要来源。
@@ -27783,11 +27786,13 @@
   // 最近几楼读原文：有正文包裹（<content> / <game> / <正文>）只读它（几段接起来；只有收尾的读到它为止，只有开头的读到底），
   // 思维链 / 规划 / 吐槽 / 弹幕先整块拿掉，再拿掉选项、留言、段评、小剧场（SKIP_TAGS）、楼号「（第N楼）」、摘要块、注释、围栏（§2 开头 storyDrop：夹着正文收尾标签的不拿）
   function storyClean(raw) {
-    var t = bodyOf(storyDrop(STORY_NOISE_RE, String(raw || '')));
+    var t = String(raw || '').replace(/<!--\s*qrf-world-simulation-projection:v([12]):start\s*-->[\s\S]*?(?:<!--\s*qrf-world-simulation-projection:v\1:end\s*-->|$)/gi, ' ');
+    t = bodyOf(storyDrop(STORY_NOISE_RE, t));
     t = storyDrop(SKIP_RE, t).replace(FLOOR_NO_RE, ' ');
     return t.replace(STORY_DETAILS_RE, function (a, head, inner) { return STORY_SUM_HEAD.test(storyTags(head)) ? ' ' : a; })
       .replace(STORY_TAG_RE, function (a) { return BODY_CLOSE_RE.test(a.slice(1)) ? a : ' '; })
-      .replace(INBOX_RE, ' ').replace(/<!--[\s\S]*?-->/g, ' ').replace(/```[\s\S]*?```/g, '')
+      .replace(INBOX_RE, ' ').replace(/<!--[\s\S]*?-->/g, ' ')
+      .replace(/<tableEdit(?=[\s>])[^>]*>(?:(?!<\/tableEdit\s*>)[\s\S])*$/gi, ' ').replace(/```[\s\S]*?```/g, '')
       .replace(/<[^>]+>/g, '').replace(/[ \t]+\n/g, '\n').replace(/\n{2,}/g, '\n').trim();
   }
   // 每楼的记号：长度 + 均匀取 256 个字 + 末尾 32 字（翻页 / 改楼 / 删楼后同一个楼号的内容变了，记号就变）
@@ -27859,6 +27864,84 @@
       return t.replace(/\r\n?/g, '\n').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
     } catch (e) { return ''; }
   }
+  // 兼容「数据库」插件的公开接口，只读当前聊天。
+  function readShujuku() {
+    function fail(why) { return { ok: false, version: '', summary: '', outline: '', tables: [], why: why }; }
+    function record(v) { return v && typeof v === 'object' && !Array.isArray(v); }
+    function plain(v) {
+      if (v == null) return '';
+      var s = typeof v === 'object' ? JSON.stringify(v) : String(v);
+      return s.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '').replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]*>/g, ' ')
+        .replace(/&(amp|lt|gt|quot|apos|nbsp);/gi, function (all, name) { return { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' }[name.toLowerCase()]; })
+        .replace(/\s+/g, ' ').trim();
+    }
+    function format(sheet, limit) {
+      var rows = sheet.content, headers = rows[0], out = [], size = 0;
+      var i, j, row, cells, name, value, line;
+      // 从末尾取完整行，再恢复原顺序。
+      for (i = rows.length - 1; i > 0; i--) {
+        row = rows[i];
+        if (!Array.isArray(row)) continue;
+        cells = [];
+        for (j = 0; j < headers.length; j++) {
+          name = plain(headers[j]);
+          if ((j === 0 && !name) || /^row_id$/i.test(name)) continue;
+          value = plain(row[j]);
+          if (value) cells.push((name || ('列' + (j + 1))) + '：' + value);
+        }
+        line = cells.join('；');
+        if (!line) continue;
+        if (limit && !out.length && line.length > limit) {
+          var short = line.slice(0, limit - 1);
+          if (/[\uD800-\uDBFF]$/.test(short)) short = short.slice(0, -1);
+          return short + '…';
+        }
+        if (limit && size + line.length + (out.length ? 1 : 0) > limit) break;
+        size += line.length + (out.length ? 1 : 0); out.push(line);
+      }
+      return out.reverse().join('\n');
+    }
+    try {
+      var api = VIEW.AutoCardUpdaterAPI;
+      if (!api || typeof api.exportTableAsJson !== 'function') return fail('api_unavailable');
+      var ctx = stCtx();
+      if (!ctx) return fail('context_unavailable');
+      if (!Array.isArray(ctx.chat) || ctx.chatId == null || ctx.chatId === '') return fail('chat_not_ready');
+      // 只认明确关闭；旧版本键缺失或损坏时继续读。
+      try {
+        var userscripts = ctx.extensionSettings && ctx.extensionSettings.__userscripts;
+        var ns = userscripts && userscripts.shujuku_v120__userscript_settings_v1;
+        var raw = ns && ns.shujuku_v120_globalMeta_v1;
+        var meta = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        if (meta && meta.takeoverEnabledGlobal === false) return fail('disabled');
+      } catch (ignored) {}
+      if (typeof api.getTableHistoryContext !== 'function') return fail('history_api_unavailable');
+      var identity = api.getTableHistoryContext();
+      if (!identity || String(identity.chatId) !== String(ctx.chatId) ||
+          String(identity.characterId == null ? '' : identity.characterId) !== String(ctx.characterId == null ? '' : ctx.characterId) ||
+          String(identity.groupId == null ? '' : identity.groupId) !== String(ctx.groupId == null ? '' : ctx.groupId)) return fail('chat_not_ready');
+      var stamp = JSON.stringify(identity), data = api.exportTableAsJson();
+      if (!record(data) || typeof data.then === 'function') return fail('bad_data');
+      var keys = Object.keys(data), summaries = [], outlines = [], tables = [];
+      for (var i = 0; i < keys.length; i++) {
+        if (!/^sheet_/.test(keys[i])) continue;
+        var sheet = data[keys[i]];
+        if (!record(sheet)) continue;
+        var name = plain(sheet.name) || keys[i];
+        if (/选项/.test(name)) continue;
+        if (!Array.isArray(sheet.content) || !Array.isArray(sheet.content[0])) continue;
+        var isOutline = /大纲|outline/i.test(name), isSummary = /总结|纪要|剧情摘要|summary/i.test(name);
+        var text = format(sheet, isOutline || isSummary ? 0 : 1500);
+        if (!text) continue;
+        if (isOutline) outlines.push(name + '\n' + text);
+        else if (isSummary) summaries.push(name + '\n' + text);
+        else tables.push({ name: name, text: text });
+      }
+      if (!outlines.length && !summaries.length && !tables.length) return fail('no_data');
+      if (JSON.stringify(api.getTableHistoryContext()) !== stamp) return fail('context_changed');
+      return { ok: true, version: '', summary: summaries.join('\n\n'), outline: outlines.join('\n\n'), tables: tables, why: '' };
+    } catch (e) { return fail('read_error'); }
+  }
   // 把这段聊天拆好：最近 N 楼原文 + 更早的摘要 + 插件里的总结 / 表格（不拼字，拼字在 storyText）
   function storyBuild() {
     var msgs = []; try { msgs = getChatMessages('0-{{lastMessageId}}') || []; } catch (e) { msgs = []; }
@@ -27872,7 +27955,7 @@
     _storyMemo = memo;
     var cut = Math.max(0, floors.length - n), recent = floors.slice(cut), older = floors.slice(0, cut);
     function clean(f) { if (f.o.clean == null) f.o.clean = storyClean(f.raw); return f.o.clean; }
-    var r = { n: n, floors: floors.length, older: older.length, recent: [], now: [], sums: [], tags: {}, fallback: [], plot: [], tables: [], summ: [], bbb: '', off: cfg.plotOld === false };
+    var r = { n: n, floors: floors.length, older: older.length, recent: [], now: [], sums: [], tags: {}, fallback: [], plot: [], tables: [], summ: [], bbb: '', acu: null, off: cfg.plotOld === false };
     var rl = [];
     recent.forEach(function (f) {
       var t = clean(f); if (t.length > STORY_FLOOR_MAX) t = t.slice(0, STORY_FLOOR_MAX) + '…';
@@ -27895,6 +27978,7 @@
       if (nv) r.summ.push({ src: '小说总结插件', text: nv });
     }
     r.bbb = readBaiBai();                  // 柏宝书：藏起来的那些楼的摘要（storyText 放在最近几楼原文前面）
+    r.acu = readShujuku();
     // ③ 认摘要来源（整段聊天里 AI 的楼，至少 2 楼）→ 更早的楼一楼一楼取
     var cnt = {};
     floors.forEach(function (f) { if (f.role !== 'assistant') return; if (!f.o.sums) f.o.sums = storyFloorSums(f.raw); Object.keys(f.o.sums).forEach(function (k) { cnt[k] = (cnt[k] || 0) + 1; }); });
@@ -27936,14 +28020,27 @@
     else if (r.plot.length) { oldLines = r.plot.map(function (x) { return storyClip(x, STORY_OLD_EACH); }); oldLabel = '〔更早的剧情：「柚月の记忆」的剧情摘要〕'; }
     else if (r.fallback.length) { oldLines = r.fallback.map(function (x) { return '第' + (x.id + 1) + '楼：' + x.text; }); oldLabel = '〔更早的剧情：这段聊天没写摘要，只带每楼开头一小段〕'; }
     var summLines = r.summ.map(function (s) { return '（' + s.src + '）' + s.text.replace(/\n{2,}/g, '\n'); });
+    var acu = r.acu && r.acu.ok ? r.acu : null;
+    var tabSources = r.tables.length ? ['「柚月の记忆」'] : [];
     var tabLines = []; r.tables.forEach(function (t) { tabLines.push('【' + t.name + '】'); t.lines.forEach(function (l) { tabLines.push('- ' + l); }); });
+    if (acu && acu.tables.length) {
+      tabSources.push('「数据库」');
+      acu.tables.forEach(function (t) {
+        tabLines.push('【' + t.name + '】');
+        t.text.split(/\r?\n/).forEach(function (l) { if (l.trim()) tabLines.push('- ' + l); });
+      });
+    }
+    var acuoLines = acu && acu.outline ? acu.outline.split(/\r?\n/).filter(function (l) { return l.trim(); }) : [];
+    var acuLines = acu && acu.summary ? acu.summary.split(/\r?\n/).filter(function (l) { return l.trim(); }) : [];
     var bbbLines = r.bbb ? r.bbb.split('\n').filter(function (l) { return l.trim(); }) : [];
-    // 较远的几段，按优先（柏宝书 → ③ 最近的剧情最要紧 → ② → ①）分 budget；cap：各自的上限
+    // 较远的几段，按优先（柏宝书 → 大纲 → 纪要 → ③ → ② → ①）分 budget；cap：各自的上限
     var secs = [
       { key: 'bbb', label: STORY_BBB_HEAD, lines: bbbLines, cap: STORY_BBB_MAX, tail: true },
+      { key: 'acuo', label: STORY_ACUO_HEAD, lines: acuoLines, cap: STORY_ACUO_MAX, tail: true },
+      { key: 'acu', label: STORY_ACU_HEAD, lines: acuLines, cap: STORY_ACU_MAX, tail: true },
       { key: 'old', label: oldLabel, lines: oldLines, cap: STORY_OLD_MAX, tail: true },
       { key: 'summ', label: '〔剧情总结（' + r.summ.map(function (s) { return s.src; }).filter(function (x, i, a) { return a.indexOf(x) === i; }).join(' / ') + '）〕', lines: summLines, cap: STORY_SUMM_MAX, tail: true },
-      { key: 'tab', label: '〔记忆表格（「柚月の记忆」插件记的）〕', lines: tabLines, cap: STORY_TABLE_MAX, tail: false }
+      { key: 'tab', label: '〔记忆表格（' + tabSources.join('') + '插件记的）〕', lines: tabLines, cap: STORY_TABLE_MAX, tail: false }
     ].filter(function (s) { return s.lines.length; });
     var budget = Infinity, recentMax = Infinity;
     if (typeof opt === 'number' && opt > 0) { recentMax = opt; }
@@ -27965,6 +28062,7 @@
       var room = Math.min(s.cap, budget - s.label.length - 1);
       if (room < 120) return;
       var lines = s.lines, dropped = 0;
+      if (s.key === 'acu' || s.key === 'acuo') lines = lines.map(function (l) { return l.length > room ? l.slice(-room) : l; });
       if (s.tail) { var tl = storyTail(lines, room); lines = tl.lines; dropped = tl.dropped; }
       else { var acc = [], used = 0; for (var i = 0; i < lines.length; i++) { if (used + lines[i].length + 1 > room) { dropped = lines.length - i; break; } acc.push(lines[i]); used += lines[i].length + 1; } lines = acc; }
       if (!lines.length) return;
@@ -27972,7 +28070,7 @@
       out[s.key] = s.label + '\n' + body; s.used = lines.length; s.dropped = dropped;
       budget -= out[s.key].length + 1;
     });
-    var far = ['tab', 'summ', 'bbb', 'old'].filter(function (k) { return out[k]; }).map(function (k) { return out[k]; });   // 柏宝书那段在 ③ 前面（它管的是最早藏起来的那些楼），没有 ③ 就紧挨着最近几楼
+    var far = ['tab', 'summ', 'bbb', 'acuo', 'acu', 'old'].filter(function (k) { return out[k]; }).map(function (k) { return out[k]; });   // 柏宝书那段在 ③ 前面（它管的是最早藏起来的那些楼），没有 ③ 就紧挨着最近几楼
     if (!far.length) { res.text = [rec, nowBlk].filter(Boolean).join('\n'); return res; }
     res.text = far.join('\n') + (rec ? '\n〔最近的剧情：最近 ' + Math.min(r.n, r.floors) + ' 楼原文〕\n' + rec : '') + (nowBlk ? '\n' + nowBlk : '');
     if (typeof opt === 'number' && res.text.length > opt) res.text = res.text.slice(-opt);
@@ -27980,22 +28078,27 @@
     return res;
   }
   function mainContext(opt) { try { return storyText(opt).text; } catch (e) { console.log('[狸猫机] 读主线出错', e); return ''; } }
-  // 设置页那一行：这段聊天现在读到了什么
+  // 设置页那一行：这段聊天现在读到了什么。一样一行、从远到近、最后是最近几楼原文，每行说清是哪一截
+  //   （12-09 玩家补药啊把旧的一行「柏宝书的剧情摘要＋没找到摘要，只带再往前 6 楼的开头一小段」读成柏宝书只认 6 楼，Fan 也没看懂）
   function storyInfo() {
     var r; try { r = storyBuild(); } catch (e) { return '更早的剧情：没读出来（' + ((e && e.message) || e) + '）'; }
     if (r.off) return '更早的剧情：没读（下面的开关关着），只读最近 ' + r.n + ' 楼';
-    var bits = [];
+    var nr = Math.min(r.n, r.floors), rows = [];
+    if (r.tables.length) rows.push('记忆表格（柚月の记忆）' + r.tables.length + ' 张');
+    if (r.acu && r.acu.ok && r.acu.tables.length) rows.push('记忆表格（数据库）' + r.acu.tables.length + ' 张');
+    var src = r.summ.map(function (s) { return s.src === '柚月の记忆' ? '柚月の记忆的总结' : s.src; }).filter(function (x, i, a) { return a.indexOf(x) === i; });
+    if (src.length) rows.push('剧情总结：' + src.join('、'));
+    if (r.bbb) rows.push('柏宝书的摘要：它藏起来的楼都算，共 ' + r.bbb.length + ' 字，' + (r.bbb.length > STORY_BBB_MAX ? '太长，带最近的 ' + STORY_BBB_MAX + ' 字' : '全带上'));
+    if (r.acu && r.acu.ok && r.acu.outline) rows.push('「数据库」的大纲：共 ' + r.acu.outline.length + ' 字，' + (r.acu.outline.length > STORY_ACUO_MAX ? '太长，带最近的 ' + STORY_ACUO_MAX + ' 字' : '全带上'));
+    if (r.acu && r.acu.ok && r.acu.summary) rows.push('「数据库」的纪要：共 ' + r.acu.summary.length + ' 字，' + (r.acu.summary.length > STORY_ACU_MAX ? '太长，带最近的 ' + STORY_ACU_MAX + ' 字' : '全带上'));
     if (r.sums.length) {
       var tl = storyTail(r.sums.map(function (s) { return '第' + (s.id + 1) + '楼：' + storyClip(s.text.replace(/\n+/g, ' / '), STORY_OLD_EACH); }), STORY_OLD_MAX - 40);
-      bits.push('读到 ' + r.sums.length + ' 楼的摘要（' + Object.keys(r.tags).join(' ') + '）' + (tl.dropped ? '，太长只带最近 ' + tl.lines.length + ' 楼' : ''));
-    } else if (r.plot.length) bits.push('「柚月の记忆」的剧情摘要 ' + r.plot.length + ' 条');
-    else if (r.fallback.length) bits.push('没找到摘要，只带再往前 ' + r.fallback.length + ' 楼的开头一小段');
-    if (r.bbb) bits.unshift('柏宝书的剧情摘要');
-    if (r.tables.length) bits.push('记忆表格 ' + r.tables.length + ' 张');
-    r.summ.forEach(function (s) { bits.push(s.src === '柚月の记忆' ? '柚月の记忆的总结' : s.src); });
-    bits = bits.filter(function (x, i, a) { return a.indexOf(x) === i; });
-    if (!bits.length) return r.older ? '更早的剧情：这段聊天里没找到摘要' : '更早的剧情：聊天还不长，最近 ' + r.n + ' 楼就是全部';
-    return '更早的剧情：' + bits.join('＋');
+      rows.push('更早的楼：AI 在 ' + r.sums.length + ' 楼里写了摘要（' + Object.keys(r.tags).join(' ') + '），' + (tl.dropped ? '太长，带最近 ' + tl.lines.length + ' 楼的' : '全带上'));
+    } else if (r.plot.length) rows.push('更早的楼：「柚月の记忆」的剧情摘要 ' + r.plot.length + ' 条');
+    else if (r.fallback.length) rows.push('最近 ' + nr + ' 楼前面 AI 写的 ' + r.fallback.length + ' 楼：楼里没写摘要，每楼只读开头一小段');
+    if (!rows.length) return r.older ? '更早的剧情：这段聊天里没找到摘要，只读最近 ' + nr + ' 楼原文' : '更早的剧情：聊天还不长，最近 ' + r.n + ' 楼就是全部';
+    rows.push('最近 ' + nr + ' 楼：读原文');
+    return '这段聊天，手机现在读到：\n· ' + rows.join('\n· ');
   }
   function stickerHint(n, text) {
     var names = STICKER_NAMES.slice(0, n);
@@ -32125,7 +32228,7 @@
       storyClock: function () { _story.id = -1; _lv.v = null; return storyClock(); }, storyClockNow: storyClock, clockFromText: clockFromText, clockFromValue: clockFromValue, phoneData: phoneData,
       pickContact: pickContact, showScreen: showScreen,
       // 读主线（§8s）
-      mainContext: mainContext, storyText: storyText, storyBuild: storyBuild, storyInfo: storyInfo, storyFloorSums: storyFloorSums, storyProse: storyProse, storyClean: storyClean,
+      mainContext: mainContext, storyText: storyText, storyBuild: storyBuild, storyInfo: storyInfo, readShujuku: readShujuku, storyFloorSums: storyFloorSums, storyProse: storyProse, storyClean: storyClean,
       readYuzuki: readYuzuki, readStSummarize: readStSummarize, readNovelSum: readNovelSum, storyMemo: function () { return _storyMemo; },
       cfg: function () { return cfg; }, setCfg: function (o) { saveCfg(Object.assign({}, cfg, o)); return cfg; },
       // 正文楼层的写入闸 / 来信
