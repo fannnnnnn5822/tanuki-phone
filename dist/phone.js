@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.22.7';
+  var VERSION = '1.22.8';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -121,7 +121,13 @@
     "【可爱】鞠躬":"p8wg65.gif","【可爱】哇喔":"snpmwq.gif","【可爱】阴影":"5cjkx3.gif","【可爱】震惊":"d6rmkp.gif",
     "暗中观察":"my92nd.gif","翻滚":"55p5hs.gif",
     // euphoria461 老师整理捐赠的一组（12-08，网上流传的梗图；图在狸猫机仓库 stickers/）
-    "胆子真是肥嘟嘟的":"tp:eu01.webp","红温了":"tp:eu02.webp","啊？":"tp:eu03.webp","震惊猫猫":"tp:eu04.webp","恶语伤咪心":"tp:eu05.webp","吾腹腹":"tp:eu06.webp","干嘛……":"tp:eu07.webp","破防了":"tp:eu08.webp","呵呵":"tp:eu09.webp","若有所思":"tp:eu10.webp","我去！":"tp:eu11.webp","气鼓鼓":"tp:eu12.webp"
+    "胆子真是肥嘟嘟的":"tp:eu01.webp","红温了":"tp:eu02.webp","啊？":"tp:eu03.webp","震惊猫猫":"tp:eu04.webp","恶语伤咪心":"tp:eu05.webp","吾腹腹":"tp:eu06.webp","干嘛……":"tp:eu07.webp","破防了":"tp:eu08.webp","呵呵":"tp:eu09.webp","若有所思":"tp:eu10.webp","我去！":"tp:eu11.webp","气鼓鼓":"tp:eu12.webp",
+    // 12-09 Fan 加的两张三花猫动图，剧情碰到关键词才放进给 AI 的清单
+    "【惩罚】过来挨打！":"tp:cat01.webp","【玩具】开到最大档！":"tp:cat02.webp"
+  };
+  var STICKER_KEYS = {
+    "【惩罚】过来挨打！": /挨打|欠揍|打屁股|惩罚|罚你|巴掌|拍子|调教/,
+    "【玩具】开到最大档！": /玩具|遥控|震动|跳蛋|档位|最大档|TOY/i
   };
   var STICKER_NAMES = Object.keys(STICKERS);
 
@@ -1979,21 +1985,33 @@
 
   // ─── 手机提示词（12-08，玩家喵喵：「小手机不是也可以挂世界书嘛，不然角色有点超雄压不住」「我现在换卡以后就全部都要重填」）───
   //  玩家写给手机的要求，所有卡通用：存在全局变量 PP_KEY（不按卡分，换卡还在；不进卡、不进聊天）
-  //    { on: 带不带（默认带）, use: 'p:<id>' 自己写的一段 | 'wb:<世界书名>' | ''（没选）, list: [{ id, n: 名字, t: 正文 }] }
+  //    { on: 带不带（默认带）, use: 'p:<id>' 自己写的一段 | 'wb:<世界书名>' | ''（没选）, list: [{ id, n: 名字, t: 正文 }], taste: [口味 id] }
   //  选世界书只存名字，每次手机找 AI 时现读（玩家改了世界书马上生效）：开着的条目（蓝灯绿灯都算、不看关键词；关掉的不算）按条目顺序拼起来，
   //    最多 PP_MAX 字（和「更早的剧情」那段一样长），多的截掉；世界书被删了 = 当没选（设置里写「（已不在）」）。
   //  进哪（phoneGenerate）：单独一条 system，放在手机自带的说明（或玩家的预设）后面、这一次的任务前面——任务里才是人设、剧情、聊天记录和输出格式。
-  //    关着 / 没选 / 那本世界书没有开着的条目 / 世界书不在了：什么都不加，提示词和以前一字不差。
+  //    关着，或者口味和下面那段都没内容：什么都不加，提示词和以前一字不差。
   //    「检查一下能不能用」（opt.once）、从这张卡里找人、人物小卡不带（opt.pp === false：这几样是整理资料，不是写手机里的内容）。
   //  设置 →「手机提示词」：下拉框选一段 / 一本世界书（旁边小字「N 条 · 约 X 字」），新建、改、删；开关。和「这张卡的手机」里每个 app 的一两句是两回事：那个按卡存。
   var PP_KEY = VAR_NS + '_prompts';
   var PP_MAX = 3000, PP_NAME_MAX = 16, PP_LIST_MAX = 20;
   var PP_HEAD = '〔玩家给手机的要求〕写手机里的内容时照着做；输出格式照下面这一次的要求。';
+  var PP_TASTES = [
+    { id: 'clean', n: '说话干净', d: '不讲脏话', t: '吐槽、生气都用干净的词，火气从语气和短句里透出来。' },
+    { id: 'fun', n: '更搞笑', d: '多接梗、爱装傻', t: '聊到兴头上顺势接梗、装傻或自嘲两句，抖完包袱接着聊。' },
+    { id: 'stk', n: '多发表情包', d: '表情包多一点', t: '常顺手带张合气氛的表情包，懒得打字就甩一张图顶一句话。' },
+    { id: 'life', n: '有自己的生活', d: '会说自己在忙啥', t: '常顺嘴说自己在忙什么、饿了困了、刚碰上的小倒霉事；话题冷了自己开个新的。' },
+    { id: 'plain', n: '说大白话', d: '少点说教和端着', t: '平视说话，关心和表态都用大白话，聊具体实在的事。' },
+    { id: 'calm', n: '平平淡淡', d: '情绪不一惊一乍', t: '日常的事用平常心回，小抱怨当家常话顺着接。' },
+    { id: 'type', n: '打字随意', d: '空格断句、少标点', t: '熟人和年轻人打字随手：空格当逗号，句尾不打句号，偶尔错个字。' },
+    { id: 'burst', n: '短句连发', d: '一句拆成几条', t: '长话拆成两三句短的连着发，想到哪句先敲哪句。' },
+    { id: 'sweet', n: '更甜一点', d: '喜欢和想念说出口', t: '关系亲近的人把在乎和想念直接说出口，夸人护短都打直球。' }
+  ];
   function ppNewId(taken) { var id; do { id = 's' + Math.random().toString(36).slice(2, 9); } while (taken && taken[id]); return id; }
   function ppCfgOf(o) {
-    var c = { on: true, use: '', list: [] };
+    var c = { on: true, use: '', list: [], taste: [] };
     if (!o || typeof o !== 'object' || Array.isArray(o)) return c;
     c.on = o.on !== false;
+    c.taste = PP_TASTES.filter(function (x) { return Array.isArray(o.taste) && o.taste.indexOf(x.id) !== -1; }).map(function (x) { return x.id; });
     var ids = {};
     (Array.isArray(o.list) ? o.list : []).forEach(function (x) {
       if (!x || typeof x !== 'object' || c.list.length >= PP_LIST_MAX) return;
@@ -2029,27 +2047,53 @@
   }
   // 这一次要带的那段（phoneGenerate 用）：''＝不带
   async function ppBlock() {
-    var c = ppCfg(); if (!c.on || !c.use) return '';
+    var c = ppCfg(); if (!c.on || (!c.use && !c.taste.length)) return '';
+    var taste = PP_TASTES.filter(function (x) { return c.taste.indexOf(x.id) !== -1; }).map(function (x) { return '- ' + x.t; }).join('\n');
+    if (taste) taste = '【聊天口味】私聊、群聊、小号聊天时用。最要紧的永远是每个人自己的性格和说话方式，下面这些只在合这个人性格时带上，对不上就照人设来：\n' + taste;
     var t = '';
     if (c.use.indexOf('wb:') === 0) { try { t = (await ppWbRead(c.use.slice(3))).text; } catch (e) { t = ''; } }
     else { var s = ppSeg(c); t = s ? s.t : ''; }
-    t = String(t || '').trim(); if (!t) return '';
+    t = String(t || '').trim(); if (!t) return taste ? PP_HEAD + '\n' + taste : '';
     try { if (typeof substitudeMacros === 'function') t = substitudeMacros(t); } catch (e2) {}
-    return PP_HEAD + '\n' + t;
+    return PP_HEAD + '\n' + (taste ? taste + (t ? '\n\n' + t : '') : t);
   }
-  // 设置页那一块（renderSettings 插 ppCardHtml()，绑定 bindPpCard()）：一个开关、一个下拉框、选中自己写的那段时下面是它的名字和正文。
-  //   改开关、换下拉框马上存；名字和正文点「保存」才存；「新建一段」先空着写，「存下来」以后就用它。下拉框里世界书只列名字，选了只存名字
+  // 设置页那一块（renderSettings 插 ppCardHtml()，绑定 bindPpCard()）：一个开关、一排口味、一个下拉框、选中自己写的那段时下面是它的名字和正文。
+  //   改开关、选口味、换下拉框马上存；名字和正文点「保存」才存；「新建一段」先空着写，「存下来」以后就用它。下拉框里世界书只列名字，选了只存名字
   var _ppNew = false;
   function ppAbout(n) { return n < 100 ? n : Math.round(n / 10) * 10; }
-  function ppCardHtml() { return '<div class="tk-card tk-ppcard" id="' + NS + '-pp">' + ppCardInner() + '</div>'; }
+  function ppTasteInfo(c) {
+    var a = PP_TASTES.filter(function (x) { return c.taste.indexOf(x.id) !== -1; });
+    return (a.length ? '已选：' + a.map(function (x) { return x.n + '（' + x.d + '）'; }).join(' · ') : '不选就照平常的样子聊') + (c.on ? '' : ' · 现在关着，不带');
+  }
+  function ppSummary(c) {
+    if (!c.on) return '关着';
+    var a = PP_TASTES.filter(function (x) { return c.taste.indexOf(x.id) !== -1; }).map(function (x) { return x.n; });
+    var parts = [], s = ppSeg(c);
+    if (a.length) parts.push(a.slice(0, 3).join('、') + (a.length > 3 ? '等 ' + a.length + ' 个' : ''));
+    if (c.use.indexOf('wb:') === 0) parts.push('世界书'); else if (s) parts.push(s.n);
+    return parts.join(' + ') || '没设';
+  }
+  function ppSummaryFill() {
+    var el = $('pp-summary'); if (!el) return;
+    var text = ppSummary(ppCfg()); el.textContent = text; el.title = text;
+  }
+  function ppCardHtml() {
+    var sum = ppSummary(ppCfg());
+    return '<div class="tk-card tk-ppcard shut" id="' + NS + '-pp">' +
+      '<h3><button type="button" class="tk-pp-toggle" id="' + NS + '-pp-toggle" aria-expanded="false" aria-controls="' + NS + '-pp-body">' +
+        '<span class="tk-pp-title">手机提示词</span><span class="tk-pp-summary" id="' + NS + '-pp-summary" title="' + esc(sum) + '">' + esc(sum) + '</span><i aria-hidden="true">›</i></button></h3>' +
+      '<div class="tk-pp-body" id="' + NS + '-pp-body">' + ppCardInner() + '</div></div>';
+  }
   function ppCardInner() {
     var c = ppCfg(), names = ppWbNames(), use = c.use, seg = _ppNew ? null : ppSeg(c);
     var opt = function (v, label) { return '<option value="' + esc(v) + '"' + (v === use ? ' selected' : '') + '>' + esc(label) + '</option>'; };
     var gone = use.indexOf('wb:') === 0 && names.indexOf(use.slice(3)) === -1;
     var wbs = (gone ? opt(use, use.slice(3) + '（已不在）') : '') + names.map(function (n) { return opt('wb:' + n, n); }).join('');
-    return '<h3>手机提示词</h3>' +
-      '<p>写给手机的要求，所有卡都用：手机找 AI 写消息、动态、通话这些时一起带上。可以存好几段，下面选用哪一段；也可以选一本世界书，带上里面开着的条目。</p>' +
+    return '<p>写给手机的要求，所有卡都用：手机找 AI 写消息、动态、通话这些时一起带上。聊天口味可以多选；下面再选一段自己写的或一本世界书，会和口味一起带上。</p>' +
       '<div class="tk-pills" id="' + NS + '-pp-on"><span class="tk-pill' + (c.on ? ' on' : '') + '" data-v="on">带上</span><span class="tk-pill' + (c.on ? '' : ' on') + '" data-v="off">不带</span></div>' +
+      '<div class="tk-f"><label>聊天口味（可以多选）</label><div class="tk-pills" id="' + NS + '-pp-tastes">' +
+        PP_TASTES.map(function (x) { return '<span class="tk-pill' + (c.taste.indexOf(x.id) !== -1 ? ' on' : '') + '" data-taste="' + x.id + '" title="' + esc(x.d) + '">' + esc(x.n) + '</span>'; }).join('') + '</div>' +
+        '<p class="tk-hint" id="' + NS + '-pp-taste-info">' + esc(ppTasteInfo(c)) + '</p></div>' +
       '<div class="tk-f"><label for="' + NS + '-pp-sel">用哪一段</label><select id="' + NS + '-pp-sel"' + (_ppNew ? ' disabled' : '') + '>' + opt('', '不用') +
         (c.list.length ? '<optgroup label="自己写的">' + c.list.map(function (x) { return opt('p:' + x.id, x.n); }).join('') + '</optgroup>' : '') +
         (wbs ? '<optgroup label="世界书（带上开着的条目）">' + wbs + '</optgroup>' : '') + '</select>' +
@@ -2065,7 +2109,7 @@
   function ppInfoNow(c, gone) {
     var off = !c.on && c.use ? ' · 现在关着，不带' : '';
     if (!c.use) return c.list.length ? '没选：手机照平常的样子写。' : '还没有：点「新建一段」写一段，或者在上面选一本世界书。';
-    if (gone) return '这本世界书已经不在了，现在什么都不带。';
+    if (gone) return '这本世界书已经不在了，下拉框这一项不带。';
     if (c.use.indexOf('wb:') === 0) return '在读这本世界书…' + off;
     var s = ppSeg(c); return s ? '约 ' + ppAbout(s.t.length) + ' 字' + off : '';
   }
@@ -2074,37 +2118,63 @@
     var use = c.use, off = c.on ? '' : ' · 现在关着，不带';
     ppWbRead(use.slice(3)).then(function (r) {
       var el2 = $('pp-info'); if (!el2 || ppCfg().use !== use) return;
-      el2.textContent = r.gone ? '这本世界书已经不在了，现在什么都不带。' : !r.n ? '这本世界书里没有开着的条目，现在什么都不带。'
+      el2.textContent = r.gone ? '这本世界书已经不在了，下拉框这一项不带。' : !r.n ? '这本世界书里没有开着的条目，下拉框这一项不带。'
         : r.n + ' 条 · 约 ' + ppAbout(r.len) + ' 字' + (r.cut ? ' · 超了 ' + PP_MAX + ' 字的上限，后面约 ' + ppAbout(r.cut) + ' 字没带' : '') + off;
     });
   }
-  function ppRedraw(msg, cls) {
-    var box = $('pp'); if (!box) return;
-    box.innerHTML = ppCardInner(); ppInfoFill();
+  function ppRedraw(msg, cls, drop) {
+    var box = $('pp'), body = $('pp-body'); if (!box || !body) return;
+    // 草稿只留在这次设置里，切回原来那段还能接着写
+    var drafts = box.__tkPpDraft || (box.__tkPpDraft = {}), n = $('pp-n'), t = $('pp-t');
+    if (box.__tkPpEdit && n && t) drafts[box.__tkPpEdit] = { n: n.value, t: t.value };
+    if (drop) delete drafts[drop];
+    body.innerHTML = ppCardInner();
+    box.__tkPpEdit = _ppNew ? 'new' : ppCfg().use;
+    var draft = drafts[box.__tkPpEdit];
+    if (draft) { n = $('pp-n'); t = $('pp-t'); if (n && t) { n.value = draft.n; t.value = draft.t; } }
+    ppSummaryFill(); ppInfoFill();
     if (msg) { var n = $('pp-note'); if (n) { n.textContent = msg; n.className = 'tk-note ' + (cls || ''); } }
   }
   function bindPpCard() {
     var box = $('pp'); if (!box || box.__tkPp) return; box.__tkPp = 1;
+    box.__tkPpEdit = _ppNew ? 'new' : ppCfg().use;
+    var toggle = $('pp-toggle');
+    toggle.addEventListener('click', function () {
+      var open = toggle.getAttribute('aria-expanded') !== 'true';
+      box.classList.toggle('shut', !open); toggle.setAttribute('aria-expanded', String(open));
+    });
     var note = function (t, k) { var n = $('pp-note'); if (n) { n.textContent = t; n.className = 'tk-note ' + (k || ''); } };
     var form = function () { return { n: cleanText(($('pp-n') || {}).value, PP_NAME_MAX), t: cleanText(($('pp-t') || {}).value, PP_MAX, true) }; };
+    var tasteFill = function () {   // 只换口味这一排，正在写的那段留着
+      var c = ppCfg(), ts = $('pp-tastes'), el = $('pp-taste-info');
+      if (ts) ts.querySelectorAll('.tk-pill').forEach(function (q) { q.classList.toggle('on', c.taste.indexOf(q.getAttribute('data-taste')) !== -1); });
+      if (el) el.textContent = ppTasteInfo(c);
+      ppSummaryFill();
+    };
     box.addEventListener('change', function (e) {
       if (!e.target || e.target.id !== NS + '-pp-sel') return;
       var v = String(e.target.value || ''); _ppNew = false;
       ppSave(function (c) { c.use = v; }).then(function () { ppRedraw(); });
     });
-    box.addEventListener('keydown', function (e) { if (e.target && /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) e.stopPropagation(); });   // 打字别被酒馆的快捷键接走
+    box.addEventListener('keydown', function (e) { if (e.target && (/^(INPUT|TEXTAREA)$/.test(e.target.tagName) || e.target === toggle)) e.stopPropagation(); });   // 打字别被酒馆的快捷键接走
     box.addEventListener('click', function (e) {
       var pl = e.target && e.target.closest ? e.target.closest('#' + NS + '-pp-on .tk-pill') : null;
       if (pl) {
         var on = pl.getAttribute('data-v') === 'on';
         box.querySelectorAll('#' + NS + '-pp-on .tk-pill').forEach(function (q) { q.classList.toggle('on', q === pl); });
-        ppSave(function (c) { c.on = on; }).then(function () { var c = ppCfg(), el = $('pp-info'); if (el) el.textContent = ppInfoNow(c, c.use.indexOf('wb:') === 0 && ppWbNames().indexOf(c.use.slice(3)) === -1); ppInfoFill(); note(on ? '带上了' : '关了：手机找 AI 时不带', 'ok'); });
+        ppSave(function (c) { c.on = on; }).then(function () { var c = ppCfg(), el = $('pp-info'); if (el) el.textContent = ppInfoNow(c, c.use.indexOf('wb:') === 0 && ppWbNames().indexOf(c.use.slice(3)) === -1); ppInfoFill(); tasteFill(); note(on ? '带上了' : '关了：手机找 AI 时不带', 'ok'); });
+        return;
+      }
+      var tp = e.target && e.target.closest ? e.target.closest('#' + NS + '-pp-tastes .tk-pill') : null;
+      if (tp) {
+        var id = tp.getAttribute('data-taste');
+        ppSave(function (c) { var i = c.taste.indexOf(id); if (i === -1) c.taste.push(id); else c.taste.splice(i, 1); }).then(tasteFill);
         return;
       }
       var b = e.target && e.target.closest ? e.target.closest('[data-pp]') : null; if (!b) return;
       var act = b.getAttribute('data-pp'), c0 = ppCfg(), seg = ppSeg(c0), f;
       if (act === 'new') { if (c0.list.length >= PP_LIST_MAX) { note('最多存 ' + PP_LIST_MAX + ' 段，先删掉一段', 'bad'); return; } _ppNew = true; ppRedraw(); try { $('pp-n').focus(); } catch (e1) {} }
-      else if (act === 'cancel') { _ppNew = false; ppRedraw(); }
+      else if (act === 'cancel') { _ppNew = false; ppRedraw('', '', 'new'); }
       else if (act === 'add' || act === 'save') {
         f = form(); var me = act === 'save' && seg ? seg.id : '';
         if (!f.t) { note(act === 'add' ? '先写点要求再存' : '正文空了：不要这一段就点「删掉」', 'bad'); return; }
@@ -2114,12 +2184,12 @@
         ppSave(function (c) {
           if (me) c.list.forEach(function (x) { if (x.id === me) { x.n = f.n; x.t = f.t; } });
           else { var ids = {}; c.list.forEach(function (x) { ids[x.id] = 1; }); var id = ppNewId(ids); c.list.push({ id: id, n: f.n, t: f.t }); c.use = 'p:' + id; }
-        }).then(function () { _ppNew = false; ppRedraw(me ? '「' + f.n + '」存好了' : '多了一段「' + f.n + '」，现在用它', 'ok'); });
+        }).then(function () { _ppNew = false; ppRedraw(me ? '「' + f.n + '」存好了' : '多了一段「' + f.n + '」，现在用它', 'ok', me ? 'p:' + me : 'new'); });
       }
       else if (act === 'del' && seg) {
         if (!phoneConfirm('删掉「' + seg.n + '」？')) return;
         ppSave(function (c) { c.list = c.list.filter(function (x) { return x.id !== seg.id; }); if (c.use === 'p:' + seg.id) c.use = ''; })
-          .then(function () { ppRedraw('删掉了「' + seg.n + '」', 'ok'); });
+          .then(function () { ppRedraw('删掉了「' + seg.n + '」', 'ok', 'p:' + seg.id); });
       }
     });
     ppInfoFill();
@@ -2128,7 +2198,16 @@
     P + ' .tk-f select{height:32px;padding:0 8px;border:1px solid var(--line);border-radius:9px;background:#fff;color:var(--ink);font-size:13px;font-family:inherit;outline:none;width:100%;max-width:100%;',
     '-webkit-text-fill-color:var(--ink);color-scheme:only light;text-overflow:ellipsis}',
     P + ' .tk-f select:focus{border-color:var(--sky)}', P + ' .tk-f select:disabled{opacity:.55}',
-    P + ' .tk-ppcard .tk-f textarea{margin-top:5px}'
+    P + ' .tk-ppcard .tk-f textarea{margin-top:5px}',
+    P + ' .tk-ppcard{min-width:0;max-width:100%;flex-shrink:0}',
+    P + ' .tk-ppcard .tk-pp-toggle{display:flex;align-items:center;width:100%;min-width:0;height:auto;margin:0;padding:0;border:0;border-radius:0;background:none;box-shadow:none;font:inherit;letter-spacing:inherit;color:inherit;text-align:left;cursor:pointer}',
+    P + ' .tk-ppcard .tk-pp-toggle:focus{outline:1px solid var(--sky);outline-offset:3px}',
+    P + ' .tk-ppcard .tk-pp-title{flex:none;white-space:nowrap}',
+    P + ' .tk-ppcard .tk-pp-summary{flex:1;min-width:0;margin-left:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right;font-weight:400;letter-spacing:0;color:var(--ink3)}',
+    P + ' .tk-ppcard .tk-pp-toggle i{flex:none;margin-left:6px;font-size:13px;font-style:normal;color:var(--ink3)}',
+    P + ' .tk-ppcard .tk-pp-toggle[aria-expanded="true"] i{transform:rotate(90deg)}',
+    P + ' .tk-ppcard .tk-pp-body{display:flex;flex-direction:column;gap:8px;min-width:0}',
+    P + ' .tk-ppcard.shut .tk-pp-body{display:none}'
   );
 
   // ─── 三处存放 ───
@@ -4388,7 +4467,7 @@
   // 小号的提示词：加好友那一次（hello）和之后的聊天共用——人设、此刻的状态、时钟、主线（只当 TA 自己的生活）、陌生网友那一段；
   //   不带：大号的私聊记录、「和{{user}}的关系」那一栏、原卡的手机规则、开天眼铁律（那几条讲的都是{{user}}）
   async function altPrompt(a, hist, hello) {
-    var c = a.c, n = c.name, app = chatAppName(), ctx = mainContext(); _lv.v = null;
+    var c = a.c, n = c.name, app = chatAppName(), ctx = mainContext(), chatText; _lv.v = null;
     var persona = await personaOf(c), online = cardOf(c.id) ? '' : await onlineStyleOf(c), live = liveVarsFor(c);
     return '你正在扮演这个故事里的「' + n + '」，' + (hello ? '有人在' + app + '上加' + n + '为好友。' : '在' + app + '上和一个陌生网友私聊。') + '\n\n' +
       '【' + n + '的人物档案】\n' + (persona || '照' + n + '在剧情里的样子写。') + '\n\n' +
@@ -4411,13 +4490,13 @@
         '- 不通过：第二行写' + n + '回给对方的一句话，短短一句，用' + n + '自己的口气（比如「不加陌生人」「你谁？」「在忙，别加了」）\n' +
         '- 通过：从第二行起可以写' + n + '发给对方的头一两句（0～3 条，每条一行，像真人打字，不超过 35 字）\n'
       // 加好友那几行系统字是玩家这边的说法（「对方没有通过你的…」），给 TA 看的换成 TA 这边的
-      : '【和「' + a.nick + '」的' + app + '聊天记录】\n' + histText(hist.map(function (m) {
+      : '【和「' + a.nick + '」的' + app + '聊天记录】\n' + (chatText = histText(hist.map(function (m) {
           return !m.rq ? m : { sender: 'system', text: m.text.indexOf('对方没有') === 0 ? n + '没通过「' + a.nick + '」的好友申请' + m.text.replace(/^[^：]*/, '') : n + '通过了「' + a.nick + '」的好友申请' };
-        }), 120, '「' + a.nick + '」') + '\n\n' +
+        }), 120, '「' + a.nick + '」')) + '\n\n' +
         '【输出规则】\n' +
         '- 只写' + n + '发出的新消息，1～4 条按情绪和话题波动（不要每次都一样多），每条一行，只写消息内容\n' +
         '- 每条不超过 35 字，像真人打字，不复述对方的话\n' +
-        '- 想发表情包时单独一行写 <bqb>表情包名</bqb>，可选：' + stickerHint(30) + '\n' +
+        '- 想发表情包时单独一行写 <bqb>表情包名</bqb>，可选：' + stickerHint(30, chatText) + '\n' +
         RICH_RULES.replace(/\{\{user\}\}/g, '对方') +
         '- 不要角色名前缀、不要时间戳、不要旁白动作、不要括号里的心理描写\n') +
       '【务必直接输出，严禁在开头输出"好的"等废话。】';
@@ -27834,7 +27913,16 @@
     if (!bits.length) return r.older ? '更早的剧情：这段聊天里没找到摘要' : '更早的剧情：聊天还不长，最近 ' + r.n + ' 楼就是全部';
     return '更早的剧情：' + bits.join('＋');
   }
-  function stickerHint(n) { return STICKER_NAMES.slice(0, n).join('、') + '……（还有更多，名字要一字不差）'; }
+  function stickerHint(n, text) {
+    var names = STICKER_NAMES.slice(0, n);
+    if (text) {
+      for (var i = 0; i < STICKER_NAMES.length; i++) {
+        var name = STICKER_NAMES[i], key = STICKER_KEYS[name];
+        if (key && key.test(text) && names.indexOf(name) === -1) names.push(name);
+      }
+    }
+    return names.join('、') + '……（还有更多，名字要一字不差）';
+  }
 
   // 真照片（12-06 Fan：「不能真的发照片吗因为酒馆可以真的发照片给llm」）：对方上次说话之后自己发的、带着相册里那张图的照片，
   //   把图交给这一次请求（最多 3 张）；更早发的只给那段字，不每轮重发（读图要钱）。图是相册片段缩好的 jpeg
@@ -27845,7 +27933,7 @@
     try { return ids.length ? await albumPicData(ids.slice(-3)) : []; } catch (e) { return []; }
   }
   async function generatePrivate(c, hist) {
-    var ctx = mainContext(); _lv.v = null;
+    var ctx = mainContext(), chatText; _lv.v = null;
     var cd = cardOf(c.id), persona = await personaOf(c), online = cd ? '' : await onlineStyleOf(c), rules = await phoneRulesOf('private');
     var live = liveVarsFor(c);
     var gx = ''; try { gx = typeof gmChatCtx === 'function' ? gmChatCtx(c.id) : ''; } catch (eG) {}   // 小游戏（§4f）：游戏中途的普通聊天带上局势，一次请求
@@ -27861,18 +27949,18 @@
       (rules ? '【原卡的手机聊天规则（行为部分；输出格式以下方【输出规则】为准）】\n' + rules + '\n\n' : '') +
       OMNI_RULES(c.name) + '\n' +
       (ctx ? '【主线剧情（最近发生的事——这是给你看的背景，' + c.name + '只知道自己在场的部分）】\n' + ctx + '\n\n' : '') +
-      '【' + chatAppName() + '聊天记录】\n' + histText(hist, 120) + '\n\n' +
+      '【' + chatAppName() + '聊天记录】\n' + (chatText = histText(hist, 120)) + '\n\n' +
       '【输出规则】\n' +
       '- 只写' + c.name + '发出的新消息，1～4 条按情绪和话题波动（不要每次都一样多），每条一行，只写消息内容\n' +
       '- 每条不超过 35 字，像真人打字，不复述{{user}}的话\n' +
-      '- 想发表情包时单独一行写 <bqb>表情包名</bqb>，可选：' + stickerHint(30) + '\n' +
+      '- 想发表情包时单独一行写 <bqb>表情包名</bqb>，可选：' + stickerHint(30, ctx + '\n' + chatText) + '\n' +
       RICH_RULES +
       '- 不要角色名前缀、不要时间戳、不要旁白动作、不要括号里的心理描写\n' +
       '【务必直接输出消息，严禁在开头输出"好的"等废话。】';
     return await phoneGenerate(p, { watch: true, watchFrom: '和' + c.name + '私聊', feature: '私聊（' + c.name + '）', chat: c.id, images: await freshPics(hist) });
   }
   async function generateGroup(g, hist) {
-    var ctx = mainContext(); _lv.v = null;
+    var ctx = mainContext(), chatText; _lv.v = null;
     var names = g.members.map(function (id) { var c = findContact(id); return c ? c.name : id; });
     var def = await groupDefOf(g), rules = await phoneRulesOf('group');
     var cnt = g.open ? '5～10' : (g.members.length <= 3 ? '3～6' : '4～8');
@@ -27893,12 +27981,12 @@
       (rules ? '【原卡的群聊规则（行为部分；输出格式以下方【输出规则】为准）】\n' + rules + '\n\n' : '') +
       OMNI_RULES('每个群成员') + '- 群里每个人各自判断：这段正文里有我吗？没有=我不知道这件事\n\n' +
       (ctx ? '【主线剧情（最近发生的事——背景参考，每个人只知道自己在场的部分）】\n' + ctx + '\n\n' : '') +
-      '【群聊记录】\n' + histText(hist, 120) + '\n\n' +
+      '【群聊记录】\n' + (chatText = histText(hist, 120)) + '\n\n' +
       '【输出规则】\n' +
       '- 输出 ' + cnt + ' 条群成员的新消息（热闹话题可多、冷场可少），每条一行，格式严格为「角色名：消息」\n' +
       '- 不必人人都说话，谁会接这句谁说；可以互相接梗、互相拆台' + (g.open ? '；名单外的人用「昵称：消息」也行' : '') + '\n' +
       '- 每条不超过 35 字，像真人在群里打字\n' +
-      '- 想发表情包写「角色名：<bqb>表情包名</bqb>」，可选：' + stickerHint(20) + '\n' +
+      '- 想发表情包写「角色名：<bqb>表情包名</bqb>」，可选：' + stickerHint(20, ctx + '\n' + chatText) + '\n' +
       '- 红包写「角色名：(红包+金额|留言)」，语音写「角色名：(语音|内容)」，照片写「角色名：(照片|照片上的画面)」，领{{user}}的红包写「角色名：(领取红包)」；只在合适时用\n' +
       '- 不要生成{{user}}的消息，不要旁白，不要时间戳\n' +
       '【务必直接输出消息，严禁在开头输出"好的"等废话。】';
