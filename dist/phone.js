@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.22.13';
+  var VERSION = '1.22.14';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -974,6 +974,32 @@
     if (/[§|｜]|[\[【]\s*(接听|拒绝|画面)\s*[\]】]/.test(x)) return false;   // 照格式写的（通话的 [接听] / [拒绝] / [画面]、§ 翻译、分栏行）是戏里的话，不是拒绝（SD phoneLooksRefused 同一句）
     return /无法(协助|继续|完成|提供|满足|生成|创作|撰写)|不能(协助|继续|生成|创作|撰写|提供此)|作为(一个|一名)?(AI|人工智能|语言模型|助手)|违反.{0,12}(政策|准则|规定)|I can(no|')t (help|assist|continue|write|create|comply)|I cannot|I'?m (sorry|unable)|unable to (help|assist|comply)/i.test(x);
   }
+  // 等回复最多 5 分钟（12-10 秋月孝三在 TT 上：请求被模型拦下，没报错也没回，手机「发送中…」卡了十多分钟）：
+  //   每个请求带自己的 generation_id；到点、或者玩家点「发送中…」停下，就请酒馆助手按编号停掉这一个（stopGenerationById），
+  //   这一次不再重发，照「没回内容」收尾；发消息那一轮里到点，这一轮后面的请求也不发，攒着的放回去（flushAll）。VIEW.__tkGenMaxMs 只给测试台用（把 5 分钟改短）
+  var GEN_MAX_MS = 5 * 60 * 1000, _genLive = [], _genSeq = 0;
+  function genMaxMs() { try { var t = +VIEW.__tkGenMaxMs; if (t > 0) return t; } catch (e) {} return GEN_MAX_MS; }
+  function genRawCapped(req) {
+    var gid = 'tkphone_' + Date.now().toString(36) + '_' + (++_genSeq), ms = genMaxMs(), timer = 0, live = {};   // 不用 Math.random：别的地方抽人、抽帖子靠它，多抽一次后面全变
+    req.generation_id = gid;
+    var work; try { work = Promise.resolve(generateRaw(req)); } catch (e0) { work = Promise.reject(e0); }   // 照旧当场发出（和改之前同一个时刻）
+    work.catch(function () {});                                  // 停掉以后它再报错，别冒到控制台
+    var limit = new Promise(function (_, rej) {
+      live.kill = function (why) {
+        clearTimeout(timer);
+        try { if (typeof stopGenerationById === 'function') stopGenerationById(gid); } catch (e) {}
+        var er = new Error(why === 'stop' ? '玩家点了停下' : '超时（' + Math.round(ms / 1000) + ' 秒没回）'); er.phoneHalt = why; rej(er);
+      };
+      timer = setTimeout(function () {
+        if (flushing) _flushStop = true;     // 发消息那一轮（先读人物设定、再回消息）：一步到点，后面的也不发，整轮最多等这么久
+        live.kill('timeout');
+        phoneToast('warning', '等了 ' + (ms >= 60000 ? Math.round(ms / 60000) + ' 分钟' : Math.round(ms / 1000) + ' 秒') + ' AI 还没回，这次先停了，可以再发一次', phoneName());
+      }, ms);
+    });
+    _genLive.push(live);
+    return Promise.race([work, limit]).finally(function () { clearTimeout(timer); var i = _genLive.indexOf(live); if (i >= 0) _genLive.splice(i, 1); });
+  }
+  function genStopAll() { var n = _genLive.length; _genLive.slice().forEach(function (l) { l.kill('stop'); }); return n; }
   // opt.raw：给各 app 用——只去思维链，不做聊天那套清洗（帖子里的「时间：」行不能被当成状态栏砍掉）
   // 第一次：手机自带的一小段说明（PHONE_FICTION）+ 这一次的要求，别人的工具发出前拿掉——又快又省（「跟着预设」开着时第一次就用预设）。
   // 空了 / 报错：原样再发一次；另有「换收法」（上面 ②③，只在看见别人的工具 / 流式交不回工具调用 / 非流式被改成流式时才用，各一次）。技术问题一次调用最多三个请求。
@@ -997,6 +1023,7 @@
   // opt.pp === false：不带玩家的「手机提示词」（§4b 手机提示词；「检查」opt.once 也不带）。带的话是单独一条 system，在手机自带的说明 / 预设后面、这一次的要求前面。
   async function phoneGenerate(prompt, opt) {
     opt = opt || {};
+    if (flushing && _flushStop) return '';   // 发消息那一轮玩家点了停下：这一轮后面的请求都不发了
     var task0 = prompt;                    // 发出前认请求（genHook）用这一次自己的要求开头：前面加了作者的话 / 小黑板也认得出
     try {
       var pre = (opt.app ? appNoteBlock(opt.app) : '') + (opt.board === false || opt.once ? '' : bbBlock(opt.chat || ''));
@@ -1035,7 +1062,7 @@
         var api = opt.mainApi ? null : customApi(); if (api) req.custom_api = api;
         rec = genWatchStart(task0, mode.stream, useTool, viaPreset);
         var r;
-        try { r = await generateRaw(req); } finally { genWatchEnd(rec); genFill(at, rec, t0); }
+        try { r = await genRawCapped(req); } finally { genWatchEnd(rec); genFill(at, rec, t0); }
         parts = replyParts(r);
         at.kind = parts.kind; at.keys = parts.keys; at.calls = parts.calls; at.from = parts.from; at.got = !!String(parts.text || '').trim();
         var txt = parts.text, full = txt;
@@ -1085,6 +1112,7 @@
       } catch (e) {
         console.log('[狸猫机] 生成失败', e, '｜' + genDiag(rec, parts));
         at.err = String((e && e.message) || e).slice(0, 300); if (!at.ms) at.ms = Date.now() - t0;
+        if (e && e.phoneHalt) { at.halt = e.phoneHalt; break; }   // 超时 / 玩家点了停下：不再重发
         if (imgs) { imgs = null; console.log('[狸猫机] 带着图片出错了（多半是模型或接口不收图）：去掉图片、只带那段字再发一次'); continue; }
         if (viaPreset) { if (!rf.outcome) { rf.outcome = 'error'; rf.err = String((e && e.message) || e); } break; }
         if (!mode.stream && looksParseErr(e)) {                // 非流式收不了（多半是请求被别的脚本改成了流式）：这一页以后都流式收
@@ -3575,7 +3603,6 @@
     wallFile.addEventListener('click', function () { wallPick.click(); });
     wallPick.addEventListener('change', async function () {
       var f = this.files && this.files[0]; this.value = ''; if (!f) return;
-      var n = $('au-saved');
       wallPrev.style.display = ''; wallPrev.innerHTML = '<span class="tk-hint">正在处理这张图…</span>';
       try {
         var d = await pickToData(f, 'wall');
@@ -3589,7 +3616,7 @@
           wallPrev.style.display = 'none'; wallPrev.innerHTML = '';
           saved(savePlayerCfg({ wall: u }));
         });
-      } catch (e) { wallPrev.style.display = 'none'; wallPrev.innerHTML = ''; n.textContent = (e && e.message) || String(e); n.className = 'tk-note bad'; }
+      } catch (e) { wallPrev.innerHTML = '<span class="tk-note bad">' + esc((e && e.message) || String(e)) + '</span>'; }   // 就写在这里：以前写在设置最底下那行，小屏上看不到，像没反应
     });
     function wallSave() {
       var w = wallIn.value.trim();
@@ -3704,15 +3731,23 @@
   var IMG_SPEC = { avatar: { w: 160, h: 160, max: 15 * 1024 }, wall: { w: 720, h: 1280, max: 150 * 1024 } };
   function dataBytes(d) { var i = String(d || '').indexOf(','); return i < 0 ? 0 : Math.floor((d.length - i - 1) * 3 / 4); }
   function fileInputHtml(id) { return '<input type="file" accept="image/*" id="' + NS + '-' + id + '" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none" tabindex="-1">'; }
-  function loadImgFile(file) {
-    return new Promise(function (res, rej) {
-      if (!file) { rej(new Error('没选到文件')); return; }
-      if (file.type && !/^image\//i.test(file.type)) { rej(new Error('这个文件不是图片')); return; }
-      var U = VIEW.URL || window.URL, u = U.createObjectURL(file), im = new (VIEW.Image || Image)();
-      im.onload = function () { try { U.revokeObjectURL(u); } catch (e) {} res(im); };
-      im.onerror = function () { try { U.revokeObjectURL(u); } catch (e) {} rej(new Error('这张图打不开（不是图片，或者浏览器认不出这个格式）')); };
-      im.src = u;
-    });
+  // 读图三条路，前一条不行走下一条（12-10 喵喵：选了图没反应，电脑手机的 Chrome 都这样）：
+  //   ① <img> + blob 网址（一直用的）② createImageBitmap 直接解文件，不经过网址（页面不许 blob: 图片时也能读）③ <img> + data 网址
+  function imgFrom(src) {
+    return new Promise(function (res, rej) { var im = new (VIEW.Image || Image)(); im.onload = function () { res(im); }; im.onerror = function () { rej(new Error('img onerror')); }; im.src = src; });
+  }
+  function fileDataUrl(file) {
+    return new Promise(function (res, rej) { var fr = new (VIEW.FileReader || FileReader)(); fr.onload = function () { res(String(fr.result || '')); }; fr.onerror = function () { rej(fr.error || new Error('FileReader')); }; fr.readAsDataURL(file); });
+  }
+  async function loadImgFile(file) {
+    if (!file) throw new Error('没选到文件');
+    if (file.type && !/^image\//i.test(file.type)) throw new Error('这个文件不是图片');
+    var why = [], U = VIEW.URL || window.URL, u = '';
+    try { u = U.createObjectURL(file); return await imgFrom(u); } catch (e1) { why.push('blob: ' + ((e1 && e1.message) || e1)); } finally { if (u) { try { U.revokeObjectURL(u); } catch (e) {} } }
+    if (typeof VIEW.createImageBitmap === 'function') { try { return await VIEW.createImageBitmap(file, { imageOrientation: 'from-image' }); } catch (e2) { why.push('bitmap: ' + ((e2 && e2.message) || e2)); } }
+    try { return await imgFrom(await fileDataUrl(file)); } catch (e3) { why.push('data: ' + ((e3 && e3.message) || e3)); }
+    console.log('[狸猫机] 这张图读不出来', file.name, file.type, file.size, why.join('；'));
+    throw new Error('这张图打不开（不是图片，或者浏览器认不出这个格式）');
   }
   function encodeImg(im, kind) {
     var sp = IMG_SPEC[kind], cv = DOC.createElement('canvas'); cv.width = sp.w; cv.height = sp.h;
@@ -3731,7 +3766,7 @@
     }
     throw new Error('这张图压到最小还是太大（' + Math.round(dataBytes(best) / 1024) + 'KB，上限 ' + Math.round(sp.max / 1024) + 'KB），换一张试试');
   }
-  async function pickToData(file, kind) { var im = await loadImgFile(file); return encodeImg(im, kind); }
+  async function pickToData(file, kind) { var im = await loadImgFile(file); try { return encodeImg(im, kind); } finally { if (typeof im.close === 'function') im.close(); } }   // ImageBitmap 用完放掉
   // 存成酒馆的文件：返回 /user/files/…?v=…（换了图地址也变，浏览器不会拿旧图）；传不上去返回 ''
   // owner：文件名里那一段，默认是这张卡（同一张卡的同一个位置换图是覆盖）；我的默认外观传 'mylook'
   async function uploadImg(dataUrl, kind, slot, owner) {
@@ -26921,9 +26956,9 @@
       return;
     }
     var pc = pendingChats();
-    if (pc.length) {
+    if (pc.length || (flushing && generating)) {           // 正在回消息（攒着的已经清掉）：横条留着，「发送中…」能点停下
       var pn = 0; pc.forEach(function (id) { pn += pendingCount(id); });
-      h += '<div class="tk-flush" id="' + NS + '-flush"><span>\u{1F4E8} ' + pc.length + ' 个聊天攒了 ' + pn + ' 条</span><b>' + (generating ? '发送中…' : '一起发 ➤') + '</b></div>';
+      h += '<div class="tk-flush" id="' + NS + '-flush"><span>\u{1F4E8} ' + (pc.length ? pc.length + ' 个聊天攒了 ' + pn + ' 条' : '正在等回复') + '</span><b' + (generating ? ' title="点一下停下">发送中…' : '>一起发 ➤') + '</b></div>';
     }
     var qtag = function (id) {
       var n = pendingCount(id), u = unreadOf(id);
@@ -26960,7 +26995,17 @@
     if (typeof mmFitNav === 'function') mmFitNav(body().querySelector('.tk-nav'));   // 页头挤不下才收「N 个聊天」/ 入口的字
     var mm = $('mm'); if (mm) { mm.addEventListener('click', function () { showScreen('feed', 'moments'); }); mm.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); showScreen('feed', 'moments'); } }); }
     var bk = $('back'); if (bk) bk.addEventListener('click', function () { showScreen('desk'); });
-    var fl = $('flush'); if (fl) fl.addEventListener('click', function () { if (generating) return; fl.querySelector('b').textContent = '发送中…'; flushAll(); });
+    var fl = $('flush'); if (fl) fl.addEventListener('click', function () {
+      if (generating) { flushStopTap(); return; }
+      _flushTapAt = Date.now(); fl.querySelector('b').textContent = '发送中…'; flushAll();
+    });
+  }
+  // 点「发送中…」停下（12-10）：停掉手机正在等的请求，这一轮后面的也不发；刚点完「一起发」的 1.5 秒内不算（连点两下）
+  var _flushTapAt = 0;
+  function flushStopTap() {
+    if (Date.now() - _flushTapAt < 1500) return;
+    _flushStop = true; genStopAll();
+    phoneToast('info', '停下了。没回上的消息还攒着，再点「一起发 ➤」就能重发', phoneName());
   }
 
   // 顶栏（12-02 改）：‹ ＋ 头像 + 名字（点了进资料页，§4b+ renderProfile）＋ 右边一个 ⋯（也是资料页）。
@@ -27388,7 +27433,7 @@
     var chats = pendingChats();
     if (first) chats = [first].concat(chats.filter(function (c) { return c !== first; }));
     if (!chats.length) return;
-    flushing = true;
+    flushing = true; _flushStop = false;
     // 人物小卡（§8d）：这一轮要开口的人里，这个聊天还没小卡的 / 小卡过期的，先合成一次（最多 6 人一批）读设定，再回消息
     try {
       var need = [];
@@ -27396,22 +27441,27 @@
       setBusy(true);
       await ensureCards(need, chats[0]);
     } catch (eC) { console.log('[狸猫机] 读人物设定出错，照常回', eC); }
-    for (var i = 0; i < chats.length; i++) {
-      var id = chats[i];
+    for (var i = 0; i < chats.length && !_flushStop; i++) {
+      var id = chats[i], n0 = pendingCount(id);
       await setPending(id, 0); if (viewing(id)) syncSendBtn(id);
       if (id.indexOf('g_') === 0) await replyGroup(id.slice(2)); else await replyPrivate(id);
+      if (_flushStop && lastIsUser(id)) await setPending(id, n0);   // 点了停下、TA 没回上：攒着的放回去，「一起发 ➤」还能再发
     }
     flushing = false;
+    if (_flushStop && generating) setBusy(false);                  // 停在读人物设定那一步：还没轮到回消息，这里放开
     chats.forEach(function (id) { if (viewing(id)) syncSendBtn(id); });   // 对方回了个空：发完这一刻 ➤ 才变成「让 TA 回」（回的时候还算在发）
     if (currentScreen === 'home') renderHome();
   }
-  var flushing = false;
+  var flushing = false, _flushStop = false;   // _flushStop：这一轮玩家点了「发送中…」停下
 
   // 让 TA 再回一次（12-09 玩家 kiki：「发送消息空回后这个小箭头就发不出去了，只能把最后一条删掉重新发一遍」）：
   //   对方回了个空 / 出错没回 → 最后一句真话是{{user}}说的、这个聊天没攒着的 → ➤ 亮着，点了不加新消息、直接让 TA 回（照 flushAll 的路子）
   //   旁白行、通话行、小游戏里的句子不算「最后一句」，往前找
   function askAgainOk(chatId) {
     if (!chatId || generating || flushing || pendingCount(chatId) > 0) return false;
+    return lastIsUser(chatId);
+  }
+  function lastIsUser(chatId) {
     var h = getHistory(chatId);
     for (var i = h.length - 1; i >= 0; i--) {
       var m = h[i]; if (!m || m.sender === 'system' || m.kind === 'call' || m.g) continue;
@@ -27421,7 +27471,7 @@
   }
   async function askAgain(chatId) {
     if (!askAgainOk(chatId)) return;
-    flushing = true;
+    flushing = true; _flushStop = false;
     try {
       try { setBusy(true); await ensureCards(cardPeopleOf(chatId), chatId); } catch (eC) { console.log('[狸猫机] 读人物设定出错，照常回', eC); }
       if (chatId.indexOf('g_') === 0) await replyGroup(chatId.slice(2)); else await replyPrivate(chatId);
