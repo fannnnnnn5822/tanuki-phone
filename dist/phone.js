@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.22.15';
+  var VERSION = '1.22.16';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -1436,6 +1436,10 @@
   function sizePref() { var n = 100; try { n = Number(VIEW.localStorage.getItem(SIZE_LS)) || 100; } catch (e) {} return SIZE_CHOICES.indexOf(n) >= 0 ? n : 100; }
   function sizeFit() { var k = sizePref() / 100, vp = visibleRect(); if (vp.w > 0 && k > 1) k = Math.max(1, Math.min(k, (vp.w - 32) / 340)); return Math.round(k * 100) / 100; }
   function phoneK() { var p = $('panel'); return p && !p.classList.contains('narrow') ? (parseFloat(p.style.scale) || 1) : 1; }
+  // 手机上全屏（12-10 玩家 fan_zhaoyue：「手机端的话，小手机界面怎么调整到全屏呀？聊天输入框的部分没办法覆盖到」）：
+  //   窄屏默认停在酒馆输入框上面；开了就铺满整块屏幕、盖住输入框，外壳和圆角收掉（刘海、底部横条留安全距离）。存浏览器本地，只这台手机
+  var FULL_LS = 'tanuki_phone_full';
+  function fullPref() { try { return VIEW.localStorage.getItem(FULL_LS) === '1'; } catch (e) { return false; } }
   function visibleRect() {
     var vv = VIEW.visualViewport;
     return { w: vv ? vv.width : (VIEW.innerWidth || 0), h: vv ? vv.height : (VIEW.innerHeight || 0) };
@@ -1555,12 +1559,12 @@
     unsnap();
     p.style.display = 'flex'; shellApply();
     if (isNarrow()) {
-      var vp = visibleRect(), w = Math.min(392, vp.w - 10), top = 6;
-      p.classList.add('narrow'); p.style.scale = ''; p.style.removeProperty('--tk-k');
-      clientPlace(p, (vp.w - w) / 2, top, w, Math.max(360, inputTop() - top - 8));
+      var vp = visibleRect(), full = fullPref(), w = full ? vp.w : Math.min(392, vp.w - 10), top = full ? 0 : 6;
+      p.classList.add('narrow'); p.classList.toggle('full', full); p.style.scale = ''; p.style.removeProperty('--tk-k');
+      clientPlace(p, (vp.w - w) / 2, top, w, full ? vp.h : Math.max(360, inputTop() - top - 8));
       p.style.maxHeight = 'none'; p.style.maxWidth = 'none'; p.style.minHeight = '0';
     } else {
-      p.classList.remove('narrow');
+      p.classList.remove('narrow', 'full');
       clearPlace(p); p.style.maxHeight = ''; p.style.maxWidth = ''; p.style.minHeight = '';
       var sk = sizeFit();
       p.style.scale = sk === 1 ? '' : String(sk); p.style.transformOrigin = sk === 1 ? '' : '100% 100%';
@@ -1794,7 +1798,7 @@
     P + ' .vc-text.show{display:block}',
     P + ' .tk-plus{width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer;flex:none;font-size:22px;color:var(--ink2);transition:transform .2s,background .15s}',
     P + ' .tk-plus:hover{background:rgba(0,0,0,.06)}', P + ' .tk-plus.on{transform:rotate(45deg);background:var(--sky-soft)}',
-    P + ' .tk-more{flex:none;display:none;padding:10px 12px;background:rgba(250,246,238,.96);border-top:1px solid var(--line)}',
+    P + ' .tk-more{flex:0 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;display:none;padding:10px 12px;background:rgba(250,246,238,.96);border-top:1px solid var(--line)}',   // 放不下（上面钉着一局游戏、屏幕矮）就缩、里面上下滑（12-06 wzqyyy：「换个游戏」时最下面那截滑不动）
     P + ' .tk-more.open{display:block}',
     P + ' .tk-more .tk-tabs{display:flex;gap:8px;margin-bottom:8px}',
     P + ' .tk-more .tk-tab{flex:1;height:40px;border-radius:10px;display:flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;font-size:13px;background:#fff;border:1px solid var(--line);color:var(--ink);white-space:nowrap;min-width:0}',
@@ -3024,6 +3028,12 @@
     P + '.tk-shell-otter.narrow{border:0;border-image:none;padding:6px;background:#a9cde3}',
     P + '.tk-shell-otter.narrow::before{display:none}',
     P + '.tk-shell-otter.narrow .tk-screen{border-radius:24px}'
+  );
+  // 手机上全屏（fullPref）：放在所有外壳的窄屏样式后面，同样的权重靠后的说了算——不管穿哪套壳，都收成没有边框、没有圆角
+  APP_CSS.push(
+    P + '.narrow.full{border:0;border-image:none;border-radius:0;box-shadow:none;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}',
+    P + '.narrow.full::before,' + P + '.narrow.full::after{display:none}',
+    P + '.narrow.full .tk-screen{border-radius:0}', P + '.narrow.full .tk-notch{display:none}'   // 真手机自己有刘海，假的听筒条不画；底下那条横杠能点着合上，留着
   );
   function floorFontLoad(sk) {
     var u = FLOOR_FONT[sk]; if (!u) return;
@@ -26854,7 +26864,10 @@
           '<p>不显示的话，就用输入栏上的「' + esc(BTN) + '」按钮开关手机；剧情里来的消息一直画成正文里的气泡，不开手机也看得见。这一项对所有卡都一样。</p>' +
           '<div class="tk-pills"><span class="tk-pill' + (c.ball !== false ? ' on' : '') + '" id="' + NS + '-ball-on">显示</span><span class="tk-pill' + (c.ball === false ? ' on' : '') + '" id="' + NS + '-ball-off">不显示，只用「' + esc(BTN) + '」按钮</span></div>' +
         '</div>' +
-        (isNarrow() ? '' : '<div class="tk-card"><h3>手机大小</h3>' +
+        (isNarrow() ? '<div class="tk-card"><h3>全屏</h3>' +
+          '<p>开了以后，手机铺满整块屏幕，盖住酒馆的输入框。</p><p>右上角 ✕ 合上手机。只记在这台手机上。</p>' +
+          '<div class="tk-pills" id="' + NS + '-full"><span class="tk-pill' + (fullPref() ? '' : ' on') + '" data-v="0">留出输入框</span><span class="tk-pill' + (fullPref() ? ' on' : '') + '" data-v="1">全屏</span></div></div>'
+          : '<div class="tk-card"><h3>手机大小</h3>' +
           '<p>平板、电脑上看着小，就放大一点：字、气泡、按钮一起变大。只存在这台浏览器里，平板和电脑各调各的；手机上本来就铺满屏幕，不用调。</p>' +
           '<div class="tk-pills" id="' + NS + '-size">' + SIZE_CHOICES.map(function (n) { return '<span class="tk-pill' + (sizePref() === n ? ' on' : '') + '" data-v="' + n + '">' + n + '%</span>'; }).join('') + '</div>' +
           '<p class="tk-hint" id="' + NS + '-sizenote" hidden></p></div>') +
@@ -26963,6 +26976,14 @@
         try { VIEW.localStorage.setItem(SIZE_LS, pl.dataset.v); } catch (e) {}
         szb.querySelectorAll('.tk-pill').forEach(function (q) { q.classList.toggle('on', q === pl); });
         setOpen(true, true); szNote();
+      });
+    });
+    var fub = $('full');
+    if (fub) fub.querySelectorAll('.tk-pill').forEach(function (pl) {
+      pl.addEventListener('click', function () {
+        try { VIEW.localStorage.setItem(FULL_LS, pl.dataset.v); } catch (e) {}
+        fub.querySelectorAll('.tk-pill').forEach(function (q) { q.classList.toggle('on', q === pl); });
+        setOpen(true, true);
       });
     });
     szNote();
