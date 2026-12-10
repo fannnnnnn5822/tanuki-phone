@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.22.17';
+  var VERSION = '1.22.18';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -1761,7 +1761,7 @@
     P + ' textarea.tk-in:focus{border-color:var(--sky)}',
     P + ' .tk-send{width:34px;height:34px;border-radius:50%;background:linear-gradient(135deg,#7BAFD4,#5B93D6);color:#fff;display:flex;align-items:center;justify-content:center;',
     'cursor:pointer;flex:none;font-size:15px;box-shadow:0 2px 6px rgba(91,147,214,.35);transition:transform .15s,opacity .15s}',
-    P + ' .tk-send:hover{transform:scale(1.06)}', P + ' .tk-send.busy{opacity:.45;pointer-events:none}',
+    P + ' .tk-send:hover{transform:scale(1.06)}', P + ' .tk-send.busy{opacity:.45;cursor:default;transform:none}',   // 灰着也接点击：私聊 / 群聊说一句在等（busyTap），别的页自己的 generating 判断照旧不理
     P + ' .tk-send{position:relative}',
     P + ' .tk-send.has{animation:' + NS + '-nudge 1.6s ease-in-out infinite}',
     P + ' .tk-send.ask{animation:none}', P + ' .tk-send.ask::after{display:none}',   // 让 TA 回：和攒着时一样亮，不晃、不带数字
@@ -27569,8 +27569,16 @@
     } finally { flushing = false; if (generating) setBusy(false); }
     if (viewing(chatId)) syncSendBtn(chatId);
   }
+  // 等回复时点灰着的 ➤（12-10 白桃桃：「绿色按钮按了完全没反应」）：说一句在等、等多久、怎么停；连点两秒内只说一次
+  var _busyTapAt = 0;
+  function busyTap() {
+    if (Date.now() - _busyTapAt < 2000) return;
+    _busyTapAt = Date.now();
+    var m = Math.max(1, Math.round(genMaxMs() / 60000));
+    phoneToast('info', flushing ? '还在等 AI 回上一轮，最多等 ' + m + ' 分钟。不想等就点上面的「发送中…」，攒着的消息不会丢' : '还在等 AI 回，最多等 ' + m + ' 分钟，回完再发', phoneName());
+  }
   async function sendPrivate(cid) {
-    if (generating) return;
+    if (generating) return busyTap();
     await queueText(cid);
     if (!pendingChats().length) return askAgain(cid);
     await flushAll(cid);
@@ -27615,7 +27623,7 @@
   }
 
   async function sendGroup(gid) {
-    if (generating) return;
+    if (generating) return busyTap();
     var chatId = 'g_' + gid;
     await queueText(chatId);
     if (!pendingChats().length) return askAgain(chatId);
