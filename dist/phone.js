@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.22.18';
+  var VERSION = '1.22.19';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -1550,6 +1550,18 @@
     clientPlace(b, vp.w - 66, inputTop() - 124, 56, 56);
     snapSoon(3000);
   }
+  // 状态栏那一截有多高（报错 #4，12-09 苹果 15：酒馆加到主屏幕当 app 用时页面铺到状态栏底下，顶上那一截点了归系统，手机的 ✕ 点不到）。
+  // 酒馆页面是 viewport-fit=cover，所以 env(safe-area-inset-top) 量得到；浏览器里开、电脑上都是 0。全屏那种用样式里的 padding 让开。
+  function safeTop(doc) {
+    try {
+      var d = doc.createElement('div');
+      d.style.cssText = 'position:fixed;top:0;left:0;width:0;height:0;visibility:hidden;pointer-events:none;padding-top:env(safe-area-inset-top,0px)';
+      doc.body.appendChild(d);
+      var v = parseFloat(doc.defaultView.getComputedStyle(d).paddingTop) || 0;
+      d.remove();
+      return v;
+    } catch (e) { return 0; }
+  }
   function setOpen(open, layoutOnly) {
     var p = $('panel'), b = $('ball'); if (!p) return;
     phoneOpen = !!open;
@@ -1559,7 +1571,7 @@
     unsnap();
     p.style.display = 'flex'; shellApply();
     if (isNarrow()) {
-      var vp = visibleRect(), full = fullPref(), w = full ? vp.w : Math.min(392, vp.w - 10), top = full ? 0 : 6;
+      var vp = visibleRect(), full = fullPref(), w = full ? vp.w : Math.min(392, vp.w - 10), top = full ? 0 : Math.max(6, safeTop(p.ownerDocument) + 4);
       p.classList.add('narrow'); p.classList.toggle('full', full); p.style.scale = ''; p.style.removeProperty('--tk-k');
       clientPlace(p, (vp.w - w) / 2, top, w, full ? vp.h : Math.max(360, inputTop() - top - 8));
       p.style.maxHeight = 'none'; p.style.maxWidth = 'none'; p.style.minHeight = '0';
