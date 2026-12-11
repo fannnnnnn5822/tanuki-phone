@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.22.25';
+  var VERSION = '1.22.26';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -67,11 +67,13 @@
   var SCRIPT_REPO = 'fannnnnnn5822/tanuki-phone';
   var SCRIPT_REF = '';
   try { var _lr = window.__TANUKI_PHONE_REF__; if (_lr && /^[A-Za-z0-9._-]{4,60}$/.test(String(_lr))) SCRIPT_REF = String(_lr); } catch (e) {}
-  // ─── 表情包的备份仓库：catbox 挂了从这里拿（jsDelivr）───
-  // 备份现在还在霖州手机的仓库里（固定提交号）；哪天搬进狸猫机自己的仓库（STICKER_REPO 换成 SCRIPT_REPO），就跟着脚本的提交号走
+  // ─── 老的那 88 张表情包放在哪：霖州手机的仓库（固定提交号），走 jsDelivr；catbox 排第二 ───
+  // 12-11 玩家报错「char 发来的表情包都只显示字，没有图片」：以前先拿 catbox，备份指着 41de1d8——那个提交里没有 stickers/，备份全是 404；
+  //   国内连不上 catbox 的人就只剩名字。换成真有表情包的 3740333，先走 testingcf（和头像、图标包、在线版加载器同一个顺序），再 catbox，再 fastly。
+  // 哪天搬进狸猫机自己的仓库（STICKER_REPO 换成 SCRIPT_REPO），就跟着脚本的提交号走
   // 壁纸默认用这张卡的封面，作者 / 玩家也能贴链接；都没有就是屏幕自带的渐变，不再从远端拉图。
   var STICKER_REPO = 'fannnnnnn5822/linzhou-phone';
-  var STICKER_REF = STICKER_REPO === SCRIPT_REPO && SCRIPT_REF ? SCRIPT_REF : '41de1d84f16d485216a3c54416fb6778c064d905';
+  var STICKER_REF = STICKER_REPO === SCRIPT_REPO && SCRIPT_REF ? SCRIPT_REF : '37403333c3d2beb470f6126bcdde846d1f23a8f9';
 
   // ══════════════════════════════════════
   //  §1  角色 · 群聊 · 表情包
@@ -375,16 +377,17 @@
       });
     } catch (e) {}
   }
-  // 表情包：主源 catbox，挂了自动换仓库里的备份（同一提交号）
+  // 表情包：老的 88 张先拿仓库里的（testingcf），拿不到换 catbox，再换 fastly（见 STICKER_REF 上面）
   function stickerImg(name, extra) {
     var f = STICKERS[name]; if (!f) return '';
     if (/^tp:/.test(f)) {   // 狸猫机自己仓库里的（stickers/），跟着脚本的提交号；第一个域名拿不到换下一个
       var u0 = 'https://' + AVD_HOSTS[0] + '/gh/' + SCRIPT_REPO + '@' + (SCRIPT_REF || 'main') + '/stickers/' + f.slice(3), u1 = u0.replace(AVD_HOSTS[0], AVD_HOSTS[1]);
       return '<img src="' + esc(u0) + '" alt="' + esc(name) + '" loading="lazy" ' + (extra || '') + ' onerror="if(!this.dataset.fb){this.dataset.fb=1;this.src=\'' + u1 + '\'}">';
     }
-    var fb = 'https://cdn.jsdelivr.net/gh/' + STICKER_REPO + '@' + STICKER_REF + '/stickers/' + f;
-    return '<img src="' + catUrl(f) + '" alt="' + esc(name) + '" loading="lazy" ' + (extra || '') +
-      ' onerror="if(!this.dataset.fb){this.dataset.fb=1;this.src=\'' + fb + '\'}">';
+    var gh = function (h) { return 'https://' + h + '/gh/' + STICKER_REPO + '@' + STICKER_REF + '/stickers/' + f; };
+    var next = [catUrl(f), gh(AVD_HOSTS[1])];
+    return '<img src="' + esc(gh(AVD_HOSTS[0])) + '" alt="' + esc(name) + '" loading="lazy" ' + (extra || '') +
+      ' onerror="var n=+(this.dataset.fb||0),L=[\'' + next.join('\',\'') + '\'];if(n<L.length){this.dataset.fb=n+1;this.src=L[n]}">';
   }
   function msgAv(a) { return /^data:/i.test(String(a || '')) ? '' : a; }
   // 聊天气泡旁边的小头像（各 app 自己画聊天时用）：有图用图；没图是名字的第一个字，底色是这个人的颜色；自己那边是空的（样式藏起来）
@@ -831,6 +834,21 @@
     if (cfg.model) api.model = cfg.model.trim();
     if (cfg.temperature !== '' && !isNaN(cfg.temperature)) api.temperature = Number(cfg.temperature);
     return Object.keys(api).length ? api : null;
+  }
+  // ─── 手机专用 API 存几套（12-11 玩家许愿「多加一些可以保存的存档，方便一键换模型」，Fan「Api 存好几套可以」）───
+  //   存在这台浏览器（tanuki_phone_apis，和密钥现在存的地方一样：不进卡、不进聊天，导出手机记录也不带）。
+  //   名字自动起「模型 · 网站」；同一个地址 + 模型 + 接口类型再存一次＝换掉旧的那套（密钥换了也跟着换）
+  var APIS_LS = 'tanuki_phone_apis', APIS_MAX = 12;
+  function apisAll() { try { var a = JSON.parse(VIEW.localStorage.getItem(APIS_LS) || '[]'); return Array.isArray(a) ? a.filter(function (x) { return x && x.apiurl; }) : []; } catch (e) { return []; } }
+  function apisWrite(a) { try { VIEW.localStorage.setItem(APIS_LS, JSON.stringify(a.slice(0, APIS_MAX))); } catch (e) {} }
+  function apiSlot(x) { return [x.apiurl || '', x.model || '', x.source || 'openai'].join('\n'); }
+  function apiName(x) { var h = String(x.apiurl || ''); try { h = new URL(h).hostname.replace(/^(www|api)\./, ''); } catch (e) {} return (x.model || '默认模型') + ' · ' + h; }
+  function apisHtml(c) {
+    var cur = String(c.apiurl || '').trim() ? c : null;
+    return '<span class="tk-pill' + (cur ? '' : ' on') + '" data-ap="-1">酒馆接的模型</span>' + apisAll().map(function (x, i) {
+      var on = cur && apiSlot(x) === apiSlot(cur) && (x.key || '') === (cur.key || '');
+      return '<span class="tk-pill tk-ap' + (on ? ' on' : '') + '" data-ap="' + i + '" title="' + esc(x.apiurl) + '"><i class="tk-apn">' + esc(apiName(x)) + '</i><b class="tk-apx" data-apx="' + i + '" title="删掉这一套">×</b></span>';
+    }).join('');
   }
 
   // ─── 跟着玩家的预设走 ───
@@ -1813,6 +1831,9 @@
 
   var B = '#' + NS + '-ball', P = '#' + NS + '-panel';
   var CSS = [
+    // 酒馆给页面上每个元素都加文字阴影（style.css：* { text-shadow: 0 0 calc(var(--shadowWidth) * 1px) var(--SmartThemeShadowColor) }，默认 2px 半透明黑，主题里能调粗调深）——
+    //   手机里深色的字外面裹一圈黑雾，12-11 monicaaa：「为什么我的字看起来都糊糊的」。手机自己的元素一律不要；手机自己写了阴影的（桌面图标的字、时钟…）选择器更具体，照旧
+    '[id^="' + NS + '-"],[id^="' + NS + '-"] *{text-shadow:none}',
     /* ── 悬浮球：往左歪的小手机，屏幕里是这张卡的封面（设计稿 悬浮球预览-通用版.html；无底盘，只留物件 + 投影）──
        状态：待机 / .lit 有未读（红点、星星、屏幕亮起弹通知、挂件晃快）/ .open 手机开着（屏幕熄掉、小月亮、光圈变暗）/ .snap-l .snap-r 贴边半藏 */
     B + '{position:fixed;right:24px;bottom:30px;width:56px;height:56px;box-sizing:border-box;z-index:2147483600;',
@@ -1965,8 +1986,8 @@
     P + ' .tk-inbar{flex:none;display:flex;align-items:flex-end;gap:8px;padding:8px 10px 8px;background:var(--paper);border-top:1px solid var(--line);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}',
     P + ' .tk-ib{width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer;flex:none;font-size:19px;transition:background .15s}',
     P + ' .tk-ib:hover{background:rgba(0,0,0,.06)}', P + ' .tk-ib.on{background:var(--sky-soft)}',
-    P + ' textarea.tk-in{flex:1;min-height:34px;max-height:96px;padding:7px 12px;border:1px solid var(--line);border-radius:17px;background:#fff;color:var(--ink);',
-    'font-size:13.5px;line-height:1.4;resize:none;outline:none;font-family:inherit;-webkit-text-fill-color:var(--ink);color-scheme:only light}',
+    P + ' textarea.tk-in{flex:1;min-height:34px;max-height:96px;padding:7px 12px;border:1px solid var(--line);border-radius:17px;background:#fff!important;color:var(--ink)!important;',
+    'font-size:13.5px;line-height:1.4;resize:none;outline:none;font-family:inherit;-webkit-text-fill-color:var(--ink)!important;color-scheme:only light}',
     P + ' textarea.tk-in:focus{border-color:var(--sky)}',
     P + ' .tk-send{width:34px;height:34px;border-radius:50%;background:linear-gradient(135deg,#7BAFD4,#5B93D6);color:#fff;display:flex;align-items:center;justify-content:center;',
     'cursor:pointer;flex:none;font-size:15px;box-shadow:0 2px 6px rgba(91,147,214,.35);transition:transform .15s,opacity .15s}',
@@ -2014,7 +2035,7 @@
     P + '.narrow .tk-more .tk-tabs{gap:5px}', P + '.narrow .tk-more .tk-tab{font-size:12px;gap:3px;padding:0 2px}',   // 五个标签（红包 / 语音 / 照片 / 玩游戏 / 通话）竖屏一行放下
     P + ' .tk-more .tk-tab.on{border-color:var(--sky);background:var(--sky-soft)}',
     P + ' .tk-more .tk-form{display:none;flex-direction:column;gap:6px}', P + ' .tk-more .tk-form.on{display:flex}',
-    P + ' .tk-more input,' + P + ' .tk-more textarea{height:34px;padding:0 10px;border:1px solid var(--line);border-radius:9px;background:#fff;color:var(--ink);font-size:13px;font-family:inherit;outline:none;-webkit-text-fill-color:var(--ink);color-scheme:only light;width:100%}',
+    P + ' .tk-more input,' + P + ' .tk-more textarea{height:34px;padding:0 10px;border:1px solid var(--line);border-radius:9px;background:#fff!important;color:var(--ink)!important;font-size:13px;font-family:inherit;outline:none;-webkit-text-fill-color:var(--ink)!important;color-scheme:only light;width:100%}',
     P + ' .tk-more textarea{height:56px;padding:7px 10px;resize:none}',
     P + ' .tk-more .tk-go{height:36px;border-radius:10px;border:0;cursor:pointer;font-size:13px;font-family:inherit;color:#fff;background:linear-gradient(135deg,#F7734F,#E2432E)}',
     P + ' .tk-more .tk-go.vc{background:linear-gradient(135deg,#7BAFD4,#5B93D6)}',
@@ -2029,12 +2050,15 @@
     P + ' .tk-card p{margin:0;font-size:11px;color:var(--ink3);line-height:1.5}',
     P + ' .tk-f{display:flex;flex-direction:column;gap:3px}',
     P + ' .tk-f label{font-size:11px;color:var(--ink2)}',
-    P + ' .tk-f input{height:32px;padding:0 10px;border:1px solid var(--line);border-radius:9px;background:#fff;color:var(--ink);font-size:13px;font-family:inherit;outline:none;',
-    '-webkit-text-fill-color:var(--ink);color-scheme:only light;width:100%}',
+    P + ' .tk-f input{height:32px;padding:0 10px;border:1px solid var(--line);border-radius:9px;background:#fff!important;color:var(--ink)!important;font-size:13px;font-family:inherit;outline:none;',
+    '-webkit-text-fill-color:var(--ink)!important;color-scheme:only light;width:100%}',
     P + ' .tk-f input:focus{border-color:var(--sky)}',
     P + ' .tk-pills{display:flex;flex-wrap:wrap;gap:6px}',
     P + ' .tk-pill{padding:5px 11px;border-radius:999px;font-size:12px;cursor:pointer;background:#fff;border:1px solid var(--line);color:var(--ink2);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
     P + ' .tk-pill.on{background:var(--sky);border-color:var(--sky);color:#fff}',
+    // 手机专用 API 存好的几套（12-11）：名字太长省略号，× 一直露着
+    P + ' .tk-ap{display:inline-flex;align-items:center}', P + ' .tk-apn{font-style:normal;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}',
+    P + ' .tk-apx{flex:none;margin:0 -4px 0 7px;padding:0 3px;font-weight:400;opacity:.5}', P + ' .tk-apx:hover{opacity:1}',
     P + ' .tk-btns{display:flex;gap:8px;flex-wrap:wrap}',
     P + ' .tk-btn{flex:1;min-width:90px;height:34px;border-radius:10px;border:1px solid var(--line);background:#fff;color:var(--ink);font-size:13px;cursor:pointer;',
     'display:flex;align-items:center;justify-content:center;font-family:inherit}',
@@ -2463,8 +2487,8 @@
     ppInfoFill();
   }
   APP_CSS.push(
-    P + ' .tk-f select{height:32px;padding:0 8px;border:1px solid var(--line);border-radius:9px;background:#fff;color:var(--ink);font-size:13px;font-family:inherit;outline:none;width:100%;max-width:100%;',
-    '-webkit-text-fill-color:var(--ink);color-scheme:only light;text-overflow:ellipsis}',
+    P + ' .tk-f select{height:32px;padding:0 8px;border:1px solid var(--line);border-radius:9px;background:#fff!important;color:var(--ink)!important;font-size:13px;font-family:inherit;outline:none;width:100%;max-width:100%;',
+    '-webkit-text-fill-color:var(--ink)!important;color-scheme:only light;text-overflow:ellipsis}',
     P + ' .tk-f select:focus{border-color:var(--sky)}', P + ' .tk-f select:disabled{opacity:.55}',
     P + ' .tk-ppcard .tk-f textarea{margin-top:5px}',
     P + ' .tk-ppcard{min-width:0;max-width:100%;flex-shrink:0}',
@@ -3131,10 +3155,10 @@
     // 12-08 补：聊天页底下的输入框原来是纯白、「我」的默认头像原来是浅蓝方块，在液晶屏上太扎眼——
     //   输入框换液晶浅色底 + 墨绿字 + 墨绿细边（WhatsApp / LINE 的圆框在外面那层 .tk-field 上，里面的输入框透明）；
     //   我的默认头像（没头像时的首字）换墨绿底浅色字，和正文那边的圆片头像一个意思。挂在外壳上：这几样是屏幕的颜色，穿整套时一定在
-    P + '.tk-shell-olive_lcd .tk-screen.tk-cs .tk-inbar textarea.tk-in{background:#cbd099;color:#303a17;border:1px solid #414b20;caret-color:#303a17}',
+    P + '.tk-shell-olive_lcd .tk-screen.tk-cs .tk-inbar textarea.tk-in{background:#cbd099!important;color:#303a17!important;border:1px solid #414b20;caret-color:#303a17}',
     P + '.tk-shell-olive_lcd .tk-screen.tk-cs .tk-inbar textarea.tk-in::placeholder{color:rgba(48,58,23,.58)}',
     P + '.tk-shell-olive_lcd.tk-wa .tk-screen.tk-cs .tk-inbar .tk-field,' + P + '.tk-shell-olive_lcd.tk-ln .tk-screen.tk-cs .tk-inbar .tk-field{background:#cbd099;border:1px solid #414b20;box-shadow:none}',
-    P + '.tk-shell-olive_lcd.tk-wa .tk-screen.tk-cs .tk-inbar .tk-field textarea.tk-in,' + P + '.tk-shell-olive_lcd.tk-ln .tk-screen.tk-cs .tk-inbar .tk-field textarea.tk-in{background:transparent;border:0}',
+    P + '.tk-shell-olive_lcd.tk-wa .tk-screen.tk-cs .tk-inbar .tk-field textarea.tk-in,' + P + '.tk-shell-olive_lcd.tk-ln .tk-screen.tk-cs .tk-inbar .tk-field textarea.tk-in{background:transparent!important;border:0}',
     P + '.tk-shell-olive_lcd .tk-screen.tk-cs .tk-ma.tk-mine.ini{background:#414b20;color:#e4e8b8}'
   );
   // 蓝裙绒草（12-08 jackkang 老师投稿，照老师的 foxtail_ribbon.css）：奶油黄 / 雾霾蓝格子的手绘一套。原图 PNG → webp：框、底纹、尾巴无损（九宫格要和切片对得上、底纹要无缝），
@@ -5336,8 +5360,8 @@
     P + ' .tk-av.ini,' + P + ' .tk-ma.ini{color:#fff;font-weight:600;display:flex;align-items:center;justify-content:center;text-shadow:0 1px 1px rgba(0,0,0,.18)}',
     P + ' .tk-av.ini{font-size:17px}', P + ' .tk-ma.ini{font-size:13px}',
     P + ' .tk-sw{display:inline-block;width:14px;height:14px;border-radius:50%;vertical-align:-2px;box-shadow:0 0 0 1px rgba(0,0,0,.15)}',
-    P + ' .tk-f textarea{min-height:64px;padding:7px 10px;border:1px solid var(--line);border-radius:9px;background:#fff;color:var(--ink);font-size:13px;font-family:inherit;line-height:1.45;outline:none;resize:vertical;',
-    '-webkit-text-fill-color:var(--ink);color-scheme:only light;width:100%}',
+    P + ' .tk-f textarea{min-height:64px;padding:7px 10px;border:1px solid var(--line);border-radius:9px;background:#fff!important;color:var(--ink)!important;font-size:13px;font-family:inherit;line-height:1.45;outline:none;resize:vertical;',
+    '-webkit-text-fill-color:var(--ink)!important;color-scheme:only light;width:100%}',
     P + ' .tk-f textarea:focus{border-color:var(--sky)}',
     P + ' .tk-f input::placeholder,' + P + ' .tk-f textarea::placeholder{color:var(--ink3);-webkit-text-fill-color:var(--ink3);opacity:1}',
     P + ' .tk-hint,' + P + ' .tk-card p.tk-hint{font-size:10.5px;color:var(--ink3);margin:0;line-height:1.5}',
@@ -6123,7 +6147,7 @@
     ['📨', '剧情里有人给你发消息，手机也收得到（「正文消息写入手机」）；不想要就在 设置 → 正文联动 里关掉。'],
     ['📷', '正文里选中一段字，旁边会浮出「📷 拍下来」，画成照片放进「相册」（先在 设置 → 画图 填一个画图服务的密钥）。'],
     ['↩️', '想回某一句话：长按那条消息（电脑上右键），点「引用」，再打字发出去。'],
-    ['🔑', '不想占正文的额度：设置 →「手机专用 API」填一套便宜的。'],
+    ['🔑', '不想占正文的额度：设置 →「手机专用 API」填一套便宜的；填好点「存成一套」，存几套以后点一下就换。'],
     ['🧭', '手机拖丢了：长按悬浮球，或者点「' + BTN + '」按钮，它会回到原位。'],
     ['🙈', '这张卡不想要手机：设置 →「这张卡关掉手机」。']
   ];
@@ -9893,8 +9917,8 @@
     // 发帖页
     P + ' .fd-form{display:flex;flex-direction:column;gap:8px}',
     P + ' .fd-form label{font-size:11px;color:var(--ink2);margin-bottom:-4px}',
-    P + ' .fd-form input,' + P + ' .fd-form textarea{width:100%;height:34px;padding:0 10px;border:1px solid var(--line);border-radius:9px;background:#fff;color:var(--ink);font-size:13px;font-family:inherit;outline:none;',
-    '-webkit-text-fill-color:var(--ink);color-scheme:only light}',
+    P + ' .fd-form input,' + P + ' .fd-form textarea{width:100%;height:34px;padding:0 10px;border:1px solid var(--line);border-radius:9px;background:#fff!important;color:var(--ink)!important;font-size:13px;font-family:inherit;outline:none;',
+    '-webkit-text-fill-color:var(--ink)!important;color-scheme:only light}',
     P + ' .fd-form textarea{height:120px;padding:8px 10px;line-height:1.55;resize:none}',
     P + ' .fd-form input:focus,' + P + ' .fd-form textarea:focus{border-color:var(--fd-acc)}',
     P + ' .fd-form .fd-tip{margin:0;font-size:11px;line-height:1.55;color:var(--ink3)}',
@@ -12232,7 +12256,7 @@
     P + ' .gm-cp-go{height:36px;border-radius:10px;border:0;cursor:pointer;font-size:13px;font-family:inherit;color:#fff;background:var(--sky)}',
     P + ' .gm-cp-busy{display:flex;align-items:center;gap:8px;font-size:12px;line-height:1.5;color:var(--ink)}', P + ' .gm-cp-busy span{flex:1;min-width:0}',
     P + ' .tk-inbar .gm-picins{font-size:17px}',
-    P + ' textarea.tk-in:disabled{background:rgba(255,255,255,.6);cursor:not-allowed}',
+    P + ' textarea.tk-in:disabled{background:rgba(255,255,255,.6)!important;cursor:not-allowed}',
     // SD 原样（vg-* → gm-*）：棋盘 / 面板 / 账单小票 / 牌 / 猜词卡片 / 快捷问题；卡片底色换成手机的珍珠白
     P + ' .gm-board{margin:0 6px 8px;padding:8px 8px 7px;border-radius:14px;background:#fff;border:1px solid var(--line);box-shadow:0 2px 10px rgba(0,0,0,.06);box-sizing:border-box;color:var(--ink)}',
     P + ' .gm-bh,' + P + ' .gm-bf{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:12px}',
@@ -21335,7 +21359,7 @@
       // 按钮间距 7 → 6、框里左右 10 → 8，多出 7px，一行放得下
       W + ' .tk-inbar{gap:6px;padding-left:9px;padding-right:9px}',
       W + ' .tk-field{display:contents}',
-      W + ' .tk-inbar textarea.tk-in{order:1;min-height:38px;padding:9px 8px;border:0;border-radius:5px;background:#fff;font-size:14.5px}',
+      W + ' .tk-inbar textarea.tk-in{order:1;min-height:38px;padding:9px 8px;border:0;border-radius:5px;background:#fff!important;font-size:14.5px}',
       W + ' .tk-inbar .gm-picins{order:0}',
       W + ' .tk-inbar .tk-stkb{order:2;width:32px;height:38px}',
       W + ' .tk-inbar .tk-plus{order:3;width:32px;height:38px}',
@@ -21388,7 +21412,7 @@
       A + ' .tk-inbar{gap:7px;padding-top:6px}',
       A + ' .tk-inbar .tk-plus{width:38px;height:38px;background:#fff;box-shadow:0 1px 3px rgba(11,20,26,.16),0 0 0 .5px rgba(11,20,26,.06)}',
       A + ' .tk-inbar .tk-field{background:#fff;border-radius:19px;padding-right:3px;box-shadow:0 1px 3px rgba(11,20,26,.16),0 0 0 .5px rgba(11,20,26,.06)}',
-      A + ' .tk-inbar .tk-field textarea.tk-in{min-height:38px;padding:9px 4px 9px 14px;border:0;border-radius:19px;background:transparent;font-size:14.5px}',
+      A + ' .tk-inbar .tk-field textarea.tk-in{min-height:38px;padding:9px 4px 9px 14px;border:0;border-radius:19px;background:transparent!important;font-size:14.5px}',
       A + ' .tk-inbar .tk-stkb{width:32px;height:38px;border-radius:0}',
       A + ' .tk-inbar .tk-stkb .ti-smile{display:none}', A + ' .tk-inbar .tk-stkb .ti-stk{display:block;width:22px;height:22px}',
       A + ' .tk-inbar .tk-send{width:38px;height:38px;background:#1DAA61;box-shadow:none}', A + ' .tk-inbar:has(textarea.tk-in:placeholder-shown) .tk-send:not(.has){background:none;color:#A3ABAF}',
@@ -21427,7 +21451,7 @@
       L + ' .tk-inbar{gap:4px;padding-left:4px;border-top-color:rgba(0,0,0,.06)}',
       L + ' .tk-inbar .tk-plus{width:36px;height:36px;color:#1E1E1E}',
       L + ' .tk-inbar .tk-field{background:#F0F1F3;border-radius:18px}',
-      L + ' .tk-inbar .tk-field textarea.tk-in{min-height:36px;padding:8px 2px 8px 14px;border:0;border-radius:18px;background:transparent;font-size:14.5px}',
+      L + ' .tk-inbar .tk-field textarea.tk-in{min-height:36px;padding:8px 2px 8px 14px;border:0;border-radius:18px;background:transparent!important;font-size:14.5px}',
       L + ' .tk-inbar .tk-stkb{width:34px;height:36px;color:#6B6F76}', L + ' .tk-inbar .tk-stkb .ti{width:23px;height:23px}',
       L + ' .tk-inbar .tk-send{width:36px;height:36px;background:none;color:#06C755;box-shadow:none}', L + ' .tk-inbar .tk-send .ti{width:23px;height:23px}',
       L + ' .tk-inbar .tk-send.busy{color:#9aa0a6}',
@@ -27678,6 +27702,7 @@
         phoneCardHtml() +
         '<div class="tk-card"><h3>手机专用 API</h3>' +
           '<p>留空 = 用酒馆当前接的模型。填了就走这里，手机聊天不占正文的额度。</p>' +
+          '<div class="tk-f"><label>存好的几套 <small>点一下就换过去；填好一套点下面的「存成一套」</small></label><div class="tk-pills" id="' + NS + '-apis">' + apisHtml(c) + '</div></div>' +
           '<div class="tk-f"><label>API 地址</label><input id="' + NS + '-f-url" placeholder="https://api.example.com/v1" value="' + esc(c.apiurl || '') + '" autocomplete="off" name="tk-api-url"></div>' +
           '<div class="tk-f"><label>密钥</label><input id="' + NS + '-f-key" type="password" placeholder="sk-…" value="' + esc(c.key || '') + '" autocomplete="new-password" name="tk-api-key"></div>' +
           '<div class="tk-f"><label>接口类型</label><div class="tk-pills" id="' + NS + '-f-src">' +
@@ -27685,7 +27710,7 @@
           '</div></div>' +
           '<div class="tk-f"><label>模型</label><input id="' + NS + '-f-model" placeholder="留空用默认" value="' + esc(c.model || '') + '" autocomplete="off" name="tk-api-model"></div>' +
           '<div class="tk-pills" id="' + NS + '-f-models"></div>' +
-          '<div class="tk-btns"><button class="tk-btn" id="' + NS + '-b-models">获取模型列表</button><button class="tk-btn pri" id="' + NS + '-b-save">保存</button></div>' +
+          '<div class="tk-btns"><button class="tk-btn" id="' + NS + '-b-models">获取模型列表</button><button class="tk-btn" id="' + NS + '-b-apisave">存成一套</button><button class="tk-btn pri" id="' + NS + '-b-save">保存</button></div>' +
           '<div class="tk-note" id="' + NS + '-note"></div>' +
           '<div class="tk-btns"><button class="tk-btn" id="' + NS + '-b-check">检查一下能不能用</button></div>' +
           '<p class="tk-hint">发一句很短的话，走手机平时找 AI 的同一条路，看看手机在你现在的 AI 和预设下能不能用；不对劲时告诉你哪里不对。消耗 1 次回复。</p>' +
@@ -27739,7 +27764,30 @@
         source: on ? on.dataset.v : 'openai', temperature: DEFAULT_CFG.temperature, inject: cfg.inject !== false, floor: cfg.floor !== false, plotN: plotN(), plotV: 2 });
     }
     function note(t, cls) { var n = $('note'); n.textContent = t; n.className = 'tk-note ' + (cls || ''); }
-    $('b-save').addEventListener('click', function () { saveCfg(readForm()); note('已保存', 'ok'); });
+    $('b-save').addEventListener('click', function () { saveCfg(readForm()); apisPaint(); note('已保存', 'ok'); });
+    // 存好的几套（12-11）：点一下＝填进表单并保存；× 删掉那一套（现在用的设置不动）；「存成一套」＝把表单里这套存起来并用上
+    function apisPaint() { var box = $('apis'); if (box) box.innerHTML = apisHtml(cfg); }
+    $('apis').addEventListener('click', function (e) {
+      var a = apisAll(), x = e.target.closest('[data-apx]');
+      if (x) {
+        e.stopPropagation(); var j = +x.dataset.apx, it0 = a[j]; if (!it0) return;
+        if (!phoneConfirm('删掉「' + apiName(it0) + '」这一套？\n只删存着的这一套，现在用的设置不动。')) return;
+        a.splice(j, 1); apisWrite(a); apisPaint(); note('删掉了', 'ok'); return;
+      }
+      var p = e.target.closest('[data-ap]'); if (!p) return;
+      var i = +p.dataset.ap, it = i >= 0 ? a[i] : { apiurl: '', key: '', model: '', source: 'openai' }; if (!it) return;
+      $('f-url').value = it.apiurl || ''; $('f-key').value = it.key || ''; $('f-model').value = it.model || '';
+      srcBox.querySelectorAll('.tk-pill').forEach(function (q) { q.classList.toggle('on', q.dataset.v === (it.source || 'openai')); });
+      saveCfg(readForm()); apisPaint();
+      note(i >= 0 ? '换成「' + apiName(it) + '」了' : '换回酒馆接的模型了', 'ok');
+    });
+    $('b-apisave').addEventListener('click', function () {
+      var f = readForm(); if (!f.apiurl) { note('先填 API 地址', 'bad'); return; }
+      var it = { apiurl: f.apiurl, key: f.key, model: f.model, source: f.source };
+      var a = apisAll().filter(function (x) { return apiSlot(x) !== apiSlot(it); });
+      if (a.length >= APIS_MAX) { note('最多存 ' + APIS_MAX + ' 套，先点 × 删掉一套', 'bad'); return; }
+      a.push(it); apisWrite(a); saveCfg(f); apisPaint(); note('存好了「' + apiName(it) + '」，现在用的就是这一套', 'ok');
+    });
     $('b-models').addEventListener('click', async function () {
       var f = readForm(); if (!f.apiurl) { note('先填 API 地址', 'bad'); return; }
       note('获取中…');
@@ -28795,6 +28843,19 @@
     }
     return n ? { spans: spans, n: n, used: used } : null;
   }
+  // 群聊一行是谁说的（12-11 玩家报错：「后台显示回复了，手机里没有，显示没人说话」）：以前冒号前超过 8 个字整行不要，
+  //   英文名（Alexander、Sebastian Grey）、带「·」的译名一行都认不出，整轮就成了「群里没人接话」。
+  //   先照通讯录全名 / 别名认；认不出再在这个群的成员里找：大小写不同、或者只写了名字的第一段（Sebastian ← Sebastian Grey），只有一个人对得上才算
+  function groupSpeaker(g, name) {
+    var c = contactByName(name); if (c) return c;
+    var low = name.toLowerCase(), hit = null;
+    for (var i = 0; i < g.members.length; i++) {
+      var m = findContact(g.members[i]); if (!m) continue;
+      var nm = String(m.name || ''), first = nm.split(/[\s·・.]/)[0];
+      if (nm.toLowerCase() === low || (first && first !== nm && first.toLowerCase() === low)) { if (hit && hit !== m) return null; hit = m; }
+    }
+    return hit;
+  }
   async function replyGroup(gid) {
     var g = findGroup(gid), chatId = 'g_' + gid;
     setBusy(true);
@@ -28808,10 +28869,10 @@
       var lines = reply.split('\n');
       for (var i = 0; i < lines.length && got < 12; i++) {
         var line = lines[i].replace(/^\s*[-•·]\s*/, '').trim(); if (!line) continue;
-        var k = line.search(/[:：]/); if (k <= 0 || k > 8) continue;
-        var name = line.substring(0, k).replace(/[\[\]【】]/g, '').trim(), body = line.substring(k + 1).trim();
-        if (!body) continue;
-        var c = contactByName(name);
+        var k = line.search(/[:：]/); if (k <= 0 || k > 40) continue;
+        var name = line.substring(0, k).replace(/[\[\]【】*]/g, '').trim(), body = line.substring(k + 1).replace(/^\*\*\s*/, '').trim();   // **名字**： / **名字：** 粗体也认
+        if (!name || !body) continue;
+        var c = groupSpeaker(g, name);
         if (!c) {
           if (!g.open || name.length > 8 || name === userName() || /^(我|user)$/i.test(name)) continue;
           if (!/[一-鿿]/.test(name) || JUNK_LINE.test(line)) continue;   // 纯英文"名字"多半是预设的状态字段（atmosphere:/costume:），不是群友
