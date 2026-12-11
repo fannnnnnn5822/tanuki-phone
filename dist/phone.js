@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.22.21';
+  var VERSION = '1.22.22';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -205,7 +205,7 @@
   function skinImg(f) { return 'https://' + AVD_HOSTS[0] + '/gh/' + SCRIPT_REPO + '@' + (SCRIPT_REF || 'main') + '/skins/' + f; }
   // 12-04 Fan（张伟的房客卡，作者写的 7 个人都没放图）：「怎么随机头像也没有了」→ 作者写的人、存进通讯录的人没图也用默认头像，不只剧情里临时加的人
   // c.avd（12-10 玩家飛鳥）：'off' = 资料页点了「不用头像」，真的只显示名字的第一个字；'a123.webp' = 点「从图库换一张」挑中的那张
-  function avdWants(c) { return !!c && !c.avatar && !c.grp && !c.from && !!c.name && c.avd !== 'off'; }
+  function avdWants(c) { return !!c && !c.avatar && !c.grp && !c.from && !!c.name && c.avd !== 'off' && cfg.avd !== false; }   // cfg.avd：设置里「没放头像的人」选了「名字的第一个字」
   function avdHint(name, persona) {
     var p = String(persona || ''), all = String(name || '') + ' ' + p;
     var elder = /奶奶|爷爷|外婆|外公|姥|妈|爸|叔|姨|伯/.test(all), f = /女|她/.test(p), m = /男|他/.test(p);
@@ -258,7 +258,9 @@
     ppl.forEach(function (c, i) { if (has[c.avd]) { used[c.avd] = 1; m[c.name + '|' + hs[i]] = c.avd; } });   // 玩家自己在图库里挑的那张先占上，别人不分到同一张
     ppl.forEach(function (c, i) {
       var h = hs[i], key = c.name + '|' + h; if (/\?/.test(h) || m[key]) return;
-      var by = avdKinds(h), ks = Object.keys(by).sort(); if (!ks.length) return;
+      var pm = avdMatch(avdPersonaText(c), h, '', used);   // 12-11 Fan：「用符合角色性格的头像」——先照人设对每张图的「适合什么样的人」和描述挑；对不上再按种类轮着分
+      if (pm) { used[pm] = 1; m[key] = pm; return; }
+      var by = avdGood(avdKinds(h)), ks = Object.keys(by).sort(); if (!ks.length) return;
       var hn = nameHash(c.name), best = '', bs = Infinity;
       ks.forEach(function (k, j) {
         var face = k === 'boy' || k === 'girl', sc = (kuse[k] || 0) / (face ? 2 : 1) - (face ? 0.6 : 0) + ((hn + j * 7) % ks.length) / (ks.length * 10);
@@ -270,12 +272,56 @@
     });
     _avdMap = { sig: sig, m: m }; return m;
   }
+  // ─── 照一句话挑图（12-11）：人设挑默认头像（avdAssign）、TA 自己换头像（avdChange）都走这里。图库每张有 d（描述）和 w（适合什么样的人）───
+  //   中文按两个字一组 + 单字（去掉的、了这类虚字）比；两字词对上 3 分、单字 1 分，描述算两倍。至少对上一个两字词或两个字才算（只撞一个字是乱配）。
+  //   照男女、长辈筛（avdKinds 的规矩），不挑 cur 和 used 里的；分数一样取单子里靠前的那张，同样的话每次挑同一张
+  var AVD_STOP = '的了着是在有和与或一张只个很都也还就但被把给到人里上下这那';
+  function avdToks(s) {
+    var b = {}, u = {};
+    String(s || '').replace(/[^一-龥a-zA-Z0-9]+/g, ' ').split(' ').forEach(function (w) {
+      for (var i = 0; i < w.length; i++) { if (AVD_STOP.indexOf(w.charAt(i)) === -1) u[w.charAt(i)] = 1; if (i < w.length - 1) b[w.substr(i, 2)] = 1; }
+    });
+    return { b: b, u: u };
+  }
+  function avdOverlap(q, t) { var s = 0, k; for (k in q.b) if (t.b[k]) s += 3; for (k in q.u) if (t.u[k]) s += 1; return s; }
+  function avdMatch(text, hint, cur, used) {
+    var q = avdToks(text), best = '', bs = 0; hint = String(hint || '');
+    var g = hint.replace('e', '').replace('?', ''), old = hint.indexOf('e') >= 0;
+    (_avd.list || []).forEach(function (x) {
+      if (x.f === cur || (used && used[x.f]) || (old ? x.k !== 'elder' : x.k === 'elder') || (x.g && x.g !== g)) return;
+      var d = avdOverlap(q, x.td || (x.td = avdToks(x.d))), w = avdOverlap(q, x.tw || (x.tw = avdToks(x.w)));
+      if ((d >= 3 || w >= 3 || d + w >= 2) && d * 2 + w > bs) { bs = d * 2 + w; best = x.f; }
+    });
+    return best;
+  }
+  // 随手分（照人设没对上的）先在年轻人真会用的图里挑（r，12-11 4n 看图打的分 + 新画的）；一张都没有（老版图库）就照旧全部
+  function avdGood(by) { var gb = {}; Object.keys(by).forEach(function (k) { var a = by[k].filter(function (x) { return x.r; }); if (a.length) gb[k] = a; }); return Object.keys(gb).length ? gb : by; }
+  // 拿来对图的人设：关系、通讯录里写的那句、世界书里 TA 自己那一条的开头（和 avdHintOf 看的是同几处）
+  function avdPersonaText(c) {
+    var own = null; try { own = _wbCache ? wbOwnEntry(_wbCache, c) : null; } catch (e) {}
+    return [c.relation, c.voice, own ? String(own.text || '').slice(0, 300) : ''].join(' ');
+  }
+  // TA 自己换头像（12-11 Fan：「按照性格年龄身份还有当下情绪来挑，一般不会常换头像」）：私聊里 TA 写了「(换头像|一句话)」→ 照这句话挑一张换上。
+  //   放了自己的图、玩家点过「不用头像」、设置里选了「名字的第一个字」的不换；同一个剧情日一个人只换一次。返回换上的那张（没换是 ''）
+  async function avdChange(c, text) {
+    if (!avdWants(c) || _avd.st !== 'ok') return '';
+    var h = avdHintOf(c).replace('?', ''), day = storyDayKey(), done = phoneData().avdChg || {};
+    if (done[c.id] === day) return '';
+    var f = avdMatch(text, h, avdPick(c.name, h)); if (!f) return '';
+    if (CONTACTS.some(function (x) { return x.id === c.id; })) await savePlayerCfg({ contacts: CONTACTS.map(function (x) { return x.id === c.id ? Object.assign({}, x, { avd: f }) : x; }) });
+    await updatePhone(function (p) {
+      (Array.isArray(p.x_contacts) ? p.x_contacts : []).forEach(function (x) { if (x && x.id === c.id) x.avd = f; });
+      (p.avdChg = p.avdChg && typeof p.avdChg === 'object' ? p.avdChg : {})[c.id] = day;
+    });
+    c.avd = f; _avdMap.sig = '';
+    return f;
+  }
   // 通讯录以外的（信息流里的路人）：按名字先挑种类、再挑一张，种类是平均的
   function avdPick(name, hint) {
     var L = _avd.list; if (!L || !L.length) return '';
     var m = avdAssign(), key = String(name || '') + '|' + String(hint || '');
     if (m[key]) return m[key];
-    var by = avdKinds(hint), ks = Object.keys(by).sort(); if (!ks.length) return '';
+    var by = avdGood(avdKinds(hint)), ks = Object.keys(by).sort(); if (!ks.length) return '';
     var hn = nameHash(String(name || '')), pool = by[ks[hn % ks.length]];
     return pool[Math.floor(hn / ks.length) % pool.length].f;
   }
@@ -291,7 +337,7 @@
           var r = await F(avdUrl(h, 'avatars.json'), ctl ? { signal: ctl.signal } : undefined); if (tm) clearTimeout(tm);
           if (!r || !r.ok) { if (r && r.status === 404) break; continue; }   // 404：这一版还没有头像，别的域名也一样
           var j = await r.json(), items = j && Array.isArray(j.items) ? j.items.filter(function (x) { return x && /^a\d{3}\.webp$/.test(String(x.f)) && x.f !== 'a121.webp'; })
-            .map(function (x) { return { f: x.f, k: String(x.k || ''), g: x.g === 'm' || x.g === 'f' ? x.g : '' }; }) : [];
+            .map(function (x) { return { f: x.f, k: String(x.k || ''), g: x.g === 'm' || x.g === 'f' ? x.g : '', d: String(x.d || '').slice(0, 80), w: String(x.w || '').slice(0, 30), r: x.r ? 1 : 0 }; }) : [];   // d 描述、w 适合什么样的人（avdMatch 用）、r 年轻人真会用（随手分时先挑，avdGood）——12-11
           if (items.length) { _avd.list = items; _avd.host = h; _avd.st = 'ok'; return true; }
           break;
         } catch (e) {}
@@ -27499,6 +27545,8 @@
           '<div class="tk-pills"><span class="tk-pill' + (c.sync !== false ? ' on' : '') + '" id="' + NS + '-sy-on">收进手机</span><span class="tk-pill' + (c.sync === false ? ' on' : '') + '" id="' + NS + '-sy-off">不收</span></div>' +
           '<p><b>人物小卡跟着剧情阶段自动更新</b>：第一次给一个人发消息时，手机用酒馆现在接的 AI 把 TA 的设定读一遍、记成小卡。剧情数值走到下一个阶段、或者世界书里关于 TA 的设定变了，下次给 TA 发消息时顺便重读。关了就只在 TA 旁边亮个小点，你自己去小卡里点「更新」。</p>' +
           '<div class="tk-pills"><span class="tk-pill' + (c.cardAuto !== false ? ' on' : '') + '" id="' + NS + '-ca-on">开</span><span class="tk-pill' + (c.cardAuto === false ? ' on' : '') + '" id="' + NS + '-ca-off">关</span></div>' +
+          '<p><b>没放头像的人</b>：从图库里挑一张合 TA 人设的，TA 偶尔也会自己换；不想要就都显示名字的第一个字。</p>' +
+          '<div class="tk-pills"><span class="tk-pill' + (c.avd !== false ? ' on' : '') + '" id="' + NS + '-avd-on">用图库</span><span class="tk-pill' + (c.avd === false ? ' on' : '') + '" id="' + NS + '-avd-off">名字的第一个字</span></div>' +
         '</div>' +
         '<div class="tk-card"><h3>记录</h3><p>聊天记录存在当前这个聊天里，换聊天各自独立。</p>' +
           '<div class="tk-btns"><button class="tk-btn warn" id="' + NS + '-b-clear">清空本聊天的手机记录</button></div>' +
@@ -27597,6 +27645,7 @@
     $('sy-off').addEventListener('click', function () { var f = readForm(); f.sync = false; saveCfg(f); $('sy-off').classList.add('on'); $('sy-on').classList.remove('on'); refreshSyncRule(); });
     $('ca-on').addEventListener('click', function () { var f = readForm(); f.cardAuto = true; saveCfg(f); $('ca-on').classList.add('on'); $('ca-off').classList.remove('on'); });
     $('ca-off').addEventListener('click', function () { var f = readForm(); f.cardAuto = false; saveCfg(f); $('ca-off').classList.add('on'); $('ca-on').classList.remove('on'); });
+    ['on', 'off'].forEach(function (k) { $('avd-' + k).addEventListener('click', function () { var f = readForm(); f.avd = k === 'on'; saveCfg(f); $('avd-on').classList.toggle('on', k === 'on'); $('avd-off').classList.toggle('on', k === 'off'); }); });   // 没放头像的人：图库 / 首字（12-11 玩家 aaaaaa）
     $('b-clear').addEventListener('click', async function () {
       if (!phoneConfirm('清空这个聊天里的全部手机记录？\n聊天记录、通话记录、动态，连同钱包（余额和收支）、翻糖、外卖订单、小游戏（没散的局和战绩）、小狸Live 里的话、同城、狸猫魔爪、情趣衣橱穿着的衣服、带着的玩具和收藏、人物小卡、浏览器的记录、开放权限和查岗记录、卡里的 app 存的东西都会清掉。')) return;
       await updatePhone(function (p) { Object.keys(p).forEach(function (k) { if (/^(h_|q_|f_|u_|feed_)/.test(k) || /^(wallet|shop|swipe|food|games|watch|cards|cardFail|toy|calls|board|news|paw|boudoir|xd|xh|xhl|xok|alt|web|perm|permLog|permNext)$/.test(k)) delete p[k]; }); });   // xd / xh / xhl / xok：卡里的 app（§11）；alt：小号（1.21.11）   // calls：通话记录（§4v）；board：小黑板（§8k）；shop：拿掉的购物 app 在老存档里留的，顺手清掉
@@ -28187,6 +28236,7 @@
       }).filter(Boolean).slice(0, 5);
       for (var i = 0; i < lines.length; i++) {
         var m = parseNpcLine(lines[i], c), pk = null; if (!m) continue;
+        if (m.kind === 'avchg') { if (!(await avdChange(c, m.text))) continue; m = { sender: 'system', text: c.name + '换了头像', time: hhmm(), d: stampD() }; }
         if (m.kind === 'claim' && !(pk = claimLastUserPacket(hist))) continue;   // 没红包可领就当它没说
         if (pk && pk.id) opened.push(pk.id);
         if (m.kind === 'redpacket') m.id = 'n' + Date.now() + i;
@@ -28561,6 +28611,7 @@
     if ((m = line.match(/^\(?\s*(?:照片|图片|相片)\s*[|｜:：]\s*(.+?)\s*\)?$/)) || (m = line.match(/^[\[【［]\s*(?:发送了|发了)?(?:一张)?(?:照片|图片|相片)\s*[：:|｜]\s*(.+?)\s*[\]】］]$/))) {
       return { sender: c.id, senderName: c.name, avatar: msgAv(c.avatar), kind: 'pic', text: m[1].slice(0, 200), time: hhmm(), d: stampD() };
     }
+    if ((m = line.match(/^\(?\s*换头像\s*[|｜:：]\s*(.+?)\s*\)?$/))) return { kind: 'avchg', text: m[1].slice(0, 60) };   // (换头像|一句话)：replyPrivate 照这句话换（avdChange），这一行不进聊天
     if (/^\(?\s*(领取|收下|拆)红包\s*\)?$/.test(line)) {
       return { sender: c.id, senderName: c.name, avatar: msgAv(c.avatar), kind: 'claim', text: '', time: hhmm(), d: stampD() };
     }
@@ -29068,6 +29119,7 @@
       '- 每条不超过 35 字，像真人打字，不复述{{user}}的话\n' +
       '- 想发表情包时单独一行写 <bqb>表情包名</bqb>，可选：' + stickerHint(30, ctx + '\n' + chatText) + '\n' +
       RICH_RULES +
+      (avdWants(c) && _avd.st === 'ok' ? '- ' + c.name + '很少换头像。只有心情、处境或和{{user}}的关系有大变化时（在一起了、分手、吵架、换了工作、过节……），才可以另起一行写：(换头像|新头像是什么样，一句话，照' + c.name + '的性格、年龄、身份和此刻的心情想)\n' : '') +   // 12-11 TA 自己换头像（avdChange）
       '- 不要角色名前缀、不要时间戳、不要旁白动作、不要括号里的心理描写\n' +
       '【务必直接输出消息，严禁在开头输出"好的"等废话。】';
     return await phoneGenerate(p, { watch: true, watchFrom: '和' + c.name + '私聊', feature: '私聊（' + c.name + '）', chat: c.id, images: await freshPics(hist) });
@@ -33208,6 +33260,7 @@
       inlineScan: inlineScan, fenceScan: fenceScan, inboxStrict: inboxStrict, cardDrawsLines: cardDrawsLines, syncOpening: syncOpening, ownProtoCheck: ownProtoCheck, ownProtoNow: ownProtoNow,
       inlineBubbles: inlineBubbles, floorSkin: floorSkin, floorReskin: floorReskin, floorOwned: floorOwned, floorBaked: floorBaked, creatorPack: creatorPack, syncNoise: syncNoise, hideStuck: hideStuck, INLINE_KEY: INLINE_KEY, INBOX_KEY: INBOX_KEY, promoteTemp: promoteTemp,
       ensureDynContact: ensureDynContact, updatePhone: updatePhone, dropTemp: dropTemp,   // 12-10 t_avd_del
+      avdMatch: avdMatch, avdChange: avdChange, avdTestList: function (L) { _avd.list = L; _avd.st = 'ok'; _avd.p = Promise.resolve(true); _avdMap.sig = ''; },   // 12-11 t_avd_npc
       permOf: permOf, permOn: permOn, permSet: permSet, permStoryText: permStoryText, permRows: permRows, permRound: permRound,   // 12-10 开放权限
       avdFor: avdFor, avdPick: avdPick, avdHint: avdHint, avdLoad: avdLoad, avdState: function () { return { st: _avd.st, n: _avd.list ? _avd.list.length : 0, host: _avd.host, img: JSON.parse(JSON.stringify(_avd.img)) }; },
       // 12-03 别的预设（预设分析）：围栏位置、围栏还在不在、回话拆包、拒绝后用预设再问
