@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.22.24';
+  var VERSION = '1.22.25';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -1720,6 +1720,22 @@
       handle.addEventListener('pointermove', mv); handle.addEventListener('pointerup', up); handle.addEventListener('pointercancel', up);
       e.preventDefault();
     });
+  }
+  // 点球打开手机后浏览器补发的那一下 click（12-11 秋月孝三、YAN：「点一次悬浮球进手机时会随机进入一个app的二级界面」）：
+  //   球是手指抬起那一下开的，手机尺寸下球随即藏起来；浏览器跟着补发的 click 落在同一个位置，那里已经是手机屏幕，
+  //   点中了桌面上的图标、或者上次停着的那一页里的东西。开的时候记一笔：接下来那一下 click 落在手机里就吃掉；
+  //   手指在手机里重新按下去（真要点东西）就不拦了。挂在 window 的捕获阶段，比手机里所有的点击处理都早
+  var _ballGhost = 0, _ghostBound = false;
+  function ballGhostArm() {
+    _ballGhost = Date.now() + 800;
+    if (_ghostBound) return;
+    var W = DOC.defaultView || VIEW; _ghostBound = true;
+    W.addEventListener('pointerdown', function (e) { if (_ballGhost) { var p = $('panel'); if (p && p.contains(e.target)) _ballGhost = 0; } }, true);
+    W.addEventListener('click', function (e) {
+      if (!_ballGhost) return;
+      var live = Date.now() < _ballGhost, p = $('panel'); _ballGhost = 0;
+      if (live && p && p.contains(e.target)) { e.preventDefault(); e.stopImmediatePropagation(); }
+    }, true);
   }
 
   function placeBall() {
@@ -27446,7 +27462,7 @@
     panel.querySelector('.tk-wall').style.display = 'none';
 
     // 事件：球=点开合/拖动/长按逃生阀；手机=拖顶部状态栏
-    makeDraggable(ball, ball, POS_BALL, function () { setOpen(!isOpen()); },
+    makeDraggable(ball, ball, POS_BALL, function () { var o = !isOpen(); setOpen(o); if (o) ballGhostArm(); },
       function () { generating = false; currentScreen = homeScreen(); setOpen(false); clearPos(); placeBall(); });
     makeDraggable(panel, panel.querySelector('.tk-rail'), POS_PANEL, null, null);
     $('x').addEventListener('click', function () { setOpen(false); });
