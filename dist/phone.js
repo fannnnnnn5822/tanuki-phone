@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.22.26';
+  var VERSION = '1.22.27';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -5098,6 +5098,7 @@
 
   // ─── 从这张卡里找人：读卡的介绍 + 世界书里讲人物的几段（合计约一万六千字；12-03 真机：四千字时 8 个人只找回 5 个、家里人和群全丢），调一次模型，回来是一张勾选单 ───
   var FP_WB_MAX = 16000, FP_DESC_MAX = 6000, FP_FIRST_MAX = 1500, FP_ENTRY_MAX = 3000;
+  var FP_STORY_RECENT = 4000, FP_STORY_OLDER = 8000;   // 聊天的剧情（12-11）：最近几楼原文 / 记忆插件和摘要，各最多多少字
   var FP_PEOPLE_RE = /NPC|人物|角色|人设|配角|主角|关系|家人|家庭|亲属|亲友|朋友|同学|同事|队友|室友|邻居|通讯录|联系人|群聊|线上|cast|character|people|relationship/i;
   var FP_SKIP_RE = /格式|规则|输出|状态栏|变量|mvu|initvar|思维链|\bcot\b|预设|指令|前端|美化|正则|示例|example|format|jailbreak|破限|总结|summary/i;
   var FP_SAMPLE = ['顾北', '阿杰', '周末打球群'];       // 提示词里的样例名字：资料里没有就当模型抄了样例，丢掉
@@ -5134,15 +5135,19 @@
       if (txt) { parts.push(head + txt); left -= head.length + txt.length + 2; }
     }
     var wb = parts.join('\n\n'), name = cardName();
-    return { cardName: name, desc: desc, first: first, wb: wb, text: [name, desc, first, wb].join('\n') };
+    // 12-11 玩家青空（卡里的人是剧情里随机生成的，只记在柏宝书里）+ Fan「其他记忆插件也是」：聊天的剧情也读——
+    //   和手机读主线同一套（mainContext）：柏宝书、数据库、柚月の记忆、酒馆的总结、每楼摘要，加最近几楼原文；设置里关了「更早的剧情也读摘要」就只读最近几楼
+    var story = ''; try { story = fpClip(mainContext({ recent: FP_STORY_RECENT, older: FP_STORY_OLDER }), FP_STORY_RECENT + FP_STORY_OLDER + 400); } catch (e3) {}
+    return { cardName: name, desc: desc, first: first, wb: wb, story: story, text: [name, desc, first, wb, story].join('\n') };
   }
   function fpPrompt(m) {
-    return '你在帮{{user}}整理手机通讯录。下面是一张角色卡的资料：卡的介绍' + (m.wb ? '和世界书里讲人物的几段' : '') + '。' +
-      '从里面找出会出现在{{user}}手机里的人——{{user}}认识、会互相发消息的人物，家里人、朋友、同事、配角都算，把资料从头看到尾；再想想这些人会有哪些群。\n\n' +
+    return '你在帮{{user}}整理手机通讯录。下面是一张角色卡的资料：卡的介绍' + (m.wb ? '和世界书里讲人物的几段' : '') + (m.story ? '，还有这段聊天到现在的剧情' : '') + '。' +
+      '从里面找出会出现在{{user}}手机里的人——{{user}}认识、会互相发消息的人物，家里人、朋友、同事、配角都算' + (m.story ? '，剧情里后来才出场的人也算' : '') + '，把资料从头看到尾；再想想这些人会有哪些群。\n\n' +
       (m.cardName ? '【卡名】' + m.cardName + '\n\n' : '') +
       (m.desc ? '【卡的介绍】\n' + m.desc + '\n\n' : '') +
       (m.first ? '【开场白（节选）】\n' + m.first + '\n\n' : '') +
       (m.wb ? '【世界书摘录】\n' + m.wb + '\n\n' : '') +
+      (m.story ? '【这段聊天的剧情】（记忆插件记的摘要、人物表，和最近几楼原文）\n' + m.story + '\n\n' : '') +
       '【怎么写】\n' +
       '- 每个人一行：人|名字|和{{user}}的关系|TA 发消息时的说话方式\n' +
       '- 每个群一行：群|群名|成员名字，用顿号隔开\n' +
@@ -5284,7 +5289,7 @@
     showScreen('findpeople');
     try {
       var mat = await fpMaterial();
-      if (!mat.desc && !mat.wb && !mat.first) my.err = '这张卡没有介绍也没有世界书，手机没东西可读。可以点「加个联系人」自己加。';
+      if (!mat.desc && !mat.wb && !mat.first && !mat.story) my.err = '这张卡没有介绍也没有世界书，聊天里也还没有剧情，手机没东西可读。可以点「加个联系人」自己加。';
       else {
         var raw = await phoneGenerate(fpPrompt(mat), { raw: true, feature: '从这张卡里找人', board: false, pp: false });
         my.raw = raw || '';
@@ -5304,7 +5309,7 @@
   function renderFindPeople() {
     var f = _fp, h = navHtml('从这张卡里找人', f.busy ? '读卡中…' : '') + '<div class="tk-list">';
     if (f.busy) {
-      h += '<div class="tk-fp-busy"><i class="tk-spin"></i><b>正在读这张卡，找里面的人……</b><small>读卡的介绍和世界书，消耗 1 次回复，一般十几秒到一分钟。</small></div>';
+      h += '<div class="tk-fp-busy"><i class="tk-spin"></i><b>正在读这张卡，找里面的人……</b><small>读卡的介绍、世界书和聊天里的剧情，消耗 1 次回复，一般十几秒到一分钟。</small></div>';
     } else if (f.res) {
       var n = 0; Object.keys(f.pick).forEach(function (k) { if (f.pick[k]) n++; });
       h += '<div class="tk-card"><p>勾上的会加进这张卡的通讯录（存在你这边；作者想放进卡里，加完再去设置点「写进卡里」）。</p></div>';
@@ -5327,7 +5332,7 @@
       h += '<div class="tk-card"><b class="tk-bad">没找到人</b><p>' + esc(f.err) + '</p>' +
         '<div class="tk-btns"><button class="tk-btn pri" id="' + NS + '-fp-retry">再试一次</button><button class="tk-btn" id="' + NS + '-add-one">加个联系人</button></div></div>';
     } else {
-      h += '<div class="tk-card"><p>手机会把这张卡的介绍和世界书里讲人物的几段读一遍（消耗 1 次回复），把里面的人列出来，你勾好再加。</p>' +
+      h += '<div class="tk-card"><p>手机会读一遍这张卡的介绍、世界书里讲人物的几段，还有聊天里的剧情（柏宝书、数据库这些记忆插件记的也读），消耗 1 次回复，把里面的人列出来，你勾好再加。</p>' +
         '<div class="tk-btns"><button class="tk-btn pri" id="' + NS + '-fp-retry">开始找</button></div></div>';
     }
     body().innerHTML = h + '</div>';
@@ -5425,7 +5430,7 @@
   var _wizTrip = null, _wizFrom = null, _wizOpenQ = {}, _wizOffer = '', _wizOfferGone = '';
   var WIZ_DEF = {
     people: { t: '通讯录', d: '从这张卡里找人，或者自己加。',
-      q: ['手机里能聊天的人都在通讯录里。名字要和卡里写的一样，手机才找得到 TA 的设定。', '「从这张卡里找人」会读卡的介绍和世界书，消耗 1 次回复，列出来让你勾；自己「加个联系人」不消耗。'] },
+      q: ['手机里能聊天的人都在通讯录里。名字要和卡里写的一样，手机才找得到 TA 的设定。', '「从这张卡里找人」会读卡的介绍、世界书和聊天里的剧情（记忆插件记的也读），消耗 1 次回复，列出来让你勾；自己「加个联系人」不消耗。'] },
     faces: { t: '头像和关系', d: '给主要的人换头像、填关系。',
       q: ['头像可以从相册选、用卡的封面或者贴链接；写进卡里时，相册里选的图会一起嵌进卡里。', '关系写几个字就行（哥哥、同桌、上司），手机写消息时会用到。'] },
     groups: { t: '群（可以跳过）', d: '卡里有群聊的话，把群和成员建上。',
@@ -9019,8 +9024,40 @@
       var known = posts.filter(function (p) { return !!contactByName(p.au); }).slice(0, FD_BOARD_N).reverse();
       for (var bi = 0; bi < known.length; bi++) await fdBoardPost(pid, known[bi], contactByName(known[bi].au).name, contactByName(known[bi].au).id);
       FD_SCROLL[pid] = 0; FD_JUMP = { key: pid, to: 'top', at: Date.now() };
+      setTimeout(function () { fdAutoKick(pid); }, 400);                  // 配图「刷出来自己冲」（12-11）
       return '';
     });
+  }
+  // ─── 配图自己冲（12-11 玩家青空：翻糖能一键冲洗了，INS 和小红书也想要；额度有限的人选「点了才冲」）───
+  //  相册「画图设置」里选了「刷出来自己冲」、相册能画：刷完从上往下，把这一批里刷新时写好了画面（p.pt）的配图一张张冲（不找 AI，只画图，不说话）。
+  //  没写画面的（刷的时候相册还不能画）、自己发的不自动冲，照旧点「冲洗」。一张出错就停，等下次刷新或下次打开这个 app 再接着冲；换了聊天也停
+  var FD_AUTO = null;           // 正在冲的这一轮 {ep}（同一时间只一轮，几个 app 排在一起）
+  var FD_AUTO_HOLD = {};        // 这个 app 上一轮出错停下了：{pid: true}，下次刷新 / 打开时清掉
+  function fdAutoOn() { try { var c = typeof alCfg === 'function' ? alCfg() : null; return !!(c && c.fdAuto) && typeof alAppOn === 'function' && alAppOn(); } catch (e) { return false; } }
+  function fdAutoNext(pid) {
+    if (typeof alKey !== 'function' || typeof alByKey !== 'function' || typeof alPtUse !== 'function') return null;
+    var ps = fdData(pid).posts;
+    for (var i = 0; i < ps.length; i++) {
+      var p = ps[i]; if (!p || !p.img || p.me || !p.pt || !alPtUse(p.pt)) continue;
+      var key = alKey(fdPicFrom(p), p.img); if (!alByKey(key)) return { p: p, key: key };
+    }
+    return null;
+  }
+  function fdAutoKick(pid, fresh) {
+    if (fresh !== false) delete FD_AUTO_HOLD[pid];
+    if (FD_AUTO || FD_AUTO_HOLD[pid] || !FEED_APPS[pid] || !fdAutoOn() || !fdAutoNext(pid)) return;
+    var job = { ep: FD_EPOCH }; FD_AUTO = job;
+    (async function () {
+      for (var n = 0; n < FD_MAX; n++) {
+        if (job.ep !== FD_EPOCH || !fdAutoOn()) break;
+        if (typeof _al !== 'undefined' && _al.busy) { await new Promise(function (r) { setTimeout(r, 1500); }); continue; }   // 玩家自己在拍 / 冲：等它画完
+        var nx = fdAutoNext(pid); if (!nx) break;
+        try { await alShoot(nx.p.img, '', { from: fdPicFrom(nx.p), key: nx.key, post: pid + ':' + nx.p.id, auto: true }); } catch (e) {}
+        if (job.ep !== FD_EPOCH) break;
+        if (!alByKey(nx.key)) { FD_AUTO_HOLD[pid] = true; break; }   // 没冲成（相册那边已经说了为什么）：这一轮停下
+      }
+      if (FD_AUTO === job) FD_AUTO = null;
+    })();
   }
   function fdAskReactions(pid, postId) {
     var a = FEED_APPS[pid], key = pid + ':' + postId, ep = FD_EPOCH;
@@ -9128,6 +9165,76 @@
     });
   }
 
+  // ══════ 转发给 TA（12-11 玩家青空许愿「转发 ins / 小红书的内容给 char」，Fan：「按钮要么模仿手机，要么讲人话说清楚」）══════
+  //  INS 的纸飞机、微博的转发箭头、小红书 / 论坛的「分享」、超话的「转发」→ 选一个人 → 一张分享小卡（像微信里别人分享来的链接）攒进和 TA 的私聊，
+  //  你补一句再点 ➤ 才发（和「阅读」的分享给 TA 一样，不发不消耗回复）。消息：kind 'post'，post:{app, an, w, id, au, me, ti, tx, img, ph}；
+  //  text 是给 AI 看的一行「[转发了小红书上「某某」的笔记：《标题》正文（配图：…）]」（宿主 msgToText 照 text 走，进正文也是这一行）
+  var FD_SHARE_RE = /^\[转发了([^\s「」：]{1,12})上(?:自己发的|「([^」\n]{1,40})」的)([^\s：「」]{1,6})：([\s\S]+)\]$/;
+  function fdShareText(s) {
+    return '[转发了' + s.an + '上' + (s.me ? '自己发的' : '「' + s.au + '」的') + s.w + '：' + (s.ti ? '《' + s.ti + '》' : '') +
+      String(s.tx || '').replace(/\s*\n\s*/g, ' / ') + (s.img ? '（配图：' + s.img + '）' : '') + ']';
+  }
+  function fdShare(pid, id, inView) {
+    var p = fdFind(pid, id); if (!p) return;
+    var a = FEED_APPS[pid], empty = '通讯录里还没有人，先在聊天里加个联系人';
+    pickContact(function (c) { fdShareTo(pid, p, c, inView); }, { title: '转发给谁？会先放进和 TA 的聊天，你补一句再点 ➤ 才发出去', empty: empty, app: a.name });
+  }
+  function fdShareTo(pid, p, c, inView) {
+    var a = FEED_APPS[pid], ph = null;
+    if (p.img && typeof alKey === 'function' && typeof alByKey === 'function') ph = alByKey(alKey(fdPicFrom(p), p.img));   // 配图冲洗过：小卡上带那张照片
+    var s = { app: pid, an: a.name, w: a.postWord, id: p.id, au: fdAu(pid, p), me: !!p.me, ti: fdOneLine(p.ti, 40), tx: fdClip(p.tx, 300), img: p.img ? fdOneLine(p.img, 80) : '', ph: ph ? ph.id : '' };
+    var m = { sender: 'user', kind: 'post', text: fdShareText(s), time: hhmm(), d: stampD(), id: phoneUid('u'), post: s };
+    return Promise.resolve(histAppend(c.id, [m], 1)).then(function () {   // 攒着：和回车攒一条一样
+      try { chatBackTo(inView ? 'feedpost' : 'feed', c.id, inView ? pid + ':' + p.id : pid); } catch (e) {}
+      phoneToast('success', '放进和 ' + c.name + ' 的聊天了，补一句再点 ➤ 发出去', a.name);
+      if (isOpen()) showScreen('chat', c.id);
+    });
+  }
+  // 聊天里那张分享小卡（宿主 msgHtml 认 m.kind === 'post'）：标题（有就写）/ 正文几行 + 右边小图 / 底下一行 app 图标和名字，样子照微信里分享来的链接
+  function fdShareBubble(m) {
+    var s = m && m.post; if (!s) return '<div class="tk-bub">' + esc((m && m.text) || '') + '</div>';
+    var pid = FEED_APPS[s.app] ? s.app : '', ph = s.ph && typeof alFind === 'function' ? alFind(s.ph) : null, pic = '';
+    if (ph) {
+      if (!ph.src && typeof alFillImgs === 'function') setTimeout(alFillImgs, 0);
+      pic = '<img alt=""' + (ph.src ? ' src="' + esc(ph.src) + '"' : ' data-al-fill="' + esc(ph.id) + '"') + '>';
+    } else if (s.img) {
+      var h = fdHash(s.id || s.tx), c1 = h % 360, c2 = (c1 + 30 + (h >>> 9) % 60) % 360;
+      pic = '<i class="fd-shb-g" style="background:linear-gradient(135deg,hsl(' + c1 + ',70%,86%),hsl(' + c2 + ',46%,70%))">' + FD_IC.pic + '</i>';
+    } else if (pid && APPS[pid]) pic = iconHtml(APPS[pid]);
+    var tx = String(s.tx || s.img || '');
+    return '<div class="tk-bub tk-skd fd-shb">' + (s.ti ? '<div class="fd-shb-t">' + esc(s.ti) + '</div>' : '') +
+      '<div class="fd-shb-m"><div class="fd-shb-x' + (s.ti ? '' : ' solo') + '">' + esc(tx) + '</div>' + (pic ? '<div class="fd-shb-p">' + pic + '</div>' : '') + '</div>' +
+      '<div class="fd-shb-f">' + (pid && APPS[pid] ? iconHtml(APPS[pid], true) : '') + '<span>' + esc(s.an + ' · ' + s.au) + '</span></div></div>';
+  }
+  // 私聊提示词里加的一段：这一轮{{user}}发的里面有一条转发的帖子，请 TA 就着帖子的内容、用自己的口气回
+  function fdShareHint(c, hist) {
+    try {
+      var h = Array.isArray(hist) ? hist : [], got = null;
+      for (var i = h.length - 1; i >= 0 && i >= h.length - 15; i--) {
+        var m = h[i]; if (!m) continue;
+        if (m.sender !== 'user') break;
+        if (m.kind === 'post' && m.post) { got = m.post; break; }
+      }
+      if (!got) return '';
+      var nm = c && c.name ? c.name : 'TA', own = !got.me && got.au === nm, w = got.w || '帖子';
+      return '【{{user}}刚转发的' + w + '】{{user}}把' + got.an + '上' + (got.me ? '{{user}}自己发的' : own ? nm + '自己发的' : '「' + got.au + '」发的') + '一条' + w + '转给了' + nm + '（聊天记录里「转发了…」那一条）。' +
+        nm + (own ? '看到{{user}}翻到了自己发的这条，' : '') + '就着这条' + w + '的内容回：第一反应、它让' + nm + '想到的事，或者顺着它和{{user}}聊两句；用' + nm + '自己平时说话的口气，像朋友转来一条帖子时那样接。\n\n';
+    } catch (e) { return ''; }
+  }
+  // 写进正文的聊天记录里那一行：认出「[转发了…]」就画成小卡；认不出原样不动
+  function fdShareFloor(bb, text) {
+    var mm = String(text || '').match(FD_SHARE_RE); if (!mm || !bb) return;
+    bb.textContent = '';
+    bb.style.whiteSpace = 'normal';
+    var s = DOC.createElement('div');
+    s.textContent = '🔗 ' + mm[1] + ' · ' + (mm[2] ? mm[2] + '的' : '自己发的') + mm[3];
+    s.style.cssText = 'font-size:11px;opacity:.68;margin-bottom:5px;letter-spacing:.02em';
+    var q = DOC.createElement('div');
+    q.textContent = mm[4];
+    q.style.cssText = 'line-height:1.65;padding:1px 0 1px 9px;border-left:2px solid currentColor;opacity:.95;display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical;overflow:hidden';
+    bb.appendChild(s); bb.appendChild(q);
+  }
+
   // ══════ 画面零件 ══════
   var FD_SV = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">';
   var FD_IC = {
@@ -9136,7 +9243,8 @@
     rp: FD_SV + '<path d="M5 9.5h12.5L14.5 6.5M19 14.5H6.5l3 3"/></svg>',
     send: FD_SV + '<path d="M20.5 3.5 10 14M20.5 3.5 14 20.5l-4-6.5-6.5-4z"/></svg>',
     star: FD_SV + '<path d="M12 3.8l2.5 5.1 5.6.8-4 3.9 1 5.6-5.1-2.7-5.1 2.7 1-5.6-4-3.9 5.6-.8z"/></svg>',
-    pic: FD_SV + '<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="M20.5 16l-5-5-8 8"/></svg>'
+    pic: FD_SV + '<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="M20.5 16l-5-5-8 8"/></svg>',
+    share: FD_SV + '<path d="M13.5 5.5 19.5 11l-6 5.5M19 11h-7.5A6.5 6.5 0 0 0 5 17.5V19"/></svg>'   // 分享（弯箭头，小红书 / 论坛）
   };
   // 桌面图标：白色线稿，不用平台商标
   // 桌面图标（12-02 重画：珍珠果冻感的一套，画法说明和预览在 图标预览-狸猫机.html；@ 是 id 占位，宿主 iconHtml 画的时候换成唯一前缀）
@@ -9253,7 +9361,7 @@
     return '<div class="fd-card fd-wb"' + (full ? '' : ' data-fd="open" data-id="' + esc(p.id) + '"') + '>' + fdHead(p, '', pid) +
       (p.tx ? '<div class="fd-tx' + (full ? '' : ' clamp') + '">' + fdRich(pid, p.tx) + '</div>' : '') +
       (p.img ? fdPicImg(pid, p, '', full) : '') +
-      '<div class="fd-ft"><span>' + FD_IC.rp + '<em>' + fdNum(rp) + '</em></span><span' + (full ? ' data-fd="focus"' : '') + '>' + FD_IC.cm + '<em>' + fdNum(fdCmN(p)) + '</em></span>' + fdLikeBtn(p) + '</div></div>';
+      '<div class="fd-ft"><span data-fd="share" data-id="' + esc(p.id) + '" title="转发给通讯录里的人">' + FD_IC.rp + '<em>' + fdNum(rp) + '</em></span><span' + (full ? ' data-fd="focus"' : '') + '>' + FD_IC.cm + '<em>' + fdNum(fdCmN(p)) + '</em></span>' + fdLikeBtn(p) + '</div></div>';
   }
   // ─── 小红书：双列卡片（左右交替排，像瀑布流） ───
   function fdXhsCover(p, cls, full) { return p.img ? fdPicImg('xhs', p, cls, full) : fdImg(p.id, '', cls, p.ti || p.tx); }
@@ -9271,7 +9379,8 @@
     return '<div class="fd-xcover">' + fdXhsCover(p, 'cv r1', true) + '</div>' +
       '<div class="fd-card fd-xd">' + fdHead(p, '', pid) + (p.ti ? '<div class="fd-xh">' + esc(p.ti) + '</div>' : '') +
       (p.tx ? '<div class="fd-tx">' + fdRich(pid, p.tx) + '</div>' : '') + fdTags(pid, p) +
-      '<div class="fd-ft">' + fdLikeBtn(p) + '<span>' + FD_IC.star + '<em>' + fdNum(fav) + '</em></span><span data-fd="focus">' + FD_IC.cm + '<em>' + fdNum(fdCmN(p)) + '</em></span></div></div>' +
+      '<div class="fd-ft">' + fdLikeBtn(p) + '<span>' + FD_IC.star + '<em>' + fdNum(fav) + '</em></span><span data-fd="focus">' + FD_IC.cm + '<em>' + fdNum(fdCmN(p)) + '</em></span>' +
+        '<span data-fd="share" data-id="' + esc(p.id) + '">' + FD_IC.share + '<em>分享</em></span></div></div>' +
       fdCmList(pid, p);
   }
   // ─── Instagram：单列大方图 ───
@@ -9280,7 +9389,7 @@
     var h = '<div class="fd-ig"' + (full ? '' : ' data-fd="open" data-id="' + esc(p.id) + '"') + '>' +
       '<div class="fd-hd"><span class="fd-ring">' + fdAv(p.au, p.me, '', pid) + '</span><div class="fd-nm">' + esc(fdAu(pid, p)) + '</div><span class="fd-dots">···</span></div>' +
       '<div class="fd-sqw"' + (full ? ' data-dbl="' + esc(p.id) + '"' : '') + '>' + (p.img ? fdPicImg(pid, p, 'sq', full) : fdImg(p.id, '', 'sq', p.tx || fdAu(pid, p))) + '</div>' +
-      '<div class="fd-acts">' + fdLikeBtn(p, false) + '<span data-fd="' + (full ? 'focus' : 'open') + '" data-id="' + esc(p.id) + '">' + FD_IC.cm + '</span><span>' + FD_IC.send + '</span></div>' +
+      '<div class="fd-acts">' + fdLikeBtn(p, false) + '<span data-fd="' + (full ? 'focus' : 'open') + '" data-id="' + esc(p.id) + '">' + FD_IC.cm + '</span><span data-fd="share" data-id="' + esc(p.id) + '" title="转发给通讯录里的人">' + FD_IC.send + '</span></div>' +
       '<div class="fd-lks"><em data-lkn="' + esc(p.id) + '" data-base="' + p.lk + '">' + fdNum(p.lk + (p.liked ? 1 : 0)) + '</em> 赞</div>' +
       (p.tx ? '<div class="fd-cap' + (full ? '' : ' clamp') + '"><b>' + esc(fdAu(pid, p)) + '</b> ' + fdRich(pid, p.tx) + '</div>' : '') + fdTags(pid, p);
     if (!full) {
@@ -9307,7 +9416,7 @@
   function fdForumView(pid, p) {
     var h = '<div class="fd-card fd-ftop"><div class="fd-tt big">' + (p.bd ? '<span class="fd-bd">' + esc(p.bd) + '</span>' : '') + esc(p.ti || fdOneLine(p.tx, 30)) + '</div>' +
       '<div class="fd-meta"><span>浏览 ' + fdNum(fdLog(p.id, 'v', 30, 9000) + p.cm.length * 7) + '</span><span>回复 ' + p.cm.length + '</span></div></div>';
-    h += fdFloor(pid, 1, p.au, p.me, true, p.tx, fdWhen(p), (p.img ? fdPicImg(pid, p, '', true) : '') + '<div class="fd-ft fd-fft">' + fdLikeBtn(p) + faButton(pid, p) + '</div>');
+    h += fdFloor(pid, 1, p.au, p.me, true, p.tx, fdWhen(p), (p.img ? fdPicImg(pid, p, '', true) : '') + '<div class="fd-ft fd-fft">' + fdLikeBtn(p) + '<span data-fd="share" data-id="' + esc(p.id) + '">' + FD_IC.share + '<em>分享</em></span>' + faButton(pid, p) + '</div>');
     p.cm.forEach(function (c, i) {
       var op = c.me ? p.me : (!p.me && c.au === p.au);
       h += fdFloor(pid, i + 2, c.au, c.me, op, c.tx, fdWhen(c) + (c.wait ? ' · 等回复' : ''));
@@ -9386,7 +9495,7 @@
       h += '<div class="fd-fcm">' + p.cm.slice(0, 2).map(function (c) { return '<p><b>' + esc(fdAu(pid, c)) + '</b>' + esc(fdOneLine(c.tx, 60)) + '</p>'; }).join('') +
         (fdCmN(p) > 2 ? '<p class="more">共 ' + fdNum(fdCmN(p)) + ' 条评论 ›</p>' : '') + '</div>';
     }
-    return h + '<div class="fd-ft"><span' + (full ? ' data-fd="focus"' : '') + '>' + FD_IC.cm + '<em>' + fdNum(fdCmN(p)) + '</em></span>' + fdLikeBtn(p) + '</div></div>';
+    return h + '<div class="fd-ft"><span data-fd="share" data-id="' + esc(p.id) + '">' + FD_IC.rp + '<em>转发</em></span><span' + (full ? ' data-fd="focus"' : '') + '>' + FD_IC.cm + '<em>' + fdNum(fdCmN(p)) + '</em></span>' + fdLikeBtn(p) + '</div></div>';
   }
   function fdFanCms(pid, p) {
     if (!p.cm.length) return '';
@@ -9566,6 +9675,7 @@
     else if (pid === 'forum' && act === 'forum-arm') faMark(id);
     else if (pid === 'forum' && act === 'forum-undo') faUndo();
     else if (act === 'like') fdLike(pid, id);
+    else if (act === 'share') fdShare(pid, id, !!postId);              // 12-11：转发给通讯录里的人（攒进私聊）
     else if (act === 'retry') fdRetry(pid, postId);
     else if (act === 'send') fdSendComment(pid, postId);
     else if (act === 'publish') fdPublish(pid);
@@ -9606,6 +9716,7 @@
   // ══════ 三个屏：列表 feed(pid) / 帖子 feedpost('pid:帖子id') / 发帖 feednew(pid) ══════
   registerScreen('feed', function (pid) {
     var a = FEED_APPS[pid]; if (!a) { showScreen('desk'); return; }
+    if (!(body() && body().querySelector('.fd-app'))) setTimeout(function () { fdAutoKick(pid); }, 600);   // 从别处打开（不是原地重画）：上次没冲完 / 出错停下的接着冲（12-11）
     if (a.circle) { mmScreen(pid); return; }                           // 朋友圈：自己那一套样子
     var f = fdData(pid), busy = !!(FD_JOB && FD_JOB.key === pid), fail = FD_FAIL[pid];
     var h = '<div class="fd-app fd-' + pid + '">' +
@@ -9999,6 +10110,22 @@
     P + ' .fd-me-pn b{font-size:14px;color:var(--ink);word-break:break-all}',
     P + ' .fd-me-pn p{margin:2px 0 0;font-size:11px;color:var(--ink3)}',
     P + ' .fd-me-row{display:flex;flex-direction:column;gap:8px}'
+  );
+  // 12-11 转发给 TA：聊天里的分享小卡（样子照微信里分享来的链接：白底卡片、标题、灰字摘要、右边小图、底下一行 app 名）
+  APP_CSS.push(
+    P + ' .tk-chat .tk-bub.fd-shb{width:212px;max-width:100%;box-sizing:border-box;padding:10px 11px 0!important;border-radius:8px!important;background:#fff!important;color:#191919!important;border:1px solid rgba(0,0,0,.07);box-shadow:0 1px 4px rgba(0,0,0,.06)!important;text-align:left}',
+    P + ' .fd-shb-t{font-size:13.5px;line-height:1.45;font-weight:600;color:#191919;margin-bottom:5px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}',
+    P + ' .fd-shb-m{display:flex;gap:9px;align-items:flex-start}',
+    P + ' .fd-shb-x{flex:1;min-width:0;font-size:12px;line-height:1.5;color:#8a8a8a;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}',
+    P + ' .fd-shb-x.solo{font-size:12.5px;color:#333;-webkit-line-clamp:4}',
+    P + ' .fd-shb-p{flex:none;width:46px;height:46px;border-radius:4px;overflow:hidden;display:flex;align-items:center;justify-content:center;background:#f3f3f3}',
+    P + ' .fd-shb-p img{width:100%;height:100%;object-fit:cover;display:block}',
+    P + ' .fd-shb-p .tk-ic,' + P + ' .fd-shb-p .tk-icold{width:46px;height:46px;display:block}',
+    P + ' .fd-shb-g{width:100%;height:100%;display:flex;align-items:center;justify-content:center;color:#fff}',
+    P + ' .fd-shb-g svg{width:20px;height:20px;opacity:.9}',
+    P + ' .fd-shb-f{display:flex;align-items:center;gap:5px;margin-top:9px;padding:6px 0 7px;border-top:1px solid #efefef;font-size:10.5px;line-height:1.2;color:#9a9a9a;min-width:0}',
+    P + ' .fd-shb-f .tk-ic,' + P + ' .fd-shb-f .tk-icold{flex:none;width:14px;height:14px;border-radius:3px;display:block}',
+    P + ' .fd-shb-f span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}'
   );
   // <<< fragment:feed
 
@@ -25699,6 +25826,7 @@
     if (old && !Array.isArray(o.styles) && !seen['我的画风']) { c.styles.unshift({ n: '我的画风', s: old, g: '' }); o.cur = '我的画风'; }
     if (!c.styles.length) c.styles = [{ n: '厚涂原味', s: AL_STYLE, g: '' }];
     c.cur = alStr(o.cur, 12); if (!c.styles.some(function (x) { return x.n === c.cur; })) c.cur = c.styles[0].n;
+    c.fdAuto = o.fdAuto === true;                     // 帖子配图「刷出来自己冲」（12-11 玩家青空）；默认点了才冲
     return c;
   }
   function alStyleOf(c) { var st = (c && c.styles) || []; for (var i = 0; i < st.length; i++) if (st[i].n === c.cur) return st[i]; return st[0] || { n: '', s: AL_STYLE, g: '' }; }
@@ -26178,12 +26306,12 @@
       tags: o.tags, prompt: prompt, d: '', t: '' };
     if (recv) { rec.key = recv.key; rec.from = recv.from; if (recv.app) rec.app = recv.app; }
     try { var ck = hasFl ? clockFromText(alFloorText(fl)) : {}; rec.d = ck.m && ck.d ? ck.m + '月' + ck.d + '日' : (stampD() || ''); rec.t = ck.time || ''; } catch (e) {}
-    await alRender(rec, c, neg, gen, o.looks);
+    await alRender(rec, c, neg, gen, o.looks, !!(recv && recv.auto));   // auto：帖子配图自己冲（12-11），不一张张说「在画 / 冲好了」
   }
   // 画 + 存（拍新的、重画都走这里）；newLooks：这一次 AI 新写的长相，画成了才存
-  async function alRender(rec, c, neg, gen, newLooks) {
+  async function alRender(rec, c, neg, gen, newLooks, quiet) {
     _al.busy = { fl: rec.fl, sel: rec.sel, step: '画图', id: rec.id, key: rec.key || '' }; alRerender();
-    alNote('📷 在画…（公益站一般十来秒，官方 NovelAI 也差不多）');
+    if (!quiet) alNote('📷 在画…（公益站一般十来秒，官方 NovelAI 也差不多）');
     var got = null, err = '';
     var split = rec.tags ? alSplitOf(c, rec.tags, rec.who || [], Object.assign({}, alLooks(), newLooks || {})) : null;   // 按人分开的那份（和 rec.prompt 同一套长相）
     try { got = await alDraw(c, rec.prompt, neg, AL_SIZE[rec.fmt] || AL_SIZE['竖'], 0, split); } catch (e) { err = (e && e.message) || String(e); }
@@ -26198,23 +26326,27 @@
     await updatePhone(function (p) {
       var a = Array.isArray(p.album) ? p.album : [], i = -1;
       for (var k = 0; k < a.length; k++) if (a[k] && a[k].id === rec.id) { i = k; break; }
-      if (i >= 0) a[i] = Object.assign({}, a[i], { src: rec.src, idb: rec.idb, seed: rec.seed, v: rec.v || 0, prompt: rec.prompt, style: rec.style }); else a.push(rec);
+      if (i >= 0) a[i] = Object.assign({}, a[i], { src: rec.src, idb: rec.idb, seed: rec.seed, v: rec.v || 0, prompt: rec.prompt, tags: rec.tags || a[i].tags || '', style: rec.style }); else a.push(rec);
       if (a.length > AL_MAX) a.splice(0, a.length - AL_MAX);
       p.album = a;
       if (newLooks && Object.keys(newLooks).length) { var l = p.looks && typeof p.looks === 'object' ? p.looks : {}; Object.keys(newLooks).forEach(function (n) { if (!l[n]) l[n] = newLooks[n]; }); p.looks = l; }
     });
     if (old && old.src && old.src !== src) alUnfile(old.src);
     _al.busy = null; alRerender();
-    alNote((rec.key ? '冲好了，也放进相册了' : '进相册了') + (rec.who && rec.who.length ? '：' + rec.who.join('、') : '') + (rec.d ? ' · ' + rec.d : ''), 'success');
+    if (!quiet) alNote((rec.key ? '冲好了，也放进相册了' : '进相册了') + (rec.who && rec.who.length ? '：' + rec.who.join('、') : '') + (rec.d ? ' · ' + rec.d : ''), 'success');
   }
-  async function alRedraw(id) {
+  async function alRedraw(id, tags) {
     var p = alFind(id), c = alCfg(); if (!p || p.shared) return;   // shared（别的 app 也在用这个文件）：重画会换掉它，不重画（12-08）
     if (!c) { alNote('先在设置里填好画图的地址和密钥', 'warning'); return; }
     if (_al.busy) { alNote('上一张还在画，等它好了再说', 'warning'); return; }
     var stn = alStyleOf(c).n;
-    if (!phoneConfirm('用现在的画风「' + stn + '」照同一个画面再画一张，换掉现在这张？\n会再用一次画图额度；「那天」写的字不动。')) return;
+    // tags：照片页「画图提示词」框里现在的字（12-11）；和存着的一样 / 清空了 = 照原来的画面
+    tags = tags == null ? '' : alCamTags(String(tags).replace(/[，、]/g, ', ').replace(/\s+/g, ' ').trim()).slice(0, 1200);
+    var edited = !!tags && /[a-z]/i.test(tags) && tags !== p.tags;
+    if (!phoneConfirm((edited ? '照你改过的提示词、用现在的画风「' + stn + '」再画一张' : '用现在的画风「' + stn + '」照同一个画面再画一张') + '，换掉现在这张？\n会再用一次画图额度；「那天」写的字不动。')) return;
     var rec = Object.assign({}, p, { v: (p.v || 0) + 1 });
-    if (p.tags) rec.prompt = alFullPrompt(c, p.tags, p.who || [], alLooks());
+    if (edited) rec.tags = tags;
+    if (rec.tags) rec.prompt = alFullPrompt(c, rec.tags, rec.who || [], alLooks());
     await alRender(rec, c, alNegOf(c), _al.gen, null);
   }
   async function alDelete(id) {
@@ -26615,6 +26747,11 @@
       '<div class="al-meta">' + esc([p.d, p.t].filter(Boolean).join(' ') || '某一天') + (p.fl != null ? ' · 第 ' + esc(String(p.fl)) + ' 楼' : '') + (p.up ? ' · 从手机里传的' : p.shared ? ' · ' + esc(p.sel || '') : p.from ? ' · ' + esc(p.from) + (p.app ? '发在' + esc(p.app) + '的' : '发来的') : p.who && p.who.length ? ' · ' + esc(p.who.join('、')) : '') + '</div>' +
       '<textarea class="al-note" id="' + NS + '-al-note" rows="3" maxlength="600" placeholder="那天发生了什么（可以自己改）">' + esc(p.note || '') + '</textarea>' +
       (p.up || p.shared ? '' : '<details class="al-src"><summary>' + (p.from ? (p.app ? '帖子里写的画面' : '消息里写的画面') : '拍的是正文里这一段') + '</summary><p>' + esc(p.sel || '') + '</p></details>') +
+      // 12-11 玩家青空「单张图要是可以查看提示词 / 编辑提示词 / 重 roll 就好啦」：画面那串英文标签能看能改，改完点「重画」照改过的画（翻糖主页照只能看）
+      (p.up || !p.tags ? '' : '<details class="al-src al-pt"><summary>画图提示词</summary>' + (p.shared
+        ? '<p class="al-ptx">' + esc(p.tags) + '</p><small>这张在' + esc(p.app || '别的 app') + '里用着，这里只能看，不能重画。</small>'
+        : '<textarea class="al-ptin" id="' + NS + '-al-pt" rows="4" maxlength="1200" spellcheck="false" autocomplete="off">' + esc(p.tags) + '</textarea>' +
+          '<small>英文标签，用逗号隔开。改完点下面的「重画」，就照改过的画。画的时候会自动在前面加上画风、后面加上照片里的人的长相。</small>') + '</details>') +
       '<div class="al-acts">' + (p.fl != null ? '<button class="al-btn" data-al="floor" data-fl="' + esc(String(p.fl)) + '">回到那一楼</button>' : '') +
       (p.up || p.shared ? '' : '<button class="al-btn ghost" data-al="redraw" data-id="' + esc(p.id) + '">重画</button>') +   // 自己传的照片没有画面可重画；翻糖主页照（shared）重画会换掉别处在用的文件，不出（12-08）
       '<button class="al-btn ghost bad" data-al="del" data-id="' + esc(p.id) + '">删掉</button></div></div>';
@@ -26646,6 +26783,10 @@
       '<div class="tk-f al-modf"' + (c.backend === 'stcomfy' || c.backend === 'baibai' || c.backend === 'chatu8' ? ' hidden' : '') + '><label>模型 <small class="al-h" data-h="model">' + esc(AL_MH[c.backend]) + '</small></label><input id="' + NS + '-' + scope + '-model" value="' + esc(c.model) + '" autocomplete="off" name="tk-img-model" list="' + NS + '-' + scope + '-mlist"><datalist id="' + NS + '-' + scope + '-mlist"></datalist>' +
         '<div class="tk-btns al-cmbtn"' + (c.backend === 'comfy' ? '' : ' hidden') + '><button class="tk-btn" id="' + NS + '-' + scope + '-cmread">读模型（顺便试试连不连得上）</button></div></div>' +
       alStyleFld(scope, c) +
+      // 12-11 玩家青空「翻糖可以一键冲洗了，许愿 ins 和小红书也可以…生图额度有限就可以选择手动冲洗」：点一下就换，马上存（和画风一样）
+      '<div class="tk-f"><label>帖子配图 <small>微博、小红书、INS、超话、朋友圈里的配图</small></label><div class="tk-pills" id="' + NS + '-' + scope + '-fda">' +
+        '<span class="tk-pill' + (c.fdAuto ? '' : ' on') + '" data-v="0">点了才冲</span><span class="tk-pill' + (c.fdAuto ? ' on' : '') + '" data-v="1">刷出来自己冲</span></div>' +
+        '<p class="tk-hint">「刷出来自己冲」：刷新的时候 AI 已经顺手写好了画面，刷完手机就一张张画好，不多花回复；每张用一次画图额度，额度少就选「点了才冲」。</p></div>' +
       '<div class="tk-f"><label>不想要的 <small>留空用默认</small></label><textarea id="' + NS + '-' + scope + '-neg" rows="2" placeholder="' + esc(AL_NEG) + '">' + esc(c.neg) + '</textarea></div>' +
       '<div class="tk-btns"><button class="tk-btn pri" id="' + NS + '-' + scope + '-save">保存</button>' + (c.key || st || c.backend === 'comfy' ? '<button class="tk-btn" id="' + NS + '-' + scope + '-clear">清掉</button>' : '') + '</div>' +
       '<div class="tk-note" id="' + NS + '-' + scope + '-note"></div>' +
@@ -26680,7 +26821,7 @@
     var note = function (t, k) { var n = g('note'); if (n) { n.textContent = t; n.className = 'tk-note ' + (k || ''); } };
     g('save').addEventListener('click', function () {
       var on = bk.querySelector('.tk-pill.on'), c0 = alSaved() || alClean({});
-      var c = alClean({ backend: on ? on.getAttribute('data-v') : 'nai', url: g('url').value, key: g('key').value, model: g('model').value, neg: g('neg').value, styles: c0.styles, cur: c0.cur, stSeen: c0.stSeen });
+      var c = alClean({ backend: on ? on.getAttribute('data-v') : 'nai', url: g('url').value, key: g('key').value, model: g('model').value, neg: g('neg').value, styles: c0.styles, cur: c0.cur, stSeen: c0.stSeen, fdAuto: c0.fdAuto });
       if (alStBk(c.backend)) { c.url = ''; c.key = ''; }   // 密钥 / 地址在酒馆里，这里不留
       else if (c.backend === 'comfy') c.key = '';           // 本地 ComfyUI 不要密钥
       else if (!c.key) { note('密钥还空着', 'bad'); return; }
@@ -26708,6 +26849,15 @@
     var cl = g('clear');
     if (cl) cl.addEventListener('click', function () { if (!phoneConfirm('清掉画图的地址、密钥和存的画风？（相册里的照片不动）')) return; alForget(); alCamHide(); if (after) after(); });
     alBindStyles(scope, g, note);
+    var fda = g('fda');
+    if (fda) fda.querySelectorAll('.tk-pill').forEach(function (pl) {
+      pl.addEventListener('click', function () {
+        var on = pl.getAttribute('data-v') === '1', c4 = alSaved() || alClean({});
+        c4.fdAuto = on; if (!alSave(c4)) { note('存不进去', 'bad'); return; }
+        fda.querySelectorAll('.tk-pill').forEach(function (q) { q.classList.toggle('on', q === pl); });
+        note(on ? '好了：以后刷出来的帖子配图会自己冲' + (alCfg() ? '' : '（画图设置填好、保存以后才开始）') : '好了：帖子配图点了「冲洗」才画', 'ok');
+      });
+    });
   }
   // 画风：点一下换（马上存）；改了名字 / 标签点「存这个画风」（名字是新的就多一套）；删掉这一套。存 / 删以后这一块原地重画、再绑一次
   function alBindStyles(scope, g, note) {
@@ -26758,7 +26908,7 @@
     if (act === 'open') showScreen('albumpic', id);
     else if (act === 'set') showScreen('albumset');
     else if (act === 'floor') alGoFloor(b.getAttribute('data-fl'));
-    else if (act === 'redraw') alRedraw(id);
+    else if (act === 'redraw') alRedraw(id, $('al-pt') ? $('al-pt').value : null);   // 画图提示词改过就照改过的画（12-11）
     else if (act === 'del') alDelete(id);
     else if (act === 'zoom') b.classList.toggle('full');
     else if (act === 'style') { var n = b.getAttribute('data-n'); if (alPickStyle(n)) { alNote('画风换成「' + n + '」，下一张照这个画'); showScreen('album'); } }
@@ -26985,6 +27135,10 @@
     P + ' .al-meta{font-size:11.5px;color:var(--ink2);margin:3px 0 8px}',
     P + ' .al-note{width:100%;box-sizing:border-box;border:1px dashed rgba(180,74,94,.25);border-radius:8px;background:transparent;padding:7px 9px;font:inherit;font-size:13.5px;line-height:1.65;color:var(--ink);resize:vertical}',
     P + ' .al-src{margin:8px 0 2px;font-size:12px;color:var(--ink2)}', P + ' .al-src summary{cursor:pointer}', P + ' .al-src p{margin:6px 0 0;white-space:pre-wrap;line-height:1.6}',
+    P + ' .al-ptin{display:block;width:100%;box-sizing:border-box;margin-top:6px;border:1px solid rgba(180,74,94,.22);border-radius:8px;background:#fff!important;color:var(--ink)!important;-webkit-text-fill-color:var(--ink)!important;padding:7px 9px;font:12px/1.55 ui-monospace,Menlo,Consolas,monospace;resize:vertical;word-break:break-word}',
+    P + ' .al-ptin:focus{outline:none;border-color:rgba(180,74,94,.5)}',
+    P + ' .al-src .al-ptx{font:12px/1.55 ui-monospace,Menlo,Consolas,monospace;word-break:break-word;color:var(--ink)}',
+    P + ' .al-pt small{display:block;margin-top:5px;font-size:11px;line-height:1.55;color:var(--ink3)}',
     P + ' .al-acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}',
     P + ' .al-setcard{margin-top:6px}', P + ' .al-h{font-weight:400}', P + ' .al-netf[hidden],' + P + ' .al-stnh[hidden],' + P + ' .al-stch[hidden],' + P + ' .al-keyf[hidden],' + P + ' .al-modf[hidden],' + P + ' .al-cmbtn[hidden]{display:none}',   // .tk-f / .tk-btns 自带 display:flex，会盖掉 hidden（12-07 玩家柒七：NAI 也冒出「读模型」，一点就说连不上 ComfyUI） P + ' .al-stnh{margin:-2px 0 8px}',
     P + ' .al-stbar{display:flex;gap:6px;align-items:center;overflow-x:auto;scrollbar-width:none;margin:8px 0 2px;padding-bottom:2px}', P + ' .al-stbar::-webkit-scrollbar{display:none}',
@@ -27891,7 +28045,7 @@
       '<div class="tk-gear" id="' + NS + '-gear" title="设置">' + TKI.gear + '</div></div><div class="tk-list">' + wizOfferHtml();
     if (!allContacts().length && !GROUPS.length) {
       h += '<div class="tk-empty"><div class="tk-empty-ico">\u{1F4D2}</div><b>这张卡的通讯录还是空的</b>' +
-        '<p>可以让手机把这张卡的介绍和世界书读一遍，找出里面的人，勾好再加；也可以自己一个个加。剧情里有人给你发消息，手机也会先把 TA 临时加上。</p>' +
+        '<p>可以让手机把这张卡的介绍、世界书和聊天里的剧情读一遍，找出里面的人，勾好再加；也可以自己一个个加。剧情里有人给你发消息，手机也会先把 TA 临时加上。</p>' +
         '<div class="tk-btns"><button class="tk-btn pri" id="' + NS + '-fp-go">从这张卡里找人</button><button class="tk-btn" id="' + NS + '-add-one">加个联系人</button></div></div>' +
         '</div>';
       body().innerHTML = h;
@@ -28178,6 +28332,7 @@
     } else if (m.kind === 'pic') inner = typeof albumPicHtml === 'function' ? albumPicHtml(m, me, bubbleSkin(me, m.sender, 1)) : '<div class="tk-bub gm-photo' + bubbleSkin(me, m.sender, 1) + '"><i>\u{1F4F7}</i><span>' + esc(m.text || '') + '</span></div>';   // 用文字描述的「照片」（小游戏）
     else if (m.tarot && typeof tarotBubbleHtml === 'function') inner = tarotBubbleHtml(m);   // 塔罗（§4t）
     else if (m.kind === 'quote' && m.read && typeof readBubbleHtml === 'function') inner = readBubbleHtml(m);   // 阅读（§4o）：分享给 TA 的那段书
+    else if (m.kind === 'post' && m.post && typeof fdShareBubble === 'function') inner = fdShareBubble(m);   // 信息流（12-11）：转发给 TA 的帖子
     else if (bqb && STICKERS[bqb[1]]) inner = '<div class="tk-bub stk">' + stickerImg(bqb[1]) + '</div>';
     else inner = '<div class="tk-bub' + bubbleSkin(me, m.sender) + '">' + esc(bqbToText(m.text || '')) + '<i class="tk-tsp"></i></div>';
     // 通讯录里有这个人：小头像走共用的 maHtml（没头像＝名字第一个字 + TA 的颜色，小游戏、各 app 一个样子）；找不到的（群里的路人）照消息里记的
@@ -29449,6 +29604,7 @@
       (storyClock().time ? '【手机时钟】现在是剧情里的 ' + storyDateStr() + ' ' + hhmm() + '（时间感以此为准：深夜像深夜，清晨像清晨）\n\n' : '') +
       (gx ? '【' + c.name + '和{{user}}正在一起玩的小游戏】\n' + gx + '\n\n' : '') +
       (typeof readChatHint === 'function' ? readChatHint(c, hist) : '') +   // 阅读（§4o）：这一轮分享了一段书，请 TA 就着这段字、用自己的口气回
+      (typeof fdShareHint === 'function' ? fdShareHint(c, hist) : '') +     // 信息流（12-11）：这一轮转发了一条帖子，请 TA 就着帖子的内容回
       (rules ? '【原卡的手机聊天规则（行为部分；输出格式以下方【输出规则】为准）】\n' + rules + '\n\n' : '') +
       OMNI_RULES(c.name) + '\n' +
       (ctx ? '【主线剧情（最近发生的事——这是给你看的背景，' + c.name + '只知道自己在场的部分）】\n' + ctx + '\n\n' : '') +
@@ -31917,6 +32073,7 @@
         var bw = DOC.createElement('div'); bw.className = 'bw';
         if (!isMe && row.who !== lastWho) { var nm = DOC.createElement('div'); nm.className = 'bn'; nm.textContent = row.who; if (ct && !fsk) nm.style.color = ct.theme; bw.appendChild(nm); }
         var bb = DOC.createElement('div'); bb.className = 'bb'; bb.textContent = row.text; if (typeof readFloorBub === 'function') { try { readFloorBub(bb, row.text); } catch (eR) {} }   // 阅读（§4o）：分享的那段书画成小卡
+        if (typeof fdShareFloor === 'function') { try { fdShareFloor(bb, row.text); } catch (eF) {} }   // 信息流（12-11）：转发的帖子画成小卡
         if (typeof albumFloorBub === 'function') { try { albumFloorBub(bb, row); } catch (eA) {} }   // 相册（§4a）：别人发来的照片能冲洗
         bw.appendChild(bb); line.appendChild(av); line.appendChild(bw); wrap.appendChild(line);
         lastWho = row.who;
