@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.22.22';
+  var VERSION = '1.22.23';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -603,7 +603,15 @@
     if (m.kind === 'claim') return '[领取了对方的红包]';
     if (m.kind === 'recall') return '[撤回了一条消息]';
     if (m.kind === 'pic') return '[发送了照片：' + (m.text || '') + ']';   // 小游戏「假装发图」/ 真心话里用文字描述的「照片」
-    return bqbToText(m.text || '');
+    return rqPre(m) + bqbToText(m.text || '');
+  }
+  // 引用回复（12-11 玩家：「按住角色的消息可以单独引用回复他说的那一段话，不然怕 AI 搞不懂我回的是哪句」）：
+  //   m.qto = { n: 被引的那句是谁说的, t: 那句（截 40 字）}；n 空着 = 被引的是{{user}}自己的话。只挂在文字消息上。
+  //   （不叫 rq：m.rq 是小号加好友那几行系统字的记号，lastRoundGame / altPrompt 认它）
+  //   给 AI 看、写进正文都在这句话前面带一小句「（回复X的「…」）」；手机里画成气泡下面一小块灰底（rqHtml）
+  function rqPre(m) {
+    var q = m && m.qto; if (!q || !q.t) return '';
+    return '（' + (q.n ? '回复' + q.n + '的' : m.sender === 'user' ? '接着自己那句' : '回复你的') + '「' + q.t + '」）';
   }
   // 小游戏里的一句（带 g，§4f）和旁白行：留在手机聊天里，不写进正文、不回灌主线（太碎；结果那一行另由 gamesInjectionText 报）
   function storyMsg(m) { return !!m && !m.g && (m.sender !== 'system' || m.kind === 'gnote'); }
@@ -5028,6 +5036,19 @@
     P + ' .tk-msbar button:focus-visible{outline:2px solid var(--ms-on);outline-offset:2px}',
     '@keyframes ' + NS + '-msin{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}',
     '@media (prefers-reduced-motion:reduce){' + P + ' .tk-msbar{animation:none}}',
+    // 💬 引用回复（12-11）：长按冒出来的深色小菜单（引用 / 复制 / 多选）；气泡下面那一小块灰底；输入框上面那条小条。
+    //   气泡下面那块和「你领取了对方的红包」那种系统行一个底（半透明白 + 灰字），壁纸上也看得清；小条用输入栏自己的底色和字色
+    P + ' .tk-mmenu{position:absolute;z-index:30;display:flex;padding:3px;border-radius:10px;background:rgba(38,38,38,.94);box-shadow:0 4px 16px rgba(0,0,0,.22);animation:' + NS + '-mmin .12s ease-out both}',
+    P + ' .tk-mmenu button{margin:0;border:0;background:none;font:inherit;font-size:13px;line-height:1;color:#fff;padding:9px 13px;border-radius:7px;cursor:pointer;-webkit-tap-highlight-color:transparent;box-shadow:none;min-width:0;width:auto;height:auto;white-space:nowrap}',
+    P + ' .tk-mmenu button:hover,' + P + ' .tk-mmenu button:focus-visible{background:rgba(255,255,255,.15);outline:none}',
+    '@keyframes ' + NS + '-mmin{from{opacity:0;transform:scale(.94)}to{opacity:1;transform:none}}',
+    '@media (prefers-reduced-motion:reduce){' + P + ' .tk-mmenu{animation:none}}',
+    P + ' .tk-rq{max-width:100%;box-sizing:border-box;margin-top:4px;padding:4px 8px;border-radius:6px;background:rgba(255,255,255,.72);color:#7a7a7a;font-size:11.5px;line-height:1.45;' +
+      'display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-all;white-space:normal}',
+    P + ' .tk-rqbar{flex:none;display:flex;align-items:center;gap:8px;padding:6px 8px 6px 14px;background:var(--c-ibar,var(--paper));border-top:.5px solid var(--c-line,var(--line));color:var(--c-ink,var(--ink));font-size:12px}',
+    P + ' .tk-rqt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:.62}',
+    P + ' .tk-rqbar .tk-rqx{flex:none;margin:0;border:0;padding:0;width:22px;height:22px;min-width:0;border-radius:50%;background:rgba(127,127,127,.16);color:inherit;opacity:.7;font:inherit;font-size:11px;line-height:22px;text-align:center;cursor:pointer;box-shadow:none;-webkit-tap-highlight-color:transparent}',
+    P + ' .tk-rqbar .tk-rqx:hover{opacity:1}',
     P + ' .tk-redo{position:absolute;z-index:1;width:28px;height:28px;display:flex;align-items:center;justify-content:center;cursor:pointer;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;outline:none}',
     P + ' .tk-redo i{display:flex;align-items:center;justify-content:center;width:17px;height:17px;border-radius:50%;font-style:normal;font-size:12px;line-height:1;color:var(--ink3);transition:background .15s,color .15s}',
     P + ' .tk-redo:hover i{background:rgba(255,255,255,.8);color:var(--ink2)}', P + ' .tk-redo:focus-visible i{box-shadow:0 0 0 2px var(--sky)}',
@@ -6085,6 +6106,7 @@
     ['💬', '只有你在手机里做点什么（发消息、刷新、点外卖…）才会找 AI，一次操作消耗 1 次回复；第一次给一个人发消息多 1 次，用来读 TA 的设定。'],
     ['📨', '剧情里有人给你发消息，手机也收得到（「正文消息写入手机」）；不想要就在 设置 → 正文联动 里关掉。'],
     ['📷', '正文里选中一段字，旁边会浮出「📷 拍下来」，画成照片放进「相册」（先在 设置 → 画图 填一个画图服务的密钥）。'],
+    ['↩️', '想回某一句话：长按那条消息（电脑上右键），点「引用」，再打字发出去。'],
     ['🔑', '不想占正文的额度：设置 →「手机专用 API」填一套便宜的。'],
     ['🧭', '手机拖丢了：长按悬浮球，或者点「' + BTN + '」按钮，它会回到原位。'],
     ['🙈', '这张卡不想要手机：设置 →「这张卡关掉手机」。']
@@ -9425,7 +9447,8 @@
         '<div class="tk-gear fd-nb' + (busy ? ' on' : '') + '" data-fd="refresh" title="刷新" aria-label="刷新">↻</div></div>' +
       '<div class="fd-wrap fd-mmwrap" id="' + NS + '-fd-wrap"><div class="fd-mmsheet">' +
         '<div class="fd-mmtop"><div class="fd-mmcv"' + (cv ? ' style="background-image:url(\'' + cv + '\')"' : '') + '></div>' +
-          '<div class="fd-mmme"><b>' + esc(fdMe(pid).nm) + '</b>' + mmMeAv('mmbig') + '</div></div>';
+          // 点自己的大头像 = 我的名片（12-11：朋友圈以前没有进名片的地方；名片的头像也是聊天里自己的头像，真微信也是点头像进）
+          '<div class="fd-mmme"><b>' + esc(fdMe(pid).nm) + '</b><span class="fd-mmav" data-fd="me" role="button" title="我的名片" aria-label="我的名片">' + mmMeAv('mmbig') + '</span></div></div>';
     if (busy) h += mmState('正在刷新' + a.name + '…', 'busy');
     else if (fail) h += mmState(fail, 'bad', '', '再试一次');
     if (f.posts.length) h += '<div class="fd-mmlist">' + f.posts.map(function (p) { return mmPost(pid, p); }).join('') + '</div>';
@@ -9645,7 +9668,8 @@
     var r = fdMeRaw(pid), mode = !r.av ? 'none' : (isPickedImg(r.av) ? 'file' : 'url');
     FD_ME_ED = { pid: pid, old: r.av, pick: null };
     var h = '<div class="fd-app fd-' + pid + '">' + fdNav('我在' + a.name + '的名片', 'feed') + '<div class="fd-wrap" id="' + NS + '-fd-wrap"><div class="fd-card fd-form">' +
-      '<p class="fd-tip">这张卡的每个聊天都用这张名片。<br>想让别的 app 也一样，点「每个 app 都用这张」。</p>' +
+      '<p class="fd-tip">这张卡的每个聊天都用这张名片。<br>想让别的 app 也一样，点「每个 app 都用这张」。' +
+        (pid === 'moments' && typeof chatAppName === 'function' ? '<br>这里的头像也是你在' + esc(chatAppName()) + '聊天里的头像。' : '') + '</p>' +   // 12-11：聊天里自己的头像跟朋友圈名片走（宿主 meChatAv）
       '<div class="fd-me-prev" id="' + NS + '-fd-me-prev">' + fdMePrev(pid, r.nm, r.av) + '</div>' +
       '<label>网名</label><input id="' + NS + '-fd-me-nm" maxlength="20" autocomplete="off" name="tk-fd-me-nm" placeholder="' + esc(userName()) + '" value="' + esc(r.nm) + '">' +
       '<label>头像</label><div class="tk-pills" id="' + NS + '-fd-me-avm">' + [['none', '用酒馆里的头像'], ['file', '从相册选一张'], ['url', '贴图片链接']].map(function (x) {
@@ -9881,6 +9905,7 @@
     P + ' .fd-mmcv::after{content:"";position:absolute;left:0;right:0;bottom:0;height:56px;background:linear-gradient(rgba(0,0,0,0),rgba(0,0,0,.30))}',
     P + ' .fd-mmme{position:absolute;right:12px;bottom:-28px;left:12px;display:flex;align-items:flex-end;justify-content:flex-end;gap:10px;min-width:0}',
     P + ' .fd-mmme b{min-width:0;margin-bottom:34px;color:#fff;font-size:15px;font-weight:700;text-shadow:0 1px 3px rgba(0,0,0,.5);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    P + ' .fd-mmav{display:block;flex:none;cursor:pointer;-webkit-tap-highlight-color:transparent}',
     P + ' .fd-av.mmbig{width:62px;height:62px;font-size:22px;border:2px solid #fff;box-shadow:0 1px 5px rgba(0,0,0,.18)}',
     P + ' .fd-av.mm{width:38px;height:38px;font-size:15px}',
     P + ' .fd-mmk-wechat .fd-av.mm,' + P + ' .fd-mmk-wechat .fd-av.mmbig{border-radius:6px}',
@@ -21179,9 +21204,15 @@
     try { var ims = DOC.querySelectorAll('#chat .mes[is_user="true"] .avatar img'); var im = ims.length ? ims[ims.length - 1] : null; u = im ? safeUrl(im.getAttribute('src') || '') : ''; } catch (e) { u = ''; }
     _meAv.t = now; _meAv.u = u; return u;
   }
+  // 聊天里自己的头像（12-11 Fan：「用户自己的微信头像在哪里设置」）：先用朋友圈的名片（真微信聊天和朋友圈是同一个头像；名片里点过「每个 app 都用这张」的也算），
+  //   没设名片才用酒馆里你那一楼的头像，都没有是名字的第一个字。meAvatarUrl 本身不改：它也是各个 app 名片没设时的底子
+  function meChatAv() {
+    try { var r = typeof fdMeRaw === 'function' ? fdMeRaw('moments') : null; if (r && r.av) { var u = catUrl(r.av); if (u) return u; } } catch (e) {}
+    return meAvatarUrl();
+  }
   function meMaHtml() {
     var al = currentScreen === 'chat' ? altOf(currentChatId) : null; if (al) return altMa(al);   // 小号的聊天里：小号的头像（1.21.11）
-    var u = meAvatarUrl();
+    var u = meChatAv();
     if (u) return '<div class="tk-ma tk-mine" style="background-image:url(\'' + u + '\')"></div>';
     return '<div class="tk-ma tk-mine ini">' + esc(String(userName() || '我').slice(0, 1)) + '</div>';
   }
@@ -21236,7 +21267,7 @@
       P + '.tk-wallon .tk-cs .tk-chat{background-color:var(--c-wash)}',
       // 底栏：贴着底边；横杠压在它下面那一截里
       CS + ' .tk-home{position:absolute;left:50%;bottom:7px;margin:0 0 0 -48px;background:var(--c-home);opacity:1;box-shadow:none}',
-      CS + ' .tk-body>.tk-inbar{order:3}', CS + ' .tk-body>.tk-stk,' + CS + ' .tk-body>.tk-more{order:4}',   // 表情包 / ＋ 面板在输入栏下面（真 app 都这样）
+      CS + ' .tk-body>.tk-inbar{order:3}', CS + ' .tk-body>.tk-rqbar{order:3}', CS + ' .tk-body>.tk-stk,' + CS + ' .tk-body>.tk-more{order:4}',   // 表情包 / ＋ 面板在输入栏下面（真 app 都这样）
       CS + ' .tk-inbar{gap:6px;padding:7px 8px 22px;background:var(--c-ibar);border-top:.5px solid var(--c-line);-webkit-backdrop-filter:none;backdrop-filter:none}',
       CS + ' .tk-body:has(>.tk-stk.open)>.tk-inbar,' + CS + ' .tk-body:has(>.tk-more.open)>.tk-inbar{padding-bottom:7px}',
       CS + ' .tk-stk,' + CS + ' .tk-more{background:var(--c-ibar);border-top:.5px solid var(--c-line)}',
@@ -21332,6 +21363,8 @@
       A + ' .tk-chat .tk-bub.rp{border-radius:14px!important;box-shadow:0 1px .5px rgba(11,20,26,.13)!important}',
       A + ' .tk-chat .tk-mb:has(>.rp) .tk-mt{bottom:6px;right:10px;color:#8a6d5a}',
       A + ' .tk-chat .tk-sn{margin:0 0 2px 4px;font-size:11.5px}',
+      // 引用回复（12-11）：WhatsApp / LINE 的时间贴在气泡底边上，引用那块放到气泡上面（真 app 也是引用在上），名字还在最上面
+      A + ' .tk-chat .tk-rq,' + L + ' .tk-chat .tk-rq{order:-1;margin:0 0 3px}', A + ' .tk-chat .tk-sn,' + L + ' .tk-chat .tk-sn{order:-2}',
       A + ' .tk-chat .tk-tsep span{background:#fff;color:#111B21;font-weight:600;font-size:11.5px;letter-spacing:0;padding:4px 10px;border-radius:8px;box-shadow:0 1px .5px rgba(11,20,26,.13)}',
       A + ' .tk-chat .tk-sys span{background:#FFF3C7;color:#54656F;font-size:11.5px;border-radius:8px;box-shadow:0 1px .5px rgba(11,20,26,.1)}',
       A + ' .tk-chat .tk-typing{margin-left:0;border-radius:16px}',
@@ -27844,7 +27877,8 @@
         if (phoneConfirm('撤回这条消息？')) recallMsg(chatId, row.dataset.mid);
       }
     });
-    msBind(chatId);                                       // ☑ 多选删除：长按 / 右键进来
+    msBind(chatId);                                       // 长按 / 右键：引用 · 复制 · 多选（mmOpen）
+    rqMount(chatId);                                      // 这个聊天有没发出去的引用：小条挂回来
     var input = $('in');
     // 回车 = 攒一条（多条气泡），➤ = 把攒的一起发出去让对方回；Shift+回车换行
     input.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); queueFn(); } });
@@ -27960,7 +27994,7 @@
     else inner = '<div class="tk-bub' + bubbleSkin(me, m.sender) + '">' + esc(bqbToText(m.text || '')) + '<i class="tk-tsp"></i></div>';
     // 通讯录里有这个人：小头像走共用的 maHtml（没头像＝名字第一个字 + TA 的颜色，小游戏、各 app 一个样子）；找不到的（群里的路人）照消息里记的
     var ma = me ? meMaHtml() : c ? maHtml(c, false) : '<div class="tk-ma' + (ini ? ' ini' : '') + '" style="' + av + '">' + ini + '</div>';
-    return '<div class="tk-msg' + (me ? ' me' : '') + (m.g ? ' gm-l' : '') + '" data-mid="' + esc(m.id || '') + '"' + msHk(m) + '>' + ma + '<div class="tk-mb">' + sn + inner +
+    return '<div class="tk-msg' + (me ? ' me' : '') + (m.g ? ' gm-l' : '') + '" data-mid="' + esc(m.id || '') + '"' + msHk(m) + '>' + ma + '<div class="tk-mb">' + sn + inner + rqHtml(m) +
       '<div class="tk-mt">' + esc(m.time || '') + '</div></div></div>';
   }
   // 气泡皮肤（小商城，apps_skins.fragment.js）：只挂普通文字气泡；没装 / 出错 = 原版
@@ -28011,9 +28045,10 @@
     input.value = ''; input.style.height = 'auto'; closeStickers(); closeMore();
     return t;
   }
-  function pushUser(chatId, text) {
+  function pushUser(chatId, text, rq) {
     var hist = getHistory(chatId);
     var m = { sender: 'user', text: text, time: hhmm(), d: stampD(), id: 'u' + Date.now() + Math.floor(Math.random() * 1000) };
+    if (rq) m.qto = rq;
     hist.push(m); appendMsg(m);
     return hist;
   }
@@ -28109,7 +28144,9 @@
   }
   async function queueText(chatId) {
     var t = takeInput(); if (!t) return false;
-    var hist = pushUser(chatId, t);
+    var rq = _rq && _rq.cid === chatId ? { n: _rq.n, t: _rq.t } : null;   // 引用回复：输入框上面那条小条，跟着这句发出去
+    if (rq) rqClear();
+    var hist = pushUser(chatId, t, rq);
     await histAppend(chatId, [hist[hist.length - 1]], 1);
     syncSendBtn(chatId);
     return true;
@@ -28322,8 +28359,100 @@
     }
     renderMessages(chatId); syncSendBtn(chatId);
   }
+  // ─── 💬 引用回复（12-11，见 rqPre）───
+  //   长按一条消息（电脑上右键）冒出一个小菜单：引用 / 复制 / 多选（多选删除以前是长按直接进，现在从这里进，和微信一样）。
+  //   点「引用」：输入框上面一条小条「回复 X：那句…」，右边 ✕ 不引了；接着打字，回车或 ➤ 发出去的那一句带上它（queueText）。
+  //   能引的：文字、表情包、语音、照片；对方的、自己的、群里谁的都行。红包、书摘卡、领红包 / 撤回那一行，长按照旧直接多选
+  var _rq = null;   // { cid, n, t }：输入框上面挂着的那一句
+  function rqSnip(m) {
+    if (!m || m.g || m.sender === 'system') return '';
+    var t = m.kind === 'voice' ? '[语音]' + (m.text || '') : m.kind === 'pic' ? '[照片]' + (m.text || '') : m.kind ? '' : String(m.text || '').replace(/<bqb>(.*?)<\/bqb>/g, '[表情包：$1]');
+    var a = Array.from(t.replace(/\s+/g, ' ').trim());   // 按字切，表情不切成两半
+    return a.length > 40 ? a.slice(0, 40).join('') + '…' : a.join('');
+  }
+  function rqHtml(m) { var q = m.qto; return q && q.t ? '<div class="tk-rq">' + esc((q.n || '我') + '：' + q.t) + '</div>' : ''; }
+  // TA 写的「（回复X的「…」）接着说的话」→ { rq, rest }；X 是{{user}}（你 / 名字）的 n 空着
+  function rqTake(line, c) {
+    var m = String(line || '').match(/^[（(]\s*(?:回复\s*(.{1,20}?)\s*的|接着自己那句)\s*[「“"](.{1,80}?)[」”"]\s*[）)]\s*([\s\S]+)$/);
+    if (!m) return null;
+    var n = m[1] == null ? c.name : m[1].trim(), un = userName();
+    if (n === '我') n = c.name;                                   // TA 引的是自己的话
+    else if (n === '你' || /^user$/i.test(n) || (un && n === un)) n = '';
+    return { rq: { n: n, t: m[2].slice(0, 41) }, rest: m[3].trim() };
+  }
+  function rqClear() { _rq = null; var b = $('rqbar'); if (b && b.parentNode) b.parentNode.removeChild(b); }
+  function rqMount(chatId) {
+    var old = $('rqbar'); if (old && old.parentNode) old.parentNode.removeChild(old);
+    var ib = body() && body().querySelector('.tk-inbar');
+    if (!_rq || _rq.cid !== chatId || !ib) return;
+    var bar = DOC.createElement('div'); bar.className = 'tk-rqbar'; bar.id = NS + '-rqbar';
+    bar.innerHTML = '<span class="tk-rqt"></span><button type="button" class="tk-rqx" title="不引用了" aria-label="不引用了">✕</button>';
+    bar.querySelector('.tk-rqt').textContent = '回复 ' + (_rq.n || '我') + '：' + _rq.t;
+    ib.parentNode.insertBefore(bar, ib);
+    bar.querySelector('.tk-rqx').addEventListener('click', function () { rqClear(); var i = $('in'); if (i) i.focus(); });
+  }
+  function rqSet(chatId, m) {
+    var t = rqSnip(m); if (!t) return;
+    _rq = { cid: chatId, n: m.sender === 'user' ? '' : String(m.senderName || (findContact(m.sender) || {}).name || 'TA'), t: t };
+    rqMount(chatId);
+    var i = $('in'); if (i) { try { i.focus(); } catch (e) {} }
+  }
+  // 这一行是记录里的哪一条（和多选删除一样按 histKey + 第几个一样的认）
+  function msMsgOf(chatId, row) {
+    var h = getHistory(chatId), sel = {}; sel[msIdOf(row)] = 1;
+    var i = msPick(h, sel)[0];
+    return i == null ? null : h[i];
+  }
+  function mmClose() {
+    var mm = $('mmenu'); if (mm && mm.parentNode) mm.parentNode.removeChild(mm);
+    if (_mmOff) { DOC.removeEventListener('pointerdown', _mmOff, true); _mmOff = null; }
+  }
+  var _mmOff = null;
+  function msgCopy(txt) {
+    var ok = function () { phoneToast('success', '复制好了', phoneName()); };
+    var fallback = function () {
+      var done = false, ta = DOC.createElement('textarea');
+      ta.value = txt; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;left:-9999px;top:0;width:10px;height:10px;opacity:0';
+      DOC.body.appendChild(ta);
+      try { ta.select(); ta.setSelectionRange(0, txt.length); done = !!DOC.execCommand('copy'); } catch (x) {}
+      if (ta.parentNode) ta.parentNode.removeChild(ta);
+      if (done) ok(); else phoneToast('warning', '这个浏览器不让手机直接复制', phoneName());
+    };
+    try { var cb = VIEW.navigator && VIEW.navigator.clipboard; if (cb && cb.writeText) { cb.writeText(txt).then(ok, fallback); return; } } catch (x) {}
+    fallback();
+  }
+  // 长按 / 右键一条消息：能引用的冒小菜单；不能引用的（领红包、撤回那一行）照旧直接进多选
+  function mmOpen(chatId, row) {
+    mmClose();
+    var m = msMsgOf(chatId, row), snip = rqSnip(m), bd = body();
+    if (!snip || !bd) return msEnter(chatId, row);
+    var cp = String(m.text || '').replace(/<bqb>(.*?)<\/bqb>/g, '[表情包：$1]');
+    var mm = DOC.createElement('div'); mm.className = 'tk-mmenu'; mm.id = NS + '-mmenu'; mm.setAttribute('role', 'menu');
+    mm.innerHTML = '<button type="button" role="menuitem" data-a="rq">引用</button><button type="button" role="menuitem" data-a="cp">复制</button><button type="button" role="menuitem" data-a="ms">多选</button>';
+    mm.style.visibility = 'hidden'; bd.appendChild(mm);
+    var k = phoneK(), r0 = bd.getBoundingClientRect(), bub = row.querySelector('.tk-bub') || row, br = bub.getBoundingClientRect();
+    var ca = $('chat'), ct = ca ? (ca.getBoundingClientRect().top - r0.top) / k : 0;
+    var w = mm.offsetWidth, hh = mm.offsetHeight, top = (br.top - r0.top) / k - hh - 6;
+    if (top < ct + 2) top = (br.bottom - r0.top) / k + 6;   // 上面放不下（会盖住标题栏）：放到气泡下面
+    var left = ((br.left + br.right) / 2 - r0.left) / k - w / 2;
+    mm.style.top = Math.round(Math.min(top, bd.clientHeight - hh - 4)) + 'px';
+    mm.style.left = Math.round(Math.max(6, Math.min(left, bd.clientWidth - w - 6))) + 'px';
+    mm.style.visibility = '';
+    mm.addEventListener('click', function (e) {
+      var b = e.target.closest && e.target.closest('[data-a]'); if (!b) return;
+      e.stopPropagation(); mmClose();
+      var a = b.getAttribute('data-a');
+      if (a === 'rq') rqSet(chatId, m);
+      else if (a === 'cp') msgCopy(cp);
+      else msEnter(chatId, row.isConnected ? row : null);   // 菜单开着时聊天重画过：照样进多选，只是不先勾
+    });
+    _mmOff = function (e) { if (!mm.contains(e.target)) mmClose(); };
+    DOC.addEventListener('pointerdown', _mmOff, true);
+    try { mm.querySelector('button').focus({ preventScroll: true }); } catch (e) {}
+    mm.addEventListener('keydown', function (e) { if (e.key === 'Escape') { e.preventDefault(); mmClose(); } });
+  }
   // ─── ☑ 多选删除（12-07 玩家茹若：「能不能批量删除选中的聊天记录」；Fan：「界面做好看一点不要做出来雷霆大按钮」）───
-  //   进来：长按一条消息（电脑上右键也行），或者资料页「多选删除」。每条消息左边一个小圆圈，点消息＝勾上 / 取消；输入栏换成细细一条「取消 · 已选 N 条 · 删除」。
+  //   进来：长按一条消息（电脑上右键也行）冒出的小菜单里点「多选」（12-11 起，见 mmOpen），或者资料页「多选删除」。每条消息左边一个小圆圈，点消息＝勾上 / 取消；输入栏换成细细一条「取消 · 已选 N 条 · 删除」。
   //   双方的话、「领取了红包」「撤回了一条消息」那一行都能选；小游戏里一步一步的不算（游戏有自己的悔棋）。对方说的话没有 id，认 histKey（谁说的 + 什么时候 + 说了什么）+ 第几个一样的。
   //   删的时候：自己发的、没人领的红包，钱退回零钱；攒着没发的条数跟着少；正文水位线 f_ 往前挪；已经写进正文的那几句，在正文里这个聊天的那几段里擦掉
   //   （手机是正本、正文是誊抄本——skill 06 第 49 条；只走 safeFloorWrite 的 remove）。SD / SB 手机的多选删除是同一个思路
@@ -28370,6 +28499,7 @@
         '<button type="button" class="tk-msdel" id="' + NS + '-msdel">' + MS_BIN + '<span>删除</span></button>';
       try { bar.style.paddingBottom = VIEW.getComputedStyle(ib).paddingBottom; } catch (e) {}   // 各套皮的输入栏底下留的高度不一样（微信那套要躲开横杠）
       ib.style.display = 'none'; ib.parentNode.insertBefore(bar, ib.nextSibling);
+      var rb = $('rqbar'); if (rb) rb.style.display = 'none';   // 引用小条跟着输入栏收起来
       $('msx').addEventListener('click', msExit);
       $('msdel').addEventListener('click', msDelete);
     }
@@ -28380,6 +28510,7 @@
     _ms = null;
     var bar = $('msbar'); if (bar && bar.parentNode) bar.parentNode.removeChild(bar);
     var ib = body() && body().querySelector('.tk-inbar'); if (ib) ib.style.display = '';
+    var rb = $('rqbar'); if (rb) rb.style.display = '';
     var area = $('chat'); if (area) { area.classList.remove('tk-msel'); area.querySelectorAll('.ms-on').forEach(function (r) { r.classList.remove('ms-on'); }); }
     syncRedo();
   }
@@ -28396,23 +28527,24 @@
         lp = null; fired = true;
         try { var sl = VIEW.getSelection && VIEW.getSelection(); if (sl) sl.removeAllRanges(); } catch (x) {}
         try { if (navigator.vibrate) navigator.vibrate(12); } catch (x) {}
-        msEnter(chatId, r);
+        mmOpen(chatId, r);
       }, 480) };
     });
     area.addEventListener('pointermove', function (e) { if (lp && (Math.abs(e.clientX - lp.x) > 8 || Math.abs(e.clientY - lp.y) > 8)) off(); });
     area.addEventListener('pointerup', function () { off(); if (fired) { fired = false; _msSkip = Date.now() + 450; } });
     area.addEventListener('pointercancel', off);
-    area.addEventListener('scroll', off, { passive: true });
+    area.addEventListener('scroll', function () { off(); mmClose(); }, { passive: true });
     area.addEventListener('contextmenu', function (e) {
       var r = msRowOf(e.target); if (!r) return;
       e.preventDefault(); off();
-      if (!msOn()) { fired = false; msEnter(chatId, r); }
+      if (!msOn() && !$('mmenu')) { fired = false; mmOpen(chatId, r); }   // 手机上长按也会来一次 contextmenu：菜单已经冒出来了就不再开
     });
     area.addEventListener('click', function (e) {
+      // 长按松手带出来的那一下 click：不算点（不然点自己的气泡会问撤回、点红包会领）
+      if (_msSkip && Date.now() < _msSkip) { _msSkip = 0; e.stopPropagation(); e.preventDefault(); return; }
+      _msSkip = 0;
       if (!msOn() || _ms.cid !== chatId) return;
       e.stopPropagation(); e.preventDefault();
-      if (_msSkip && Date.now() < _msSkip) { _msSkip = 0; return; }
-      _msSkip = 0;
       var r = msRowOf(e.target); if (!r) return;
       var id = msIdOf(r);
       if (_ms.set[id]) delete _ms.set[id]; else _ms.set[id] = 1;
@@ -28578,7 +28710,7 @@
   function histText(hist, n, me) {   // me：自己那边写成什么（小号的聊天写网名，1.21.11；不给就是{{user}}）
     return hist.slice(-n).map(function (m) {
       if (m.sender === 'system') return '（' + String(m.text || '') + '）';   // 小游戏的旁白行（SD 生成器也这样带）
-      var t = m.kind ? msgToText(m) : (m.text || '').replace(/<bqb>(.*?)<\/bqb>/g, '[表情包：$1]');
+      var t = m.kind ? msgToText(m) : rqPre(m) + (m.text || '').replace(/<bqb>(.*?)<\/bqb>/g, '[表情包：$1]');
       return (m.sender === 'user' ? me || '{{user}}' : (m.senderName || '?')) + '：' + t;
     }).join('\n');
   }
@@ -28592,6 +28724,11 @@
       '- 想聊主线里的事又不在场？只能以"听说/你今天怎么样/我在群里看到"这种不确定的方式问，不能说出细节\n' +
       '- 违反一次就出戏，宁可少说\n';
   }
+  // 玩家配了声音（§4v，vcCfg）：语音条点开真的会念出来。只写「可以发语音」时 AI 很少主动发（12-11 Euphoria：「专门买了 minimax 的会员，结果到现在还是零条」），
+  //   配了声音就多一句，说清什么时候发成语音
+  function voiceNudge(who, fmt) {
+    return typeof vcCfg === 'function' && vcCfg() ? '- {{user}}的手机能把语音放出声来：' + who + '想撒娇、哄人、解释一件事、困了懒得打字、或者这句话说出来更有味道时，就发成语音 ' + (fmt || '(语音|要说的话)') + '；这样的时候常有，聊着聊着总会来一两条\n' : '';
+  }
   var RICH_RULES =
     '- 可以发红包：单独一行写 (红包+金额|留言)，例如 (红包+52|拿去买奶茶)，金额 1～200 的整数；符合人设和情境才发，别滥发\n' +
     '- 可以发语音：单独一行写 (语音|要说的话)，语音里的话要像嘴上说的，可以更随意\n' +
@@ -28599,7 +28736,8 @@
     '- {{user}}发了红包而你想收：单独一行写 (领取红包)\n';
   // 对方输出的一行 → 消息对象（识别红包/语音/领取，其余当文字）
   function parseNpcLine(line, c) {
-    var m;
+    var m, q = rqTake(line, c);
+    if (q) { var r = parseNpcLine(q.rest, c); if (r && !r.kind) r.qto = q.rq; return r; }   // 引用回复：TA 照着聊天记录也写了「（回复X的「…」）」开头
     if ((m = line.match(/^\(?\s*红包\s*\+?\s*(\d+(?:\.\d+)?)\s*(?:[|｜:：]\s*(.*?))?\s*\)?$/)) ||
         (m = line.match(/^\[\s*红包\s*[|｜]\s*(\d+(?:\.\d+)?)\s*(?:[|｜]\s*(.*?))?\s*\]$/))) {
       return { sender: c.id, senderName: c.name, avatar: msgAv(c.avatar), kind: 'redpacket', amount: Math.min(200, Math.max(0.01, Math.round(parseFloat(m[1]) * 100) / 100)), note: (m[2] || '恭喜发财').slice(0, 20), opened: false, text: '', time: hhmm(), d: stampD() };
@@ -29118,7 +29256,7 @@
       '- 只写' + c.name + '发出的新消息，1～4 条按情绪和话题波动（不要每次都一样多），每条一行，只写消息内容\n' +
       '- 每条不超过 35 字，像真人打字，不复述{{user}}的话\n' +
       '- 想发表情包时单独一行写 <bqb>表情包名</bqb>，可选：' + stickerHint(30, ctx + '\n' + chatText) + '\n' +
-      RICH_RULES +
+      RICH_RULES + voiceNudge(c.name) +
       (avdWants(c) && _avd.st === 'ok' ? '- ' + c.name + '很少换头像。只有心情、处境或和{{user}}的关系有大变化时（在一起了、分手、吵架、换了工作、过节……），才可以另起一行写：(换头像|新头像是什么样，一句话，照' + c.name + '的性格、年龄、身份和此刻的心情想)\n' : '') +   // 12-11 TA 自己换头像（avdChange）
       '- 不要角色名前缀、不要时间戳、不要旁白动作、不要括号里的心理描写\n' +
       '【务必直接输出消息，严禁在开头输出"好的"等废话。】';
@@ -29153,6 +29291,7 @@
       '- 每条不超过 35 字，像真人在群里打字\n' +
       '- 想发表情包写「角色名：<bqb>表情包名</bqb>」，可选：' + stickerHint(20, ctx + '\n' + chatText) + '\n' +
       '- 红包写「角色名：(红包+金额|留言)」，语音写「角色名：(语音|内容)」，照片写「角色名：(照片|照片上的画面)」，领{{user}}的红包写「角色名：(领取红包)」；只在合适时用\n' +
+      voiceNudge('群里的人', '「角色名：(语音|内容)」') +
       '- 不要生成{{user}}的消息，不要旁白，不要时间戳\n' +
       '【务必直接输出消息，严禁在开头输出"好的"等废话。】';
     return await phoneGenerate(p, { watch: true, watchFrom: '群「' + g.name + '」', feature: '群聊（' + g.name + '）', chat: 'g_' + g.id, images: await freshPics(hist) });
@@ -29919,7 +30058,7 @@
     if (cid.indexOf('g_') === 0) { var g = findGroup(cid.slice(2)); return g ? '群「' + g.name + '」' : ''; }
     var c = findContact(cid); return c ? c.name : '';
   }
-  function bbMsg(m) { return !m ? '' : m.kind ? msgToText(m) : String(m.text || ''); }
+  function bbMsg(m) { return !m ? '' : m.kind ? msgToText(m) : rqPre(m) + String(m.text || ''); }
   // 一轮回复以后：这个聊天最近的一来一回（snap = 回复开始时的记录，adds = 这一轮 TA 们说的话）；TA 们这一轮发的红包另记一条
   function bbRound(cid, snap, adds) {
     try {
@@ -33260,6 +33399,7 @@
       inlineScan: inlineScan, fenceScan: fenceScan, inboxStrict: inboxStrict, cardDrawsLines: cardDrawsLines, syncOpening: syncOpening, ownProtoCheck: ownProtoCheck, ownProtoNow: ownProtoNow,
       inlineBubbles: inlineBubbles, floorSkin: floorSkin, floorReskin: floorReskin, floorOwned: floorOwned, floorBaked: floorBaked, creatorPack: creatorPack, syncNoise: syncNoise, hideStuck: hideStuck, INLINE_KEY: INLINE_KEY, INBOX_KEY: INBOX_KEY, promoteTemp: promoteTemp,
       ensureDynContact: ensureDynContact, updatePhone: updatePhone, dropTemp: dropTemp,   // 12-10 t_avd_del
+      parseNpcLineT: parseNpcLine, histTextT: histText, msgToTextT: msgToText, rqNow: function () { return _rq; },   // 12-11 t_quote
       avdMatch: avdMatch, avdChange: avdChange, avdTestList: function (L) { _avd.list = L; _avd.st = 'ok'; _avd.p = Promise.resolve(true); _avdMap.sig = ''; },   // 12-11 t_avd_npc
       permOf: permOf, permOn: permOn, permSet: permSet, permStoryText: permStoryText, permRows: permRows, permRound: permRound,   // 12-10 开放权限
       avdFor: avdFor, avdPick: avdPick, avdHint: avdHint, avdLoad: avdLoad, avdState: function () { return { st: _avd.st, n: _avd.list ? _avd.list.length : 0, host: _avd.host, img: JSON.parse(JSON.stringify(_avd.img)) }; },
