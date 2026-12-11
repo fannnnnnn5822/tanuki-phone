@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.22.23';
+  var VERSION = '1.22.24';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -27519,6 +27519,126 @@
     s.classList.toggle('tk-cs', currentScreen === 'chat' || currentScreen === 'group');
   }
 
+  // ─── 搬家：手机记录导出 / 导入（12-11 Discord 玩家 Euphoria 换了新版卡、把聊天搬过去，手机记录没跟过去；Fan：「后面会开发手机记录导出导入功能」。
+  //     思路来自 UWU 老师给 SB 手机做的数据导出 / 导入）───
+  //   导出：一个 .json —— 这个聊天里的手机记录（聊天变量里手机那一份，整份）、导出时的通讯录和群、玩家在这张卡上改过的设置
+  //     （外观、app 开关……；这些按卡的文件名存，换了新版卡就对不上）、这张卡的「我的名片」。
+  //     不带：手机专用 API / 画图 / 语音的密钥（存在这台浏览器里，不在记录里）；相册的图片本身（记录里是地址，换电脑可能打不开）
+  //   导入：盖掉这个聊天的手机记录，盖之前把现在的先下载一份。人按名字对：新卡里有同名的就挂到 TA 身上（编号不一样的换过来），
+  //     新卡里没有的加回你的通讯录。设置里通讯录以外的几项（外观、app 开关……）照旧带上
+  var MOVE_APP = 'tanuki-phone', MOVE_V = 1, MOVE_MAX = 40 * 1024 * 1024;
+  function movePeople() { var a = authorCfg(); return { contacts: jclone(a.contacts || []), extras: jclone(a.extras || []), groups: jclone(a.groups || []) }; }
+  function moveSnapshot() {
+    var ov = jclone(playerOverrides()); delete ov.contacts; delete ov.extras; delete ov.groups;
+    var fm = null; try { var all = typeof fdMeAll === 'function' ? fdMeAll() : null, mine = all && all[cardKey()]; if (mine && typeof mine === 'object') fm = jclone(mine); } catch (e) {}
+    return { app: MOVE_APP, v: MOVE_V, ver: VERSION, card: cardName() || phoneName(), at: new Date().toISOString(), chat: jclone(phoneData()), people: movePeople(), ov: ov, feedme: fm };
+  }
+  // 几个聊天、几条消息（导出 / 导入的提示里说）
+  function moveCount(chat) {
+    var n = 0, m = 0;
+    Object.keys(chat || {}).forEach(function (k) { if (/^h_/.test(k) && Array.isArray(chat[k]) && chat[k].length) { n++; m += chat[k].length; } });
+    return { chats: n, msgs: m };
+  }
+  function moveDownload(obj, tag) {
+    var d = new Date(), ds = d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+    var nm = String(obj.card || '').replace(/[\\/:*?"<>|\s]+/g, '').slice(0, 30);
+    var U = VIEW.URL || URL, B = VIEW.Blob || Blob, url = U.createObjectURL(new B([JSON.stringify(obj)], { type: 'application/json' }));
+    var a = DOC.createElement('a');
+    a.href = url; a.download = DEFAULT_NAME + (nm ? '-' + nm : '') + (tag ? '-' + tag : '') + '-' + ds + '.json';
+    DOC.body.appendChild(a); a.click(); DOC.body.removeChild(a);
+    setTimeout(function () { U.revokeObjectURL(url); }, 5000);
+  }
+  function moveExport() {
+    var s = moveSnapshot(), n = moveCount(s.chat);
+    if (!n.msgs && !Object.keys(s.chat).length) { phoneToast('info', '这个聊天里还没有手机记录', phoneName()); return; }
+    moveDownload(s);
+    phoneToast('success', '导出了：' + n.chats + ' 个聊天、' + n.msgs + ' 条消息，连同钱包、动态这些。到新的聊天里点「导入」选这个文件', phoneName());
+  }
+  // 换编号：old → new（人和群）。key 正好是旧编号、或者以「_旧编号」结尾（h_c_x、u_g_grp_x……）的换掉；值正好是旧编号的换掉
+  function moveRemap(x, map) {
+    if (typeof x === 'string') return Object.prototype.hasOwnProperty.call(map, x) ? map[x] : x;
+    if (Array.isArray(x)) return x.map(function (y) { return moveRemap(y, map); });
+    if (!x || typeof x !== 'object') return x;
+    var o = {}, olds = Object.keys(map);
+    Object.keys(x).forEach(function (k) {
+      var nk = k;
+      if (Object.prototype.hasOwnProperty.call(map, k)) nk = map[k];
+      else for (var i = 0; i < olds.length; i++) { var t = '_' + olds[i]; if (k.length > t.length && k.slice(-t.length) === t) { nk = k.slice(0, -olds[i].length) + map[olds[i]]; break; } }
+      o[nk] = moveRemap(x[k], map);
+    });
+    return o;
+  }
+  // 文件里的人对上这张卡现在的人：{ map: 旧编号→新编号, add: { contacts, extras, groups }（新卡里没有、要加回通讯录的） }
+  function movePlan(people) {
+    var cur = movePeople(), map = {}, add = { contacts: [], extras: [], groups: [] }, ids = {};
+    cur.contacts.concat(cur.extras, cur.groups).forEach(function (x) { if (x && x.id) ids[x.id] = 1; });
+    var find = function (list, n) { for (var i = 0; i < list.length; i++) if (list[i] && list[i].name === n) return list[i]; return null; };
+    var take = function (kind, pre, pool) {
+      (Array.isArray(people && people[kind]) ? people[kind] : []).forEach(function (p) {
+        if (!p || typeof p !== 'object' || !p.id || !p.name) return;
+        var hit = find(pool, p.name);
+        if (hit) { if (hit.id !== p.id) map[p.id] = hit.id; return; }
+        var np = jclone(p);
+        if (ids[np.id]) { np.id = slugId(pre, np.name, function (x) { return !!ids[x]; }); map[p.id] = np.id; }
+        ids[np.id] = 1; add[kind].push(np);
+      });
+    };
+    take('contacts', 'c_', cur.contacts.concat(cur.extras));
+    take('extras', 'c_', cur.contacts.concat(cur.extras));
+    take('groups', 'grp_', cur.groups);
+    add.groups = add.groups.map(function (g) { return moveRemap(g, map); });   // 加回来的群：成员换成新编号
+    return { map: map, add: add, cur: cur };
+  }
+  async function moveImport(obj) {
+    if (!obj || obj.app !== MOVE_APP || !obj.chat || typeof obj.chat !== 'object' || Array.isArray(obj.chat)) return { err: '这不是' + DEFAULT_NAME + '导出的手机记录文件' };
+    if (Number(obj.v) > MOVE_V) return { err: '这个文件是新版手机导出的，先把手机更新到最新版再导入' };
+    var plan = movePlan(obj.people), chat = moveRemap(obj.chat, plan.map), n = moveCount(chat);
+    var from = (obj.card ? '「' + String(obj.card).slice(0, 30) + '」' : '') + (obj.at ? String(obj.at).slice(0, 10) + ' ' : '') + '导出的';
+    var had = moveCount(phoneData());
+    if (!phoneConfirm('导入' + from + '手机记录？\n里面有 ' + n.chats + ' 个聊天、' + n.msgs + ' 条消息。\n这个聊天里现在的手机记录会被换掉' + (had.msgs ? '（现在有 ' + had.msgs + ' 条，导入前先帮你下载一份备份）' : '') + '。')) return { cancel: true };
+    if (had.msgs) { try { moveDownload(moveSnapshot(), '导入前备份'); } catch (e) { console.log('[狸猫机] 导入前备份没下载成', e); } }
+    await updatePhone(function (p) { Object.keys(p).forEach(function (k) { delete p[k]; }); Object.assign(p, chat); });
+    // 和「清空本聊天的手机记录」一样，把挂着的东西收回来（换成导入的那份以后各自再按记录挂）
+    _walPend = [];
+    try { watchCancelAdopt(); } catch (e) {}
+    if (typeof forumDisarm === 'function') forumDisarm();
+    if (typeof newsDisarm === 'function') newsDisarm();
+    if (typeof pawDisarm === 'function') pawDisarm();
+    try { extDisarmAll(); } catch (e) {}
+    // 设置：通讯录以外的照旧带上；人：现在的 + 新卡里没有的
+    var patch = pickCfg(moveRemap(obj.ov || {}, plan.map), false); delete patch.contacts; delete patch.extras; delete patch.groups;
+    var added = plan.add.contacts.length + plan.add.extras.length + plan.add.groups.length;
+    if (plan.add.contacts.length) patch.contacts = plan.cur.contacts.concat(plan.add.contacts);
+    if (plan.add.extras.length) patch.extras = plan.cur.extras.concat(plan.add.extras);
+    if (plan.add.groups.length) patch.groups = plan.cur.groups.concat(plan.add.groups);
+    if (Object.keys(patch).length) await savePlayerCfg(patch);
+    if (obj.feedme && typeof obj.feedme === 'object' && !Array.isArray(obj.feedme) && typeof fdMeAll === 'function') {
+      try { var all = fdMeAll(); all[cardKey()] = moveRemap(obj.feedme, plan.map); fdMeWrite(all); FD_ME_MEMO = {}; } catch (e) { console.log('[狸猫机] 名片没搬过来', e); }
+    }
+    try { refreshInjection(); syncBadge(); } catch (e) {}
+    return { n: n, added: added, renamed: Object.keys(plan.map).length };
+  }
+  function moveImportPick() {
+    if (generating) { phoneToast('info', '等 TA 回完再导入', phoneName()); return; }
+    var inp = DOC.createElement('input'); inp.type = 'file'; inp.accept = '.json,application/json';
+    inp.addEventListener('change', function () {
+      var f = inp.files && inp.files[0]; if (!f) return;
+      if (f.size > MOVE_MAX) { phoneToast('warning', '文件太大了，不像是手机记录', phoneName()); return; }
+      var rd = new FileReader();
+      rd.onload = async function () {
+        var obj = null; try { obj = JSON.parse(String(rd.result || '')); } catch (e) {}
+        var r = null; try { r = await moveImport(obj); } catch (e) { console.log('[狸猫机] 导入出错', e); r = { err: '导入的时候出错了，这个聊天的手机记录没动' }; }
+        if (!r || r.cancel) return;
+        if (r.err) { phoneToast('warning', r.err, phoneName()); return; }
+        phoneToast('success', '搬好了：' + r.n.chats + ' 个聊天、' + r.n.msgs + ' 条消息' + (r.added ? '；新卡里没有的 ' + r.added + ' 个人 / 群加回了通讯录' : ''), phoneName());
+        showScreen(homeScreen());
+      };
+      rd.onerror = function () { phoneToast('warning', '文件没读出来，再选一次试试', phoneName()); };
+      rd.readAsText(f);
+    });
+    inp.click();
+  }
+
   function renderSettings() {
     var c = cfg; _ppNew = false;   // 手机提示词那一块：每次进设置都从「选着哪一段」开始，不停在写到一半的新的一段
     var src = c.source || 'openai';
@@ -27582,6 +27702,8 @@
           '<div class="tk-pills"><span class="tk-pill' + (c.avd !== false ? ' on' : '') + '" id="' + NS + '-avd-on">用图库</span><span class="tk-pill' + (c.avd === false ? ' on' : '') + '" id="' + NS + '-avd-off">名字的第一个字</span></div>' +
         '</div>' +
         '<div class="tk-card"><h3>记录</h3><p>聊天记录存在当前这个聊天里，换聊天各自独立。</p>' +
+          '<p>换了新版的卡、或者开了新聊天，想带着手机记录走：</p><p>1. 在原来的聊天里点「导出手机记录」，存下一个文件。</p><p>2. 到新的聊天里点「导入」，选这个文件。</p>' +
+          '<div class="tk-btns"><button class="tk-btn" id="' + NS + '-b-export">导出手机记录</button><button class="tk-btn" id="' + NS + '-b-import">导入</button></div>' +
           '<div class="tk-btns"><button class="tk-btn warn" id="' + NS + '-b-clear">清空本聊天的手机记录</button></div>' +
         '</div>' +
         reportCardHtml() +
@@ -27679,6 +27801,8 @@
     $('ca-on').addEventListener('click', function () { var f = readForm(); f.cardAuto = true; saveCfg(f); $('ca-on').classList.add('on'); $('ca-off').classList.remove('on'); });
     $('ca-off').addEventListener('click', function () { var f = readForm(); f.cardAuto = false; saveCfg(f); $('ca-off').classList.add('on'); $('ca-on').classList.remove('on'); });
     ['on', 'off'].forEach(function (k) { $('avd-' + k).addEventListener('click', function () { var f = readForm(); f.avd = k === 'on'; saveCfg(f); $('avd-on').classList.toggle('on', k === 'on'); $('avd-off').classList.toggle('on', k === 'off'); }); });   // 没放头像的人：图库 / 首字（12-11 玩家 aaaaaa）
+    $('b-export').addEventListener('click', moveExport);       // 搬家（12-11）
+    $('b-import').addEventListener('click', moveImportPick);
     $('b-clear').addEventListener('click', async function () {
       if (!phoneConfirm('清空这个聊天里的全部手机记录？\n聊天记录、通话记录、动态，连同钱包（余额和收支）、翻糖、外卖订单、小游戏（没散的局和战绩）、小狸Live 里的话、同城、狸猫魔爪、情趣衣橱穿着的衣服、带着的玩具和收藏、人物小卡、浏览器的记录、开放权限和查岗记录、卡里的 app 存的东西都会清掉。')) return;
       await updatePhone(function (p) { Object.keys(p).forEach(function (k) { if (/^(h_|q_|f_|u_|feed_)/.test(k) || /^(wallet|shop|swipe|food|games|watch|cards|cardFail|toy|calls|board|news|paw|boudoir|xd|xh|xhl|xok|alt|web|perm|permLog|permNext)$/.test(k)) delete p[k]; }); });   // xd / xh / xhl / xok：卡里的 app（§11）；alt：小号（1.21.11）   // calls：通话记录（§4v）；board：小黑板（§8k）；shop：拿掉的购物 app 在老存档里留的，顺手清掉
@@ -33399,6 +33523,7 @@
       inlineScan: inlineScan, fenceScan: fenceScan, inboxStrict: inboxStrict, cardDrawsLines: cardDrawsLines, syncOpening: syncOpening, ownProtoCheck: ownProtoCheck, ownProtoNow: ownProtoNow,
       inlineBubbles: inlineBubbles, floorSkin: floorSkin, floorReskin: floorReskin, floorOwned: floorOwned, floorBaked: floorBaked, creatorPack: creatorPack, syncNoise: syncNoise, hideStuck: hideStuck, INLINE_KEY: INLINE_KEY, INBOX_KEY: INBOX_KEY, promoteTemp: promoteTemp,
       ensureDynContact: ensureDynContact, updatePhone: updatePhone, dropTemp: dropTemp,   // 12-10 t_avd_del
+      moveSnapshot: moveSnapshot, moveImport: moveImport, movePlan: movePlan, moveRemap: moveRemap, savePlayerCfgT: savePlayerCfg, restoreAuthorCfgT: restoreAuthorCfg,   // 12-11 t_move
       parseNpcLineT: parseNpcLine, histTextT: histText, msgToTextT: msgToText, rqNow: function () { return _rq; },   // 12-11 t_quote
       avdMatch: avdMatch, avdChange: avdChange, avdTestList: function (L) { _avd.list = L; _avd.st = 'ok'; _avd.p = Promise.resolve(true); _avdMap.sig = ''; },   // 12-11 t_avd_npc
       permOf: permOf, permOn: permOn, permSet: permSet, permStoryText: permStoryText, permRows: permRows, permRound: permRound,   // 12-10 开放权限
