@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.22.28';
+  var VERSION = '1.22.29';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -135,7 +135,7 @@
   var STICKER_NAMES = Object.keys(STICKERS);
   var STICKER_GROUPS = [
     { id: 'mine', name: '我的', match: function (f) { return f.indexOf('url:') === 0; } },
-    { id: 'linzhou', name: '霖州', match: function (f) { return f.indexOf('tp:') !== 0 && f.indexOf('url:') !== 0; } },
+    { id: 'linzhou', name: '好大鱼', match: function (f) { return f.indexOf('tp:') !== 0 && f.indexOf('url:') !== 0; } },
     { id: 'meme', name: '梗图', match: function (f) { return f.indexOf('tp:eu') === 0; } },
     { id: 'calico', name: '三花猫', match: function (f) { return f.indexOf('tp:cat') === 0; } }
   ];
