@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.22.31';
+  var VERSION = '1.22.32';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -27834,7 +27834,7 @@
   //  §4lk  LINK（id: link）—— 来自我们的好朋友 jackkang 的 LINK·OS：一整台小手机（他自己的桌面、开箱动画、HYPNO / SPANK / SLEEP / FM / TOY 这些 app）
   //  12-12 Fan：「我们只要画一个图标，打开以后我们不管」「打开以后是只用他自己画的图标」。
   //  · 狸猫机桌面上只有这一个图标（下面 LK_ICON，珍珠果冻那一套的画法，松石绿礼盒）；图标包里没有 link 这张图时都用它。
-  //  · 点开：第一次去他的公开仓库（github.com/fJForever/LINK-OS，main）拿整台手机的脚本 LINK-OS_全能小手机.js（约 6 MB，jsDelivr 三个域名轮着试），
+  //  · 点开：第一次去他的公开仓库（github.com/fJForever/LINK-OS，LK_REF 那个提交）拿整台手机的脚本 LINK-OS_全能小手机.js（约 6 MB，jsDelivr 三个域名轮着试），
   //    在这个脚本自己的页面里跑起来，然后合上狸猫机、打开他的手机。拿过一次，这次开着的页面里就一直在，再点图标直接打开；刷新 / 换页以后要再点才会再拿（浏览器有缓存，第二次快）。
   //    打开以后里面的一切都是他的：样子、设置、app、悬浮球、更新，我们不动。
   //  · 只多做两件事：①这台浏览器从没用过 LINK·OS（他存设置的 linkos_cfg_v1 不存在）时，先把他的主题设成「松石丝缎」，
@@ -27846,7 +27846,9 @@
   //  · 和别的 app 一样默认装上（12-12 Fan：「为什么默认不装啊 默认装上」；1.22.30 那一版是默认不装）；老卡只存过 apps 单子的也补上（宿主 APPS_ADDED_LATER）。
   // ══════════════════════════════════════
   var LK_APP = 'LINK';                                   // 桌面上叫什么只改这一行
-  var LK_REPO = 'fJForever/LINK-OS', LK_REF = 'main', LK_FILE = 'LINK-OS_全能小手机.js';
+  // LK_REF 认他仓库的一个具体提交（12-12：@main 在 jsDelivr 的 testingcf / cdn 上要等最多 12 小时才换新，推了也拿不到）；
+  //   他更新以后，我们试过再把这里换成新的提交号（和狸猫机自己用版本指针一个道理）
+  var LK_REPO = 'fJForever/LINK-OS', LK_REF = '89ce0fb57f6daeb77cdd69fd470b03e8abb9047e', LK_FILE = 'LINK-OS_全能小手机.js';
   var LK_HOSTS = ['testingcf.jsdelivr.net', 'fastly.jsdelivr.net', 'cdn.jsdelivr.net'];   // 和在线版加载器同一个顺序
   var LK_WAIT_MS = 90000;                                // 一个域名最多等多久（6 MB，慢网也够）
   var LK_CFG_KEY = 'linkos_cfg_v1';                      // 他存设置的那一项（只在不存在时写一次主题）
