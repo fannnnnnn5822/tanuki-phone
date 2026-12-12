@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.22.35';
+  var VERSION = '1.22.36';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -2198,9 +2198,10 @@
   // 12-04 加了 live（小狸Live，§8c：围观的角色搬出来单独做成 app）
   // 12-05 加了 fan（超话：粉丝待的地方，信息流那一套，apps_feed.fragment.js）
   // 12-12 加了 link（好朋友 jackkang 的整台 LINK·OS，§4lk；1.22.30 先是默认不装，Fan：「为什么默认不装啊 默认装上」）
-  var APPS_ADDED_LATER = ['web', 'skit', 'tarot', 'peek', 'paw', 'boudoir', 'live', 'read', 'album', 'fan', 'link'];
+  // 12-12 第二批加了 capsule（时光胶囊，§4cp）
+  var APPS_ADDED_LATER = ['web', 'skit', 'tarot', 'peek', 'paw', 'boudoir', 'live', 'read', 'album', 'fan', 'link', 'capsule'];
   // 12-02 拿掉了 SugarElite 购物（luxury，Fan：「不知道是什么不要了」）：不在这张表里，老设置里写着 luxury 的读进来时自己滤掉
-  var APP_ORDER = ['chat', 'weibo', 'xhs', 'ins', 'forum', 'fan', 'swipe', 'food', 'news', 'web', 'paw', 'games', 'skins', 'toy', 'tarot', 'skit', 'peek', 'boudoir', 'read', 'live', 'album', 'link'];   // skins：小商城（气泡皮肤，apps_skins.fragment.js）；live：小狸Live（12-04，§8c）
+  var APP_ORDER = ['chat', 'weibo', 'xhs', 'ins', 'forum', 'fan', 'swipe', 'food', 'news', 'web', 'paw', 'games', 'skins', 'toy', 'tarot', 'capsule', 'skit', 'peek', 'boudoir', 'read', 'live', 'album', 'link'];   // capsule：时光胶囊（12-12 第二批，apps_capsule.fragment.js）；skins：小商城（气泡皮肤，apps_skins.fragment.js）；live：小狸Live（12-04，§8c）
   var APPS = {}, SCREENS = {}, APP_CSS = [];
   function registerApp(def) { APPS[def.id] = def; }                 // {id, name|fn, color, icon(svg), open(), badge()?}
   function registerScreen(name, fn) { SCREENS[name] = fn; }          // showScreen(name, id) → fn(id)
@@ -27990,6 +27991,916 @@
   });
   // <<< fragment:link
 
+  // >>> fragment:capsule（源文件 apps_capsule.fragment.js，改那边再合进来）
+  // ══════════════════════════════════════
+  //  §4cp  时光胶囊（id: capsule）——12-12 第二批（Fan）
+  //  写一封信封进胶囊，剧情时间走到那天才打得开。酒馆里一句「三天后」「半年后」剧情就跳过去了，胶囊正好在跳过去的那一刻能开。
+  //  · 写：写给谁（通讯录里挑，pickContact；默认是通讯录第一个人）、信（500 字以内）、什么时候打开（3 天后 / 7 天后 / 30 天后 / 一年后，
+  //    从剧情里的今天往后数）→「封起来」。剧情里认不出日期（storyClock 没有月日）就按现实的日子算，页面上一行小字说一声；这一颗以后也一直按现实的日子算。
+  //  · 双面胶：封好以后可以「请 TA 也写一封」——只有玩家点了才找一次 AI（phoneGenerate，feature「时光胶囊 · X 写在背面」）。同一张信纸，你写在左半边，
+  //    TA 看着你这半边和眼下的剧情，在右半边（背面）写给你；封着的时候右半边一层雾「X 在背面落笔……」，打开时两半并排展开。没请 TA 写的就是一张单页。
+  //    给 AI 的：TA 的人物小卡 / 档案、TA 此刻的剧情数值、{{persona}}、剧情时钟、读正文（mainContext）、你们最近的私聊、你写的左半边。
+  //  · 封存那一秒的空气（cpAir）：封的时候顺手存一小份，不找 AI——和 TA 的聊天最后 3 句、TA 最近发的一条动态（朋友圈 / 微博…，有才有）、
+  //    剧情日期时间、同城 app 里今天的城市和天气（手机已经知道才有）。打开时从信封里滑出一张拍立得。
+  //  · 什么时候能开：剧情日期走到 / 走过那一天。手机每次认剧情时间（宿主 tick：新楼到了、翻页、删楼、改楼、每 30 秒）都看一眼（cpTick），打开 app 时也看；
+  //    刚到时：桌面图标上一个小角标、提示一句「有一颗时光胶囊可以打开了」（每颗只提示一次，记 rd）。
+  //    剧情只写了月日没写年份：照上一次记下的那天（胶囊封的那天 / 上回认到的剧情日）往后猜年份——比那天早 45 天以上的就算明年（「半年后」跨了年也认得）。
+  //  · 泛黄与风化（cpAge）：胶囊和信纸按「封了以后剧情里过了多少天」变旧——30 天起微微发黄，半年起泛黄、字淡、边上发旧，两年起再落一层灰：
+  //    第一次打开时信上蒙着灰，用手指 / 鼠标擦掉一半以上才看得清（cpDust，canvas；擦过记 dw，下次不再落灰）。过了打开的日子才开的写「已逾期 N 天」。
+  //  · 晃瓶子：还没到日子的胶囊，点大胶囊会晃一晃（能震的手机轻震一下）；3 秒里连点 4 下，小黑板记一行「{{user}}刚才偷偷想拆…没拆开」，
+  //    TA 下回聊天可能拿这个逗你；每颗胶囊剧情里一天最多记一次（sk＝记过的那一天，小黑板同一个 key 只留最新一条）。
+  //  · 偷埋的野生胶囊：私聊规矩里隔一阵子多一行（cpWildRule：第 3 轮、之后每 6 轮，TA 手里没有封着的野生胶囊时），值得记住的时刻 TA 可以在最后另起一行写
+  //    [胶囊|多少天后|信]（天数也可以是一句话「若我 30 天后未归」，从里面认出天数，认不出算 30 天）。宿主 privateLines 把这一行拿出来（cpWildTake，
+  //    和 [备忘|…] 一样：不成气泡、不进聊天记录、不写进正文；parseNpcLine 也剥），replyPrivate 收下（cpWildPut）：存成一颗 TA 封的胶囊（封口是 TA 的火漆印），
+  //    桌面角标亮、提示一句「X 往时光胶囊里偷偷塞了一颗」、小黑板一行（不带内容）。不多找 AI，跟着本来就要发的私聊请求回来。
+  //  · 剧情锚点锁：日子之外还能选「等某件事」，写一句（≤20 字，有几个点一下就填上的例子）——c.lk。TA 埋的也可以写成「[胶囊|等我们和好时|信]」（没有天数的就当成那件事）。
+  //    和 TA 之间有封着的「等某件事」胶囊时，私聊规矩里多一行，列出那几件事和编号（c.k）：照最新的剧情和聊天哪一件刚成真了，TA 在最后另起一行写 [胶囊开|编号]。
+  //    拿出来（不成气泡、不进记录、不写进正文）→ 那一颗破封（hit），金色的提示「时光胶囊感知到那件事发生了，已经破封」，小黑板一行。
+  //    详情页还有一行小字「这件事已经发生了？」：问一句，玩家自己破封（AI 没看出来的时候）。没有这种胶囊时规矩里没有这一行。
+  //  · 焚毁：TA 写给{{user}}、还封着的信（双面胶的背面、TA 偷埋的）——有这种信时，私聊规矩里隔几轮（第 3、6、9…轮）多一行：你们刚闹翻、决裂了，TA 可以写 [烧胶囊|编号] 追回去烧掉。
+  //    拿出来以后那一颗变成烧焦的（burn，再也变不回来）：胶囊发黑、盖一个戳「已被对方追回并焚毁」，马上打得开——TA 写的那部分只剩一两句烧剩的残片
+  //    （cpFrags：按胶囊 id 定好挑哪一两截、哪几个字烧成□，每次看都一样），你自己写的那半边还在。小黑板一行「X 把写给{{user}}的那颗时光胶囊追回去烧了」。
+  //  · 打开：小动画（胶囊两半分开、信升起来）→ 拍立得 + 信。自己写的下面「拿给 TA 看」，TA 埋的下面「告诉 TA 我拆开了」：在和 TA 的聊天里攒一条
+  //    （histAppend，和塔罗「发给 TA」一样，点 ➤ 才发出去，自己不找 AI），然后进那个聊天；聊天里画成一张信纸小卡（宿主 msgHtml 认 m.cap → capsuleBubbleHtml），
+  //    给 AI 看的是那一行字（信的原文）。
+  //  · 小黑板（bbAdd，kind 'capsule'）：封进去、TA 写了背面、TA 偷埋了一颗、打开了、晃瓶子，各记一行（不带信的内容）。
+  //  存档：聊天变量 phoneData().capsule = { list: [C…], last: { n } }（last＝上回认到的剧情日，猜年份用；只在有按剧情算的胶囊封着时才记）
+  //    C = { id, cid: 联系人 id, cn: 那时候的名字, me: 你写的（野生的是 ''）, ta: TA 写的 | 没有, wild: 1＝TA 偷埋的, cond: TA 写的开启条件那句,
+  //          n0: 封的那天, n1: 打开的那天（都是「第几天」= UTC 日期 / 86400000）, w: 天数, real: 1＝按现实的日子, yk: 1＝剧情写了年份, at,
+  //          st: 's' 封着 | 'o' 打开了, rd: 1＝已经提示过能开, nw: 1＝新埋的还没看过, on: 打开那天, oat, sh: 1＝拿给 TA 看过, dw: 1＝灰擦过了, sk: 晃瓶子记过的那天,
+  //          air: { t, l: [{w, x}…], p: {a, x}, w } 封存那一秒, k: 短编号（c1、c2…，规矩里用）, lk: 「等某件事」那句（有它就不看日子，n1 放 n0+36500）, hit: 1＝那件事发生了,
+  //          burn: 1＝被 TA 追回去烧了, bn: 烧的那天 }
+  //    capsule.seq：发短编号用到第几个
+  //  宿主接的几行（apps_capsule.hooks.md）：APP_ORDER / APPS_ADDED_LATER、tick() 调 cpTick、清空本聊天的手机记录删 p.capsule、msgHtml 认 m.cap、
+  //    privateLines / replyPrivate / generatePrivate / parseNpcLine 接野生胶囊。
+  // ══════════════════════════════════════
+  var CP_APP = '时光胶囊';           // app 叫什么只改这一行
+  var CP_MAX = 500, CP_TA_MAX = 600, CP_KEEP = 60, CPW_MAX = 500;
+  var CP_WHEN = [[3, '3 天后'], [7, '7 天后'], [30, '30 天后'], [365, '一年后']];
+  var CP_CTX_MAX = 7000, CP_OLD_MAX = 3000, CP_PER_MAX = 2400, CP_ME_MAX = 600, CP_DM_N = 16;
+  var CP_AGE = [30, 180, 730];        // 封了以后剧情里过了几天开始：微微发黄 / 泛黄发旧 / 落灰
+  var CP_SHAKE_N = 4, CP_SHAKE_MS = 3000;   // 晃瓶子：多少秒里点几下算「想拆」
+  var CPW_FIRST = 3, CPW_EVERY = 6;   // 野生胶囊那一行规矩：第几轮第一次提，之后每几轮提一次
+  var CPB_EVERY = 3;                  // 焚毁那一行：每几轮提一次（第 3、6、9…轮）
+  var CP_LK_MAX = 20, CP_LK_EG = ['等我们和好时', '等真相大白那天', '等你回来'];   // 「等某件事」：最多几个字、点一下就填上的例子
+  var CP_FEEDS = [['moments', '朋友圈'], ['weibo', '微博'], ['xhs', '小红书'], ['ins', 'Instagram'], ['fan', '超话'], ['forum', '论坛']];
+  if (typeof APP_ORDER !== 'undefined' && APP_ORDER.indexOf('capsule') === -1) APP_ORDER.push('capsule');   // 宿主 APP_ORDER 没写上也能装
+
+  // 界面状态（只在内存里）：to＝写给谁；text＝信里没交的字；w＝选的天数；busy＝正在请 TA 写的那一颗；err＝{id, msg}；anim＝这一次画的时候放哪段动画（'seal' / 'open'，画完就清）；
+  // fresh＝刚封好的那一颗（详情页顶上说「封好了」）；note＝页面上方一条提示 {t, k}；gen＝换聊天 +1；ticking＝正在记「能开了」；taps＝晃瓶子 {id, n, t}
+  var _cp = { to: '', text: '', w: 7, busy: '', err: null, anim: '', fresh: '', note: null, gen: 0, ticking: false, sealing: false, opening: '', taps: null };
+
+  // ─── 日子：都换成「第几天」（UTC 的日期 / 86400000）好比大小 ───
+  function cpDayN(y, m, d) { return Math.floor(Date.UTC(y, m - 1, d) / 86400000); }
+  function cpYmd(n) { var t = new Date(n * 86400000); return { y: t.getUTCFullYear(), m: t.getUTCMonth() + 1, d: t.getUTCDate() }; }
+  function cpRealN() { var t = new Date(); return cpDayN(t.getFullYear(), t.getMonth() + 1, t.getDate()); }
+  // 猜年份用的「上一次的那天」：上回认到的剧情日、按剧情算的胶囊封的那天，取最晚的
+  function cpRef(st) {
+    var r = st && st.last && isFinite(st.last.n) ? st.last.n : 0;
+    (st ? st.list : []).forEach(function (c) { if (!c.real && c.n0 > r) r = c.n0; });
+    return r || 0;
+  }
+  // 剧情里的今天：{ n, yk: 剧情写了年份 } ；认不出剧情日期 → { n: 现实的今天, real: 1 }
+  function cpToday(st) {
+    var s = {}; try { s = storyClock() || {}; } catch (e) {}
+    if (s.m && s.d) {
+      if (s.y) return { n: cpDayN(s.y, s.m, s.d), yk: 1 };
+      var ref = cpRef(st || cpState()), y0 = ref ? cpYmd(ref).y : new Date().getFullYear();
+      if (!ref) return { n: cpDayN(y0, s.m, s.d) };
+      var best = null;
+      for (var y = y0 - 1; y <= y0 + 1; y++) { var n = cpDayN(y, s.m, s.d); if (n >= ref - 45 && (best === null || n < best)) best = n; }
+      return { n: best === null ? cpDayN(y0, s.m, s.d) : best };
+    }
+    return { n: cpRealN(), real: 1 };
+  }
+  // 这一颗现在是第几天：按现实算的看现实；按剧情算的看剧情（这会儿认不出剧情日期就用上回认到的那天）
+  function cpNowFor(c, st, t) {
+    if (c.real) return cpRealN();
+    t = t || cpToday(st);
+    if (!t.real) return t.n;
+    var l = st && st.last && isFinite(st.last.n) ? st.last.n : 0;
+    return Math.max(l, c.n0);
+  }
+  // 还有几天：烧掉的马上打得开；「等某件事」的不看日子，那件事发生了（hit）才打得开
+  function cpLeft(c, st, t) { if (c.burn) return 0; if (c.lk) return c.hit ? 0 : 99999; st = st || cpState(); return c.n1 - cpNowFor(c, st, t); }
+  // 旧到第几级（0～3）：封了以后剧情里过了多少天（打开以后也接着旧）
+  function cpAge(c, st, t) { var e = cpNowFor(c, st || cpState(), t) - c.n0; return e >= CP_AGE[2] ? 3 : e >= CP_AGE[1] ? 2 : e >= CP_AGE[0] ? 1 : 0; }
+  // 过了打开的日子多少天：打开了的按打开那天算（定住），没打开的按今天算
+  function cpOver(c, st, t) { if (c.lk || c.burn) return 0; var o = (c.st === 'o' && c.on != null ? c.on : cpNowFor(c, st || cpState(), t)) - c.n1; return o > 0 ? o : 0; }
+  // 日期怎么写：同一年「12月19日」；跨了年：剧情写了年份 / 现实的日子写「2027年1月3日」，剧情没写年份写「明年1月3日」
+  function cpLabel(n, c) {
+    var a = cpYmd(n), b = cpYmd(c ? c.n0 : n);
+    if (a.y === b.y) return a.m + '月' + a.d + '日';
+    if (c && (c.yk || c.real)) return a.y + '年' + a.m + '月' + a.d + '日';
+    return (a.y - b.y === 1 ? '明年' : a.y - b.y === -1 ? '去年' : a.y + '年') + a.m + '月' + a.d + '日';
+  }
+  // 封的那天：和另一头（打开的那天 / 今天）不在同一年、而且年份是确定的（剧情写了 / 现实的），就把年份写上（「2021年12月12日封 · 2026年12月12日打开」）
+  function cpD0(c, other) { var a = cpYmd(c.n0); return (c.yk || c.real) && other != null && cpYmd(other).y !== a.y ? a.y + '年' + a.m + '月' + a.d + '日' : cpLabel(c.n0, c); }
+  function cpLkText(c) { return '「' + c.lk + '」'; }
+  // 「什么时候打开」那一行：日子 / 那件事
+  function cpWhenLine(c) { return c.lk ? '约好' + cpLkText(c) + '再打开' : (c.real ? '' : '剧情里的 ') + cpLabel(c.n1, c) + ' 打开'; }
+  function cpWhenWord(w) { for (var i = 0; i < CP_WHEN.length; i++) if (CP_WHEN[i][0] === w) return CP_WHEN[i][1]; return w + ' 天后'; }
+  function cpOpenN(n0, w) { if (w !== 365) return n0 + w; var a = cpYmd(n0); return cpDayN(a.y + 1, a.m, a.d); }   // 一年后＝明年的同一天（2 月 29 日 → 3 月 1 日）
+
+  // ─── 存档 ───
+  function cpOk(c) { return !!c && typeof c === 'object' && !!c.id && typeof c.me === 'string' && isFinite(c.n0) && isFinite(c.n1); }
+  function cpState() {
+    var s = phoneData().capsule;
+    if (!s || typeof s !== 'object' || Array.isArray(s)) return { list: [], last: null };
+    return { list: Array.isArray(s.list) ? s.list.filter(cpOk) : [], last: s.last && isFinite(s.last.n) ? s.last : null };
+  }
+  function cpGet(id) { var a = cpState().list; for (var i = 0; i < a.length; i++) if (a[i].id === id) return a[i]; return null; }
+  function cpWrite(fn) { return updatePhone(function (p) { var s = (p.capsule && typeof p.capsule === 'object' && !Array.isArray(p.capsule)) ? p.capsule : {}; if (!Array.isArray(s.list)) s.list = []; fn(s); p.capsule = s; }); }
+  function cpEdit(id, fn) { return cpWrite(function (s) { s.list.forEach(function (c) { if (c && c.id === id) fn(c); }); }); }
+  // 放进一颗：太多了先扔最早打开过的（封着的不扔）；按剧情算的记下今天（猜年份用）
+  function cpPush(s, c, t) {
+    if (!c.k) c.k = 'c' + (s.seq = (+s.seq || 0) + 1);     // 短编号：规矩里让 TA 指着说是哪一颗
+    s.list.push(c);
+    for (var i = 0; s.list.length > CP_KEEP && i < s.list.length; ) { if (s.list[i] && s.list[i].st === 'o') s.list.splice(i, 1); else i++; }
+    if (!c.real) s.last = { n: t.n };
+  }
+  function cpClip(s, n) { s = String(s == null ? '' : s).trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
+  function cpReady(c, st, t) { return c.st !== 'o' && cpLeft(c, st, t) <= 0; }
+  function cpBadge() { var st = cpState(), t = null, n = 0; st.list.forEach(function (c) { if (c.st === 'o') return; t = t || cpToday(st); if (c.rd || c.nw || cpReady(c, st, t)) n++; }); return n; }
+  function cpWho(c) { var w = findContact(c.cid); return { c: w, nm: w ? w.name : c.cn }; }
+  // TA 的火漆印：名字第一个字 + TA 的颜色（野生胶囊的封口）
+  function cpWax(c) {
+    if (!c || !c.wild) return null;
+    var w = findContact(c.cid), col = w && /^#[0-9a-f]{6}$/i.test(String(w.theme || '')) ? w.theme : '#B8455A';
+    return { ch: String((w ? w.name : c.cn) || '?').slice(0, 1), col: col };
+  }
+
+  // ─── 剧情走到那天了没有：宿主 tick()（每次认剧情时间）和打开 app 时调；刚到的那几颗记 rd、提示一句、桌面角标跟着换 ───
+  function cpTick() {
+    if (typeof _live !== 'undefined' && !_live) return;
+    var st = cpState(); if (!st.list.length) return;
+    var sealed = st.list.filter(function (c) { return c.st !== 'o'; }); if (!sealed.length) return;
+    var t = cpToday(st);
+    var due = sealed.filter(function (c) { return !c.rd && cpLeft(c, st, t) <= 0; }).map(function (c) { return c.id; });
+    var track = !t.real && (!st.last || st.last.n !== t.n) && sealed.some(function (c) { return !c.real; });
+    if ((!due.length && !track) || _cp.ticking) return;
+    _cp.ticking = true;
+    var gen = _cp.gen;
+    cpWrite(function (s) {
+      if (track) s.last = { n: t.n };
+      s.list.forEach(function (c) { if (c && due.indexOf(c.id) !== -1) c.rd = 1; });
+    }).then(function () {
+      _cp.ticking = false;
+      if (!due.length || gen !== _cp.gen) return;
+      phoneToast('info', due.length > 1 ? '有 ' + due.length + ' 颗时光胶囊可以打开了' : '有一颗时光胶囊可以打开了', CP_APP);
+      cpBadgeSync();
+      if (isOpen() && currentScreen === 'capsule' && !pickOpen()) cpRenderHome();
+    }, function () { _cp.ticking = false; });
+  }
+  // 桌面开着：只换这个图标上的角标（不重画桌面，排列模式、拖到一半都不打断）
+  function cpBadgeSync() {
+    try {
+      var el = DOC.querySelector('#' + NS + '-desk .tk-app[data-app="capsule"]'); if (!el) return;
+      var n = cpBadge(), b = el.querySelector(':scope>b');
+      if (!n) { if (b) b.parentNode.removeChild(b); return; }
+      if (!b) { b = DOC.createElement('b'); var sp = el.querySelector(':scope>span'); el.insertBefore(b, sp || null); }
+      b.textContent = n > 99 ? '99+' : String(n);
+    } catch (e) {}
+  }
+
+  // ─── 画：胶囊（珊瑚色那半边一个小钟，奶油色那半边一颗小星）───
+  //  大的（详情页）：两半是 .cp-l / .cp-r，开 / 合的动画只动它们；中间一把小锁 .cp-lock（TA 偷埋的换成 TA 的火漆印 .cp-wax）；后面一圈光 .cp-glow；
+  //  .cp-grime＝落灰的斑点（只在最旧那一级露出来）
+  function cpBigSvg(seal) {
+    return '<svg class="cp-big" viewBox="0 0 220 120" aria-hidden="true"><defs>' +
+      '<linearGradient id="' + NS + '-cpc" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FF9C9C"/><stop offset="1" stop-color="#E45B72"/></linearGradient>' +
+      '<linearGradient id="' + NS + '-cpk" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFBF2"/><stop offset="1" stop-color="#EFD9BA"/></linearGradient>' +
+      '<radialGradient id="' + NS + '-cpg"><stop offset="0" stop-color="#FFE7A8" stop-opacity=".95"/><stop offset=".45" stop-color="#FFD27A" stop-opacity=".35"/><stop offset="1" stop-color="#FFD27A" stop-opacity="0"/></radialGradient></defs>' +
+      '<ellipse class="cp-glow" cx="110" cy="60" rx="92" ry="52" fill="url(#' + NS + '-cpg)"/>' +
+      '<ellipse class="cp-shadow" cx="110" cy="104" rx="58" ry="5" fill="#3A2330" opacity=".14"/>' +
+      '<g class="cp-env"><rect x="94" y="22" width="32" height="22" rx="3" fill="#FFF8EA" stroke="#E2C9A2"/><path d="M95 23l15 11 15-11" fill="none" stroke="#E2C9A2" stroke-width="1.2"/><circle cx="110" cy="35" r="3.2" fill="#E45B72"/></g>' +
+      '<g class="cp-l"><path d="M110 38H77a22 22 0 0 0 0 44h33Z" fill="url(#' + NS + '-cpc)"/><path d="M110 38H77a22 22 0 0 0-17.6 8.8" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="3" stroke-linecap="round"/>' +
+        '<circle cx="80" cy="60" r="11" fill="#FFF4E8"/><circle cx="80" cy="60" r="11" fill="none" stroke="#C84A60" stroke-opacity=".35"/><path d="M80 60v-6.5M80 60h5" stroke="#C84A60" stroke-width="2" stroke-linecap="round"/><circle cx="80" cy="60" r="1.4" fill="#C84A60"/></g>' +
+      '<g class="cp-r"><path d="M110 38h33a22 22 0 0 1 0 44h-33Z" fill="url(#' + NS + '-cpk)"/><path d="M110 38h33a22 22 0 0 1 17.6 8.8" fill="none" stroke="#fff" stroke-opacity=".8" stroke-width="3" stroke-linecap="round"/>' +
+        '<path d="M141 51.5l2.2 6.3 6.3 2.2-6.3 2.2-2.2 6.3-2.2-6.3-6.3-2.2 6.3-2.2z" fill="#F2B84B"/></g>' +
+      '<rect class="cp-seam" x="108.5" y="38" width="3" height="44" fill="#000" opacity=".1"/>' +
+      '<g class="cp-grime" fill="#6E5636"><circle cx="70" cy="48" r="2.2" opacity=".35"/><circle cx="92" cy="74" r="1.6" opacity=".3"/><circle cx="133" cy="45" r="2.6" opacity=".28"/><circle cx="150" cy="70" r="1.8" opacity=".32"/><circle cx="124" cy="78" r="1.2" opacity=".3"/>' +
+        '<path d="M60 64c6-2 9 3 15 1" fill="none" stroke="#6E5636" stroke-opacity=".3" stroke-width="1.2" stroke-linecap="round"/><path d="M138 56c5 3 9-1 14 2" fill="none" stroke="#6E5636" stroke-opacity=".28" stroke-width="1.1" stroke-linecap="round"/></g>' +
+      (seal ? '<g class="cp-lock cp-wax"><circle cx="110" cy="61" r="13" fill="' + seal.col + '"/><circle cx="110" cy="61" r="13" fill="#000" opacity=".12"/><circle cx="110" cy="61" r="10" fill="' + seal.col + '"/>' +
+          '<circle cx="110" cy="61" r="10" fill="none" stroke="#fff" stroke-opacity=".4" stroke-dasharray="1.6 1.8"/><text x="110" y="65.4" text-anchor="middle" font-size="12" font-weight="700" fill="#fff" font-family="serif">' + esc(seal.ch) + '</text></g>'
+        : '<g class="cp-lock"><rect x="102" y="56" width="16" height="13" rx="3" fill="#7A5A3A"/><path d="M105 56v-3.5a5 5 0 0 1 10 0V56" fill="none" stroke="#7A5A3A" stroke-width="2.4"/><circle cx="110" cy="62" r="1.8" fill="#FFE7A8"/></g>') +
+      '<g class="cp-spark" fill="#FFD27A"><path d="M44 26l1.6 4.4 4.4 1.6-4.4 1.6L44 38l-1.6-4.4-4.4-1.6 4.4-1.6z"/><circle cx="178" cy="30" r="2.2"/><circle cx="186" cy="88" r="1.6"/><path d="M36 86l1.1 3 3 1.1-3 1.1-1.1 3-1.1-3-3-1.1 3-1.1z"/></g></svg>';
+  }
+  // 列表里的小胶囊（斜着放）：s＝'s' 封着 / 'r' 能开了 / 'o' 打开过；seal＝TA 的火漆印（野生胶囊封着时代替小锁）
+  function cpMiniSvg(s, seal) {
+    var open = s === 'o';
+    var left = '<path d="M20 14H13a6 6 0 0 0 0 12h7Z" fill="#EE7184"/><path d="M20 14H13a6 6 0 0 0-5 2.7" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="1.2" stroke-linecap="round"/>' +
+      '<circle cx="13.6" cy="20" r="2.7" fill="#FFF4E8"/><path d="M13.6 20v-1.7M13.6 20h1.4" stroke="#C84A60" stroke-width=".8" stroke-linecap="round"/>';
+    var right = '<path d="M20 14h7a6 6 0 0 1 0 12h-7Z" fill="#FBEBD3" stroke="#E5CCA6" stroke-width=".6"/><path d="M26.6 18.3l.6 1.1 1.1.6-1.1.6-.6 1.1-.6-1.1-1.1-.6 1.1-.6z" fill="#F2B84B"/>';
+    return '<svg viewBox="0 0 40 40" aria-hidden="true">' + (s === 'r' ? '<circle cx="20" cy="20" r="17" fill="#FFD27A" opacity=".4"/>' : '') +
+      (open ? '<rect x="14.5" y="6" width="11" height="8" rx="1.4" fill="#FFF8EA" stroke="#D9BE93" stroke-width=".7"/><path d="M15 6.6l5 3.6 5-3.6" fill="none" stroke="#D9BE93" stroke-width=".7"/>' +
+          '<g transform="translate(-3.5 4) rotate(-22 13 20)">' + left + '</g><g transform="translate(3.5 4) rotate(22 27 20)">' + right + '</g>'
+        : '<g transform="rotate(-32 20 20)">' + left + right + '<rect x="19.5" y="14" width="1" height="12" fill="#7A3A46" opacity=".15"/></g>') +
+      (s !== 'o' && seal ? '<g transform="translate(30.5 30)"><circle r="7" fill="' + seal.col + '"/><circle r="5.2" fill="none" stroke="#fff" stroke-opacity=".45" stroke-width=".6" stroke-dasharray="1 1.1"/><text y="2.6" text-anchor="middle" font-size="7" font-weight="700" fill="#fff" font-family="serif">' + esc(seal.ch) + '</text></g>'
+        : s === 's' ? '<g transform="translate(26 25)"><rect x="0" y="3" width="9" height="7.5" rx="1.8" fill="#7A5A3A"/><path d="M1.8 3V1.6a2.7 2.7 0 0 1 5.4 0V3" fill="none" stroke="#7A5A3A" stroke-width="1.5"/></g>' : '') + '</svg>';
+  }
+
+  // ─── 首页：写一颗 + 能开的 / 封着的 / 打开过的 ───
+  function cpRenderHome() {
+    var st = cpState(), t = cpToday(st), list = st.list.slice().reverse();
+    var ready = [], sealed = [], opened = [];
+    list.forEach(function (c) { if (c.st === 'o') opened.push(c); else if (cpLeft(c, st, t) <= 0) ready.push(c); else sealed.push(c); });
+    ready.reverse();   // 能开的：早封的在前
+    sealed.sort(function (a, b) { return cpLeft(a, st, t) - cpLeft(b, st, t); });   // 封着的：快到的在前
+    var row = function (c, k) {
+      var nm = cpWho(c).nm, left = cpLeft(c, st, t), over = cpOver(c, st, t), put = c.wild ? '埋' : '封';
+      var sub = cpD0(c, k === 'o' ? (c.on != null ? c.on : c.n1) : cpNowFor(c, st, t)) + put + ' · ' + (c.burn && k !== 'o' ? '已被对方追回并焚毁' : k === 'o' ? cpLabel(c.on != null ? c.on : c.n1, c) + '打开' + (c.burn ? '（烧过）' : over ? '（逾期 ' + over + ' 天）' : '') :
+        k === 'r' ? (c.lk ? cpLkText(c) + '发生了' : over ? '已逾期 ' + over + ' 天' : '可以打开了') : c.lk ? '约好' + cpLkText(c) : '还有 ' + left + ' 天');
+      var title = c.wild ? esc(nm) + ' 偷偷埋的' : '给 ' + esc(nm) + (c.ta ? '<span class="cp-two">' + esc(nm) + '写了背面</span>' : '');
+      return '<div class="tk-item cp-row cp-' + k + (c.nw ? ' cp-isnew' : '') + '" data-cp="' + esc(c.id) + '" role="button" tabindex="0">' +
+        '<div class="tk-av cp-av age-' + cpAge(c, st, t) + (c.burn ? ' burnt' : '') + '">' + cpMiniSvg(k, cpWax(c)) + '</div>' +
+        '<div><div class="tk-nm">' + title + '</div><div class="tk-pv">' + esc(sub) + '</div></div>' +
+        '<div class="tk-tm">' + (k === 'r' ? '<span class="cp-go' + (c.burn ? ' ash' : '') + '">打开</span>' : k === 's' && !c.lk ? esc(cpLabel(c.n1, c)) : '') + '</div></div>';
+    };
+    var sub = t.real ? '现实 ' + cpLabel(t.n) : '剧情 ' + cpLabel(t.n);
+    var h = navHtml(CP_APP, sub) + '<div class="tk-list cp-list" id="' + NS + '-cp-list">' + cpNoteHtml() +
+      '<div class="tk-card cp-hero"><div class="cp-hero-i">' + cpMiniSvg('s') + '</div><div class="cp-hero-t"><b>把一封信封进胶囊</b><p>剧情走到那一天才打得开。剧情里一句「三天后」，它就到了。</p></div>' +
+        '<button type="button" class="tk-btn pri" data-a="new">写一颗</button>' +
+        (t.real ? '<p class="cp-quiet">没认出剧情里的日期，先按现实的日子算</p>' : '') + '</div>';
+    if (ready.length) h += '<div class="tk-sec">可以打开了</div>' + ready.map(function (c) { return row(c, 'r'); }).join('');
+    if (sealed.length) h += '<div class="tk-sec">封着的</div>' + sealed.map(function (c) { return row(c, 's'); }).join('');
+    if (opened.length) h += '<div class="tk-sec">打开过的</div>' + opened.map(function (c) { return row(c, 'o'); }).join('');
+    if (!list.length) h += '<div class="cp-empty">还没有封过胶囊</div>';
+    h += '</div>';
+    body().innerHTML = h;
+    $('back').addEventListener('click', function () { showScreen(homeScreen()); });
+    cpBindNote();
+    body().querySelectorAll('[data-a="new"]').forEach(function (b) { b.addEventListener('click', function () { _cp.note = null; showScreen('capsuleWrite'); }); });
+    body().querySelectorAll('.cp-row').forEach(function (r) {
+      var go = function () { cpTap(r.getAttribute('data-cp')); };
+      r.addEventListener('click', go);
+      r.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
+    });
+    // 新埋的看过了：「新」的记号收掉（这一页上还亮着，下次就没了），角标跟着少
+    if (st.list.some(function (c) { return c.nw; })) cpWrite(function (s) { s.list.forEach(function (c) { if (c) delete c.nw; }); }).then(cpBadgeSync);
+  }
+  function cpTap(id) {
+    var c = cpGet(id); if (!c) return;
+    _cp.note = null; _cp.fresh = '';
+    if (c.st !== 'o' && cpLeft(c) <= 0) { cpOpen(id); return; }
+    showScreen('capsuleRead', id);
+  }
+  function cpNoteHtml() {
+    var n = _cp.note; if (!n) return '';
+    return '<div class="cp-note ' + (n.k || '') + '"><span>' + esc(n.t) + '</span><b data-n="x" title="收起">×</b></div>';
+  }
+  function cpBindNote() {
+    body().querySelectorAll('[data-n]').forEach(function (b) {
+      b.addEventListener('click', function () { _cp.note = null; var el = b.closest('.cp-note'); if (el) el.parentNode.removeChild(el); });
+    });
+  }
+
+  // ─── 写一颗 ───
+  function cpRenderWrite() {
+    var st = cpState(), t = cpToday(st), all = allContacts();
+    if (!_cp.to || !findContact(_cp.to)) _cp.to = all.length ? all[0].id : '';
+    var who = findContact(_cp.to), lk = _cp.w === 'lk', n1 = lk ? t.n : cpOpenN(t.n, _cp.w);
+    var fake = { n0: t.n, yk: t.yk, real: t.real };
+    var h = navHtml('写一颗胶囊', '') + '<div class="tk-list cp-list">' + cpNoteHtml() +
+      '<div class="tk-card"><h3>写给谁</h3>' +
+        (who ? '<button type="button" class="cp-who" data-a="who">' + avBox(who) + '<span><b>' + esc(who.name) + '</b>' + (who.relation ? '<small>' + esc(who.relation) + '</small>' : '') + '</span><em>换一个 ›</em></button>'
+          : '<button type="button" class="tk-btn" data-a="who">' + (all.length ? '选一个人' : '通讯录里还没有人') + '</button>') + '</div>' +
+      '<div class="tk-card"><h3>信</h3><div class="tk-f"><textarea id="' + NS + '-cp-text" class="cp-ta" maxlength="' + CP_MAX + '" placeholder="写给到那一天的' + esc(who ? who.name : 'TA') + '……" autocomplete="off" name="tk-cp-text">' + esc(_cp.text) + '</textarea></div>' +
+        '<div class="cp-count" id="' + NS + '-cp-count">' + _cp.text.length + ' / ' + CP_MAX + '</div></div>' +
+      '<div class="tk-card"><h3>什么时候打开</h3><div class="tk-pills">' + CP_WHEN.map(function (w) { return '<div class="tk-pill' + (_cp.w === w[0] ? ' on' : '') + '" data-w="' + w[0] + '" role="button" tabindex="0">' + w[1] + '</div>'; }).join('') +
+          '<div class="tk-pill' + (lk ? ' on' : '') + '" data-w="lk" role="button" tabindex="0">等某件事</div></div>' +
+        // 剧情锚点锁：一句话（≤20 字）+ 几个点一下就填上的例子
+        '<div class="cp-lk"' + (lk ? '' : ' hidden') + ' id="' + NS + '-cp-lkbox"><div class="tk-f"><input id="' + NS + '-cp-lk" maxlength="' + CP_LK_MAX + '" placeholder="等什么发生的时候打开" value="' + esc(_cp.lk || '') + '" autocomplete="off" name="tk-cp-lk"></div>' +
+          '<div class="cp-eg">' + CP_LK_EG.map(function (e) { return '<span role="button" tabindex="0" data-eg="' + esc(e) + '">' + esc(e) + '</span>'; }).join('') + '</div></div>' +
+        '<p id="' + NS + '-cp-when">' + esc(cpWhenTip(t, n1, fake, lk)) + '</p></div>' +
+      '<div class="tk-btns"><button type="button" class="tk-btn pri" data-a="seal"' + (who ? '' : ' disabled') + '>封起来</button></div></div>';
+    body().innerHTML = h;
+    $('back').addEventListener('click', function () { _cp.note = null; showScreen('capsule'); });
+    cpBindNote();
+    var ta = $('cp-text');
+    ta.addEventListener('input', function () { _cp.text = ta.value.slice(0, CP_MAX); var ct = $('cp-count'); if (ct) { ct.textContent = _cp.text.length + ' / ' + CP_MAX; ct.classList.remove('bad'); } });
+    body().querySelectorAll('[data-a="who"]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var ok = pickContact(function (c) { _cp.to = c.id; cpRenderWrite(); }, { title: '写给谁？', app: CP_APP });
+        if (!ok) { _cp.note = { t: '通讯录里还没有人，先去加个联系人', k: 'bad' }; cpRenderWrite(); }
+      });
+    });
+    body().querySelectorAll('.tk-pill[data-w]').forEach(function (p) {
+      var pick = function () {
+        var v = p.getAttribute('data-w'); _cp.w = v === 'lk' ? 'lk' : +v;
+        body().querySelectorAll('.tk-pill[data-w]').forEach(function (q) { q.classList.toggle('on', q === p); });
+        var bx = $('cp-lkbox'); if (bx) bx.hidden = _cp.w !== 'lk';
+        var wl = $('cp-when'); if (wl) wl.textContent = cpWhenTip(t, _cp.w === 'lk' ? t.n : cpOpenN(t.n, _cp.w), fake, _cp.w === 'lk');
+        if (_cp.w === 'lk') { var li = $('cp-lk'); if (li && !li.value) li.focus(); }
+      };
+      p.addEventListener('click', pick);
+      p.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } });
+    });
+    var lki = $('cp-lk'); if (lki) lki.addEventListener('input', function () { _cp.lk = lki.value.slice(0, CP_LK_MAX); lki.classList.remove('bad'); });
+    body().querySelectorAll('.cp-eg [data-eg]').forEach(function (e) {
+      var fill = function () { _cp.lk = e.getAttribute('data-eg'); if (lki) { lki.value = _cp.lk; lki.classList.remove('bad'); } };
+      e.addEventListener('click', fill);
+      e.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); fill(); } });
+    });
+    body().querySelector('[data-a="seal"]').addEventListener('click', cpSeal);
+  }
+  function cpWhenTip(t, n1, fake, lk) {
+    if (lk) return '剧情里那件事发生了就打得开：TA 聊天时看得出来，也可以自己说「发生了」';
+    return (t.real ? '没认出剧情里的日期，先按现实的日子算：' : '剧情里的 ') + cpLabel(n1, fake) + (t.real ? '' : ' ') + '打得开';
+  }
+  // 封存那一秒的空气：和 TA 的聊天最后 3 句、TA 最近发的一条动态、剧情时间、同城里今天的城市和天气（手机已经知道才有）。只存短短几行字
+  function cpAir(who) {
+    var a = {}, d = phoneData(), s = {};
+    try { s = storyClock() || {}; } catch (e) {}
+    a.t = s.time || hhmm();
+    try {
+      var l = getHistory(who.id).filter(function (m) { return storyMsg(m) && m.sender !== 'system' && m.kind !== 'recall' && m.kind !== 'claim' && m.kind !== 'call'; }).slice(-3).map(function (m) {
+        var x = cpClip(String(m.kind ? msgToText(m) : (m.text || '')).replace(/<bqb>(.*?)<\/bqb>/g, '[$1]').replace(/\s+/g, ' '), 34);
+        return x ? { w: m.sender === 'user' ? '你' : (m.senderName || who.name), x: x, me: m.sender === 'user' ? 1 : 0 } : null;
+      }).filter(Boolean);
+      if (l.length) a.l = l;
+    } catch (e) {}
+    try {
+      for (var i = 0; i < CP_FEEDS.length && !a.p; i++) {
+        var f = d['feed_' + CP_FEEDS[i][0]], ps = f && Array.isArray(f.posts) ? f.posts : [];
+        for (var j = 0; j < ps.length; j++) {
+          var p = ps[j], pc = p && !p.me && p.au ? contactByName(String(p.au)) : null;
+          if (pc && pc.id === who.id) { var px = cpClip(String(p.tx || p.ti || '').replace(/\s+/g, ' '), 46); if (px) a.p = { a: CP_FEEDS[i][1], x: px }; break; }
+        }
+      }
+    } catch (e) {}
+    try {
+      var pg = d.news && d.news.page;
+      if (pg && pg.d && pg.d === storyDayKey()) { var w = [pg.city, pg.wx && pg.wx.sky, pg.wx && pg.wx.temp].filter(Boolean).join(' '); if (w) a.w = cpClip(w, 20); }
+    } catch (e) {}
+    return a;
+  }
+  async function cpSeal() {
+    var who = findContact(_cp.to), ta = $('cp-text');
+    if (ta) _cp.text = ta.value.slice(0, CP_MAX);
+    var text = cleanText(_cp.text, CP_MAX, true);
+    if (!who) { _cp.note = { t: '先选写给谁', k: 'bad' }; cpRenderWrite(); return; }
+    if (!text) { if (ta) ta.focus(); var ct = $('cp-count'); if (ct) { ct.textContent = '信还是空的'; ct.classList.add('bad'); } return; }
+    var lk = _cp.w === 'lk' ? cleanText(($('cp-lk') || {}).value || _cp.lk || '', CP_LK_MAX) : '';
+    if (_cp.w === 'lk' && !lk) { var li = $('cp-lk'); if (li) { li.classList.add('bad'); li.focus(); } return; }
+    if (_cp.sealing) return;                              // 连点两下：只封一颗
+    var st = cpState(), t = cpToday(st);
+    var c = { id: phoneUid('cp'), cid: who.id, cn: who.name, me: text, n0: t.n, n1: lk ? t.n + 36500 : cpOpenN(t.n, _cp.w), w: lk ? 0 : _cp.w, at: Date.now(), st: 's', air: cpAir(who) };
+    if (lk) c.lk = lk;
+    if (t.real) c.real = 1; if (t.yk) c.yk = 1;
+    _cp.sealing = true;
+    try { await cpWrite(function (s) { cpPush(s, c, t); }); } finally { _cp.sealing = false; }
+    try { bbAdd('capsule', '{{user}}给' + who.name + '写了一封信封进时光胶囊，' + (lk ? '约好' + cpLkText(c) + '才打开' : (c.real ? '' : '剧情里') + cpLabel(c.n1, c) + '才打得开'), { c: who.id }); } catch (e) {}
+    _cp.text = ''; _cp.lk = ''; _cp.fresh = c.id; _cp.anim = 'seal'; _cp.note = null;
+    showScreen('capsuleRead', c.id);
+  }
+
+  // ─── 一颗胶囊：封着（什么时候开、请 TA 写背面、晃一晃）/ 打开了（拍立得、信、拿给 TA 看）───
+  function cpParas(t) { return String(t || '').split(/\n+/).map(function (x) { return x.trim(); }).filter(Boolean).map(function (x) { return '<p>' + esc(x) + '</p>'; }).join(''); }
+  // 信：两半都有＝对折的一张（左你、右 TA，中间一道折痕）；只有一半＝单页
+  // 烧剩的残片：按胶囊 id 定好从 TA 写的里面挑一两截（7～13 个字），其中一些字烧成□；每次看都一样
+  function cpFrags(c) {
+    var t = String(c.ta || '').replace(/\s+/g, ''); if (!t) return [];
+    var sd = nameHash(String(c.id) + '#ash') || 7, rnd = function () { sd = (Math.imul(sd, 1103515245) + 12345) >>> 0; return ((sd >>> 8) & 0xffff) / 0x10000; };
+    var n = t.length > 50 ? 2 : 1, out = [], seg = Math.floor(t.length / n);
+    for (var i = 0; i < n; i++) {
+      var len = Math.min(t.length, 7 + Math.floor(rnd() * 7)), lo = i * seg, hi = Math.max(lo, Math.min(t.length - len, (i + 1) * seg - len));
+      var st0 = lo + Math.floor(rnd() * (hi - lo + 1)), f = '';
+      for (var j = 0; j < len; j++) { var ch = t[st0 + j]; f += ch && rnd() > 0.16 ? ch : '□'; }
+      out.push('……' + f + '……');
+    }
+    return out;
+  }
+  function cpAshHtml(c) { return '<div class="cp-ashv"><span class="cp-stamp">已被对方追回并焚毁</span>' + cpFrags(c).map(function (f) { return '<p class="cp-frag">' + esc(f) + '</p>'; }).join('') + '</div>'; }
+  function cpLetterHtml(c, nm, age) {
+    var d0 = esc(cpD0(c, cpNowFor(c, cpState())));
+    if (c.burn) {
+      if (c.me && c.ta) return '<div class="cp-fold burnt age-' + age + '"><div class="cp-half me"><div class="cp-to">写给 ' + esc(nm) + '</div><div class="cp-body">' + cpParas(c.me) + '</div></div>' +
+        '<div class="cp-half ta ash"><div class="cp-to">' + esc(nm) + ' 写在背面</div>' + cpAshHtml(c) + '</div><div class="cp-sign">' + d0 + '</div></div>';
+      return '<div class="cp-paper ta ash"><div class="cp-to">' + esc(nm) + ' 写给你</div>' + cpAshHtml(c) + '</div>';
+    }
+    if (c.me && c.ta) return '<div class="cp-fold age-' + age + '"><div class="cp-half me"><div class="cp-to">写给 ' + esc(nm) + '</div><div class="cp-body">' + cpParas(c.me) + '</div></div>' +
+      '<div class="cp-half ta"><div class="cp-to">' + esc(nm) + ' 写在背面</div><div class="cp-body">' + cpParas(c.ta) + '</div></div><div class="cp-sign">' + d0 + '</div></div>';
+    if (c.wild) return '<div class="cp-paper ta age-' + age + '"><div class="cp-to">' + esc(nm) + ' 写给你' + (c.cond ? '<small>' + esc(c.cond) + '</small>' : '') + '</div><div class="cp-body">' + cpParas(c.ta) + '</div><div class="cp-sign">' + d0 + '</div></div>';
+    return '<div class="cp-paper age-' + age + '"><div class="cp-to">写给 ' + esc(nm) + '</div><div class="cp-body">' + cpParas(c.me) + '</div><div class="cp-sign">' + d0 + '</div></div>';
+  }
+  // 封存那一秒：拍立得（照片里是那时候的几句聊天 / TA 那天的动态，底下手写一行日期、时间、天气）
+  function cpPolaHtml(c, age) {
+    var a = c.air; if (!a || (!a.l && !a.p)) return '';
+    return '<div class="cp-pola age-' + age + '" aria-label="封存那一秒"><div class="cp-pola-ph">' +
+      (a.l || []).map(function (x) { return '<p class="' + (x.me ? 'me' : '') + '"><b>' + esc(x.w) + '</b>' + esc(x.x) + '</p>'; }).join('') +
+      (a.p ? '<p class="pt"><i>' + esc(a.p.a) + '</i>' + esc(a.p.x) + '</p>' : '') + '</div>' +
+      '<div class="cp-pola-cap">' + esc(cpD0(c, cpNowFor(c, cpState())) + ' ' + (a.t || '') + (a.w ? ' · ' + a.w : '')) + '</div></div>';
+  }
+  function cpRenderRead(id) {
+    var c = cpGet(id); if (!c) { showScreen('capsule'); return; }
+    var st = cpState(), t = cpToday(st), w = cpWho(c), who = w.c, nm = w.nm, left = cpLeft(c, st, t), open = c.st === 'o', age = cpAge(c, st, t), over = cpOver(c, st, t);
+    var anim = _cp.anim; _cp.anim = '';
+    if (anim && cpStill()) anim = '';
+    var put = c.wild ? '埋' : '封';
+    var stage = '<div class="cp-stage age-' + age + ' ' + (open ? 'is-open' : left <= 0 ? 'is-ready' : 'is-sealed') + (c.burn ? ' burnt' : '') + (anim ? ' a-' + anim : '') + '" id="' + NS + '-cp-stage">' + cpBigSvg(cpWax(c)) +
+      (c.burn ? '<span class="cp-stamp">已被对方追回并焚毁</span>' : '') + '</div>';
+    var h = navHtml(open ? '和' + nm + '的胶囊' : c.wild ? nm + ' 偷偷埋的' : '给 ' + nm, '') + '<div class="tk-list cp-list cp-read' + (anim === 'open' ? ' opening' : '') + '" id="' + NS + '-cp-read">' + cpNoteHtml();
+    if (!open) {
+      var fresh = _cp.fresh === c.id, busy = _cp.busy === c.id;
+      h += '<div class="tk-card cp-sealcard">' + stage +
+        '<div class="cp-st"><b>' + (fresh ? '封好了' : c.burn ? '烧掉了' : left <= 0 ? (c.lk ? '那件事发生了' : '可以打开了') : c.wild ? nm + '偷偷埋的' : '封着') + '</b>' +
+        '<span>' + esc(c.burn ? cpD0(c, c.bn != null ? c.bn : c.n0) + put + ' · ' + (c.bn != null ? cpLabel(c.bn, c) : '') + '被追回去烧掉了' : cpD0(c, c.lk ? cpNowFor(c, st, t) : c.n1) + put + ' · ' + cpWhenLine(c)) + '</span>' +
+        (c.cond ? '<span class="cp-cond">「' + esc(c.cond) + '」</span>' : '') +
+        (left > 0 && !c.lk ? '<span class="cp-left">还有 ' + left + ' 天</span>' : over ? '<span class="cp-left old">已逾期 ' + over + ' 天</span>' : '') + '</div>' +
+        '<p class="cp-shook" id="' + NS + '-cp-shook" hidden>封条贴得很紧，动静好像有点大……</p>';
+      // 封着的信：左半边你写的（看不清），TA 写了 / 正在写背面的话右半边一层雾
+      if (!c.wild && !c.burn) h += '<div class="cp-fold mini' + (c.ta || busy ? '' : ' one') + '"><div class="cp-half me"><small>你写的</small><i></i><i></i><i></i></div>' +
+        (c.ta || busy ? '<div class="cp-half ta"><div class="cp-fog' + (busy ? ' busy' : '') + '"><span>' + esc(nm) + ' 在背面落笔……</span></div><i></i><i></i><i></i></div>' : '') + '</div>';
+      if (left <= 0) h += '<button type="button" class="tk-btn pri cp-open" data-a="open">' + (c.burn ? '看看还剩什么' : '打开') + '</button>';
+      else if (c.lk) h += '<button type="button" class="cp-link" data-a="hit">这件事已经发生了？</button>';   // AI 没看出来的时候：自己破封
+      else if (!c.ta && !c.wild && who && !busy) h += '<button type="button" class="tk-btn" data-a="ask">请 ' + esc(nm) + ' 也写一封</button><p class="cp-quiet">会找一次 AI。' + esc(nm) + '看着你写的这半边，在背面写给你，到那天两半一起展开</p>';
+      if (_cp.err && _cp.err.id === c.id) h += '<p class="cp-quiet bad">' + esc(_cp.err.msg) + '</p>';
+      if (fresh) h += '<button type="button" class="tk-btn cp-done" data-a="done">好了</button>';
+      h += '</div>';
+    } else {
+      h += '<div class="tk-card cp-opencard">' + stage + '<div class="cp-st"><span>' + esc(cpD0(c, c.on != null ? c.on : c.n1) + put + ' · ' + cpLabel(c.on != null ? c.on : c.n1, c) + '打开' + (c.lk ? '（' + cpLkText(c) + '）' : '')) + '</span>' +
+          (over ? '<span class="cp-left old">已逾期 ' + over + ' 天</span>' : '') + '</div></div>' +
+        '<div class="cp-letters" id="' + NS + '-cp-letters">' + cpPolaHtml(c, age) + cpLetterHtml(c, nm, age) + '</div>' +
+        (who ? '<div class="tk-btns"><button type="button" class="tk-btn pri" data-a="show">' + (c.wild ? '告诉 ' + esc(nm) + ' 我拆开了' : (c.sh ? '再拿给 ' : '拿给 ') + esc(nm) + ' 看') + '</button></div>' : '');   // 放进和 TA 的聊天（攒着），提示里说「点 ➤ 发出去」
+    }
+    h += '</div>';
+    body().innerHTML = h;
+    $('back').addEventListener('click', function () { _cp.fresh = ''; _cp.note = null; showScreen('capsule'); });
+    cpBindNote();
+    var on = function (a, fn) { var b = body().querySelector('[data-a="' + a + '"]'); if (b) b.addEventListener('click', fn); };
+    on('open', function () { cpOpen(c.id); });
+    on('ask', function () { cpAskTa(c.id); });
+    on('done', function () { _cp.fresh = ''; showScreen('capsule'); });
+    on('show', function () { cpShow(c.id); });
+    on('hit', function () { cpHitByHand(c.id); });
+    var sg = $('cp-stage');
+    if (sg && !open) sg.addEventListener('click', function () { if (cpLeft(c) > 0) cpShake(c.id); else cpOpen(c.id); });
+    if (open && age >= 3 && !c.dw && !c.burn) { var lw = $('cp-letters'); if (lw) cpDust(lw, c.id); }
+  }
+  function cpStill() { try { return !!(VIEW.matchMedia && VIEW.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return false; } }
+
+  // ─── 晃瓶子：没到日子的胶囊点一下晃一晃；3 秒里连点 4 下＝「想偷偷拆」，小黑板记一行（每颗剧情里一天一次）───
+  function cpShake(id) {
+    var sg = $('cp-stage'), c = cpGet(id); if (!sg || !c) return;
+    sg.classList.remove('jiggle'); void sg.offsetWidth; sg.classList.add('jiggle');
+    try { if (navigator.vibrate) navigator.vibrate([18, 40, 18]); } catch (e) {}
+    var now = Date.now(), tp = _cp.taps;
+    if (!tp || tp.id !== id || now - tp.t > CP_SHAKE_MS) tp = _cp.taps = { id: id, n: 0, t: now };
+    if (++tp.n < CP_SHAKE_N) return;
+    _cp.taps = null;
+    var sh = $('cp-shook'); if (sh) sh.hidden = false;
+    var st = cpState(), day = cpNowFor(c, st);
+    if (c.sk === day) return;
+    var nm = cpWho(c).nm;
+    cpEdit(id, function (x) { x.sk = day; });
+    try { bbAdd('capsule', c.wild ? '{{user}}刚才偷偷想拆' + nm + '埋的时光胶囊，晃了半天没拆开' : '{{user}}刚才偷偷想拆和' + nm + '一起封的时光胶囊，没拆开', { c: c.cid, key: 'cpshake:' + id }); } catch (e) {}
+  }
+
+  // ─── 落灰：最旧那一级，第一次打开时信上蒙一层灰，擦掉一半以上才看得清（擦过记 dw）───
+  function cpDust(wrap, id) {
+    var W = wrap.offsetWidth, H = wrap.offsetHeight; if (!W || !H) return;
+    var cv = DOC.createElement('canvas'), R = Math.min(2, VIEW.devicePixelRatio || 1);
+    cv.className = 'cp-dust'; cv.tabIndex = 0; cv.setAttribute('role', 'button'); cv.setAttribute('aria-label', '信上落了一层灰，用手指擦一擦（回车直接擦干净）');
+    cv.width = Math.round(W * R); cv.height = Math.round(H * R);
+    var g = cv.getContext && cv.getContext('2d'); if (!g) return;
+    wrap.appendChild(cv);
+    g.scale(R, R);
+    var gr = g.createLinearGradient(0, 0, W, H); gr.addColorStop(0, 'rgba(214,197,163,.97)'); gr.addColorStop(1, 'rgba(186,164,124,.97)');
+    g.fillStyle = gr; g.fillRect(0, 0, W, H);
+    var sd = nameHash(id) || 7, rnd = function () { sd = (Math.imul(sd, 1103515245) + 12345) >>> 0; return ((sd >>> 8) & 0xffff) / 0x10000; };
+    for (var i = 0; i < 320; i++) { g.fillStyle = rnd() < .55 ? 'rgba(110,86,54,' + (.06 + rnd() * .16) + ')' : 'rgba(255,248,232,' + (.08 + rnd() * .22) + ')'; g.beginPath(); g.arc(rnd() * W, rnd() * H, .5 + rnd() * 2.4, 0, 6.283); g.fill(); }
+    for (var k = 0; k < 14; k++) { g.strokeStyle = 'rgba(110,86,54,.12)'; g.lineWidth = .6; g.beginPath(); var x = rnd() * W, y = rnd() * H; g.moveTo(x, y); g.quadraticCurveTo(x + rnd() * 30 - 15, y + rnd() * 20 - 10, x + rnd() * 50 - 25, y + rnd() * 30 - 15); g.stroke(); }
+    g.fillStyle = 'rgba(88,68,44,.78)'; g.textAlign = 'center';
+    g.font = '600 15px system-ui,sans-serif'; g.fillText('落了一层灰', W / 2, Math.min(H / 2, 150) - 6);
+    g.font = '12px system-ui,sans-serif'; g.fillText('用手指擦一擦', W / 2, Math.min(H / 2, 150) + 15);
+    g.globalCompositeOperation = 'destination-out'; g.fillStyle = '#000';
+    var down = false, n = 0, done = false;
+    var finish = function () {
+      if (done) return; done = true; cv.classList.add('gone');
+      setTimeout(function () { if (cv.parentNode) cv.parentNode.removeChild(cv); }, 650);
+      cpEdit(id, function (x) { x.dw = 1; });
+    };
+    var check = function () {
+      if (done) return;
+      var px; try { px = g.getImageData(0, 0, cv.width, cv.height).data; } catch (e) { finish(); return; }
+      var tot = 0, clr = 0; for (var q = 3; q < px.length; q += 4 * 29) { tot++; if (px[q] < 60) clr++; }
+      if (tot && clr / tot > 0.5) finish();
+    };
+    var rub = function (e) {
+      var r = cv.getBoundingClientRect(), x = (e.clientX - r.left) * W / (r.width || W), y = (e.clientY - r.top) * H / (r.height || H);
+      g.beginPath(); g.arc(x, y, 24, 0, 6.283); g.fill();
+      if (++n % 6 === 0) check();
+    };
+    cv.addEventListener('pointerdown', function (e) { down = true; try { cv.setPointerCapture(e.pointerId); } catch (x) {} rub(e); e.preventDefault(); });
+    cv.addEventListener('pointermove', function (e) { if (down || e.buttons) rub(e); });
+    ['pointerup', 'pointercancel'].forEach(function (tp) { cv.addEventListener(tp, function () { down = false; check(); }); });
+    cv.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); finish(); } });
+  }
+
+  // 打开：先记下来（中途合上手机也算开过），再放动画、出信
+  async function cpOpen(id) {
+    var c = cpGet(id); if (!c || _cp.opening === id) return;   // 连点两下：只开一次
+    if (c.st !== 'o') {
+      var st = cpState(), t = cpToday(st); if (cpLeft(c, st, t) > 0) return;
+      var on = cpNowFor(c, st, t);
+      _cp.opening = id;
+      try { await cpEdit(id, function (x) { x.st = 'o'; x.on = on; x.oat = Date.now(); delete x.rd; delete x.nw; }); } finally { _cp.opening = ''; }
+      if (!c.burn) try { bbAdd('capsule', c.wild ? '{{user}}拆开了' + c.cn + cpD0(c, on) + '偷偷埋的时光胶囊，读到了那封信' : '{{user}}打开了' + cpD0(c, on) + '和' + c.cn + '一起封的时光胶囊' + (c.ta ? '，读到了' + c.cn + '写在背面的话' : ''), { c: c.cid }); } catch (e) {}
+      _cp.anim = 'open';
+    }
+    _cp.fresh = '';
+    showScreen('capsuleRead', id);
+  }
+
+  // ─── 双面胶：请 TA 在背面写（只有点了才找一次 AI；TA 看得到你写的左半边）───
+  async function cpPrompt(c, who) {
+    var nm = who.name, me = '', ctx = '', clock = '', per = '', live = '', dm = '', cd = null;
+    try { me = String(substitudeMacros('{{persona}}') || ''); if (me.indexOf('{{') !== -1) me = ''; } catch (e) {}
+    me = cpClip(me, CP_ME_MAX);
+    try { ctx = mainContext({ recent: CP_CTX_MAX, older: CP_OLD_MAX }); } catch (e) {}
+    try { var sc = storyClock(); if (sc.time || sc.m) clock = storyDateStr() + ' ' + hhmm(); } catch (e) {}
+    try { cd = cardOf(who.id); } catch (e) {}
+    try { per = cpClip(await personaOf(who), CP_PER_MAX); } catch (e) {}
+    try { live = liveVarsFor(who); } catch (e) {}
+    try { dm = histText(getHistory(who.id).filter(storyMsg), CP_DM_N); } catch (e) {}
+    var when = c.lk ? cpLkText(c) + '那一天（剧情里那件事发生的时候）' : (c.real ? '' : '剧情里的') + cpLabel(c.n1, c) + '（' + cpWhenWord(c.w) + '）';
+    var L = [];
+    L.push('你是这个故事里的「' + nm + '」。{{user}}在手机的「' + CP_APP + '」app 里写了一封信给' + nm + '，要封进一颗时光胶囊；信纸是对折的，{{user}}写在左半边，请' + nm + '在右半边（背面）写给{{user}}。');
+    L.push('胶囊要到' + when + '才打得开，那天两半一起展开、并排着看；在那之前谁也看不到。');
+    if (who.relation) L.push('', '【' + nm + '和{{user}}的关系】' + who.relation);
+    L.push('', '【' + nm + (cd ? '的人物小卡' : '的人物档案') + '】', per || '照' + nm + '在故事里的样子来：身份、脾气、和{{user}}的关系都从下面的故事里看。');
+    if (live) L.push('', '【' + nm + '此刻的状态（来自剧情数值）】', live);
+    if (me) L.push('', '【{{user}}是谁】', me);
+    if (clock) L.push('', '【手机时钟】故事里现在是 ' + clock);
+    if (ctx) L.push('', '【故事到现在（越往后越新，最后一段是刚发生的）】', ctx);
+    if (dm) L.push('', '【{{user}}和' + nm + '最近的私聊】', dm);
+    L.push('', '【{{user}}写在左半边的】', c.me);
+    L.push('', '【怎么写右半边】');
+    L.push('- 用' + nm + '自己的口气，写给到那一天的{{user}}。可以接着左半边的话往下说，也可以说{{user}}没想到的那一面；信是封着的，平时说不出口的话也可以写。');
+    L.push('- 只写' + nm + '知道的事，细节从上面的故事和聊天里来，让{{user}}那天一读就认得出是哪一段日子。');
+    L.push('- 100～250 字，两三段；开头可以有一句称呼，最后一行可以落款。');
+    L.push('', '直接写右半边的正文，第一行就是开头。');
+    return L.join('\n');
+  }
+  function cpParse(raw) {
+    var t = String(raw || '').replace(/<(think|thinking)\b[\s\S]*?<\/\1>/gi, '').replace(/```[a-z]*\n?/gi, '').replace(/<\/?[a-z_][^>\n]*>/gi, '').trim();
+    var lines = t.split('\n'), cut = -1;
+    for (var i = 1; i < lines.length; i++) { if (JUNK_LINE.test(lines[i])) { cut = i; break; } }   // 预设硬塞的状态栏尾巴：从第一条字段行起不要
+    if (cut > 0) lines = lines.slice(0, cut);
+    t = lines.join('\n').replace(/^\s*(?:好的|以下是)[^\n]*\n+/, '').replace(/\n{3,}/g, '\n\n').trim();
+    if (t.replace(/\s/g, '').length < 8) return '';
+    return t.length > CP_TA_MAX ? t.slice(0, CP_TA_MAX - 1) + '…' : t;
+  }
+  async function cpAskTa(id) {
+    var c = cpGet(id), who = c ? findContact(c.cid) : null; if (!c || !who || c.ta || c.wild || _cp.busy) return;
+    if (generating) { _cp.err = { id: id, msg: '手机正忙（有人在回消息），等它回完再请 ' + who.name + ' 写' }; cpRerender(id); return; }
+    var gen = _cp.gen, raw = '';
+    _cp.busy = id; _cp.err = null; generating = true;
+    cpRerender(id);
+    try {
+      raw = await phoneGenerate(await cpPrompt(c, who), { raw: true, app: 'capsule', feature: CP_APP + ' · ' + who.name + ' 写在背面' });
+      if (gen !== _cp.gen) return;                        // 等的时候换了聊天：这一封是上一个聊天的
+      var t = cpParse(raw);
+      if (t) {
+        await cpEdit(id, function (x) { x.ta = t; x.tat = Date.now(); });
+        try { bbAdd('capsule', who.name + '在{{user}}那封时光胶囊信的背面也写了几句，' + (c.real ? '' : '剧情里') + cpLabel(c.n1, c) + '才打得开', { c: who.id }); } catch (e) {}
+        phoneToast('success', who.name + '写好了背面，一起封进胶囊了', CP_APP);
+      } else {
+        _cp.err = { id: id, msg: raw ? '没认出' + who.name + '写的，再点一次试试' : 'AI 没回（接口出错或回来是空的），再点一次试试' };
+        if (raw) console.log('[手机·' + CP_APP + '] 这一次没认出信，原始输出：\n' + raw);
+      }
+    } catch (e) {
+      if (gen === _cp.gen) _cp.err = { id: id, msg: '出错了：' + ((e && e.message) || e) };
+    } finally {
+      generating = false;
+      if (gen === _cp.gen) { _cp.busy = ''; cpRerender(id); }
+    }
+  }
+  function cpRerender(id) {
+    if (!isOpen() || pickOpen()) return;
+    if (currentScreen === 'capsuleRead' && currentChatId === id) cpRenderRead(id);
+    else if (currentScreen === 'capsule') cpRenderHome();
+  }
+
+  // ─── 偷埋的野生胶囊：私聊回复最后一行 [胶囊|多少天后|信]（宿主 privateLines → cpWildTake，replyPrivate → cpWildPut）───
+  var CPW_RE = /\[\s*(?:时光)?胶囊\s*[|｜]\s*([^|｜\]\n]{1,40}?)\s*[|｜]\s*([^\]\n]{2,800}?)\s*\]|【\s*(?:时光)?胶囊\s*[|｜]\s*([^|｜】\n]{1,40}?)\s*[|｜]\s*([^】\n]{2,800}?)\s*】|［\s*(?:时光)?胶囊\s*[|｜]\s*([^|｜］\n]{1,40}?)\s*[|｜]\s*([^］\n]{2,800}?)\s*］/;
+  // 中文数字换成阿拉伯数字（「三十」「两」「一百二十」）：只用在天数那一截
+  function cpCnNum(s) {
+    var D = { '零': 0, '〇': 0, '一': 1, '二': 2, '两': 2, '三': 3, '四': 4, '五': 5, '六': 6, '七': 7, '八': 8, '九': 9 };
+    return String(s).replace(/[零〇一二两三四五六七八九十百]+/g, function (t) {
+      var n = 0, cur = 0;
+      for (var i = 0; i < t.length; i++) { var ch = t[i]; if (ch === '百') { n += (cur || 1) * 100; cur = 0; } else if (ch === '十') { n += (cur || 1) * 10; cur = 0; } else cur = D[ch]; }
+      return String(n + cur);
+    });
+  }
+  // 「30天后」「若我 30 天后未归」「三个月后」「一年后」「半年」→ 天数；认不出算 30 天（1～3650）
+  function cpWildDays(s) {
+    var t = cpCnNum(String(s || '')).replace(/半年/g, '182天').replace(/半个?月/g, '15天'), m = t.match(/(\d+(?:\.\d+)?)\s*(天|日|周|星期|礼拜|个?月|年)/), n;
+    if (m) n = parseFloat(m[1]) * ({ '天': 1, '日': 1, '周': 7, '星期': 7, '礼拜': 7, '年': 365 }[m[2]] || 30);
+    else if ((m = t.match(/\d+/))) n = +m[0];
+    else n = 30;
+    return Math.max(1, Math.min(3650, Math.round(n)));
+  }
+  var CPO_RE = /[\[【［]\s*胶囊开\s*[|｜:：]\s*#?\s*([a-z0-9]{1,8})\s*[\]】］]/i;      // [胶囊开|c1]：那件事成真了
+  var CPB_RE = /[\[【［]\s*烧胶囊\s*[|｜:：]\s*#?\s*([a-z0-9]{1,8})\s*[\]】］]/i;      // [烧胶囊|c2]：追回去烧了
+  // 天数那一截里有没有时间（数字 + 天 / 周 / 月 / 年，或者半年 / 半个月）：有＝按天数；没有＝「等某件事」
+  function cpHasDays(s) { return /\d+(?:\.\d+)?\s*(?:天|日|周|星期|礼拜|个?月|年)|半年|半个?月/.test(cpCnNum(String(s || ''))); }
+  // 一组行里拿出 [胶囊|…|…]、[胶囊开|编号]、[烧胶囊|编号]：返回 { lines: 剩下的行, caps: [{ when, text, cond, lk }], opens: [编号], burns: [编号], n: 一共几处 }；
+  //   写在句尾的也剥下来，那句话照常
+  function cpWildTake(lines) {
+    var caps = [], opens = [], burns = [], out = [];
+    (lines || []).forEach(function (l) {
+      var s = String(l || ''), m, k = 0;
+      while (k++ < 6) {
+        if ((m = s.match(CPW_RE))) {
+          var when = cleanText(m[1] || m[3] || m[5], 40), text = cleanText(m[2] || m[4] || m[6], CPW_MAX).replace(/^[「『“"]+|[」』”"]+$/g, '');
+          if (when && text) {
+            if (!cpHasDays(when)) caps.push({ when: when, text: text, cond: '', lk: cleanText(when.replace(/^[「『“"]+|[」』”"]+$/g, ''), CP_LK_MAX) });
+            else caps.push({ when: when, text: text, cond: /^\s*\d+(?:\.\d+)?\s*(?:天|日|周|星期|礼拜|个?月|年)(?:后|以后|之后)?\s*$/.test(cpCnNum(when)) ? '' : when });
+          }
+        } else if ((m = s.match(CPO_RE))) opens.push(m[1].toLowerCase());
+        else if ((m = s.match(CPB_RE))) burns.push(m[1].toLowerCase());
+        else break;
+        s = (s.slice(0, m.index) + s.slice(m.index + m[0].length)).trim();
+      }
+      if (s) out.push(s);
+    });
+    return { lines: out, caps: caps, opens: opens, burns: burns, n: caps.length + opens.length + burns.length };
+  }
+  // 私聊规矩里那一行：TA 手里没有封着的野生胶囊时，第 CPW_FIRST 轮、之后每 CPW_EVERY 轮提一次（数{{user}}开口了几轮，和备忘录一个数法）
+  function cpWildRounds(hist) {
+    var n = 0; (hist || []).forEach(function (m, i) { if (m && m.sender === 'user' && !m.g && (i === 0 || !hist[i - 1] || hist[i - 1].sender !== 'user')) n++; });
+    return n;
+  }
+  function cpWildDue(cid, hist) {
+    if (cpState().list.some(function (c) { return c.wild && c.cid === cid && c.st !== 'o'; })) return false;
+    var n = cpWildRounds(hist);
+    return n >= CPW_FIRST && (n - CPW_FIRST) % CPW_EVERY === 0;
+  }
+  // 私聊规矩里时光胶囊的几行（宿主 generatePrivate 调）：偷埋（隔一阵子）、破封（有「等某件事」的才有）、焚毁（TA 有封着的信、隔几轮）。什么都不沾的时候是 ''，请求一个字不变
+  function cpChatRules(c, hist) {
+    try { return c ? cpWildRule(c, hist) + cpLkRule(c) + cpBurnRule(c, hist) : ''; } catch (e) { return ''; }
+  }
+  function cpMine(cid) { return cpState().list.filter(function (x) { return x.cid === cid && x.st !== 'o' && !x.burn; }); }
+  function cpLkRule(c) {
+    var a = cpMine(c.id).filter(function (x) { return x.lk && !x.hit && x.k; }); if (!a.length) return '';
+    return '- {{user}}和' + c.name + '的「' + CP_APP + '」里有约好「等某件事」才开的胶囊：' + a.map(function (x) { return x.k + cpLkText(x); }).join('、') +
+      '。照最新的剧情和聊天，其中哪一件刚刚成真了，' + c.name + '就在最后另起一行写 [胶囊开|编号]，比如 [胶囊开|' + a[0].k + ']\n';
+  }
+  function cpBurnRule(c, hist) {
+    var a = cpMine(c.id).filter(function (x) { return x.ta && x.k; }); if (!a.length) return '';
+    var n = cpWildRounds(hist); if (!n || n % CPB_EVERY) return '';
+    return '- ' + c.name + '写给{{user}}的信还封在「' + CP_APP + '」里：' + a.map(function (x) { return x.k + '（' + cpLabel(x.n0, x) + (x.wild ? '偷偷埋的' : '写在背面的') + '）'; }).join('、') +
+      '。要是你们刚刚闹翻、决裂了，' + c.name + '可以把它追回去烧掉：在最后另起一行写 [烧胶囊|编号]\n';
+  }
+  function cpWildRule(c, hist) {
+    try {
+      if (!c || !cpWildDue(c.id, hist)) return '';
+      return '- ' + c.name + '会往{{user}}手机里的「' + CP_APP + '」偷偷埋信，{{user}}要到那天才拆得开。这一轮要是到了值得记住的时刻（刚确认心意、要去做危险的事、要分开一阵子……），' + c.name +
+        '可以在最后另起一行写 [胶囊|多少天后|信]，比如 [胶囊|30天后|如果这颗胶囊开了，说明我已经把你拐回家了]；天数也可以写成一句话，比如 [胶囊|若我 30 天后未归|……]，也可以写成一件事，比如 [胶囊|等我们和好时|……]。平常的时刻就照常聊天\n';
+    } catch (e) { return ''; }
+  }
+  async function cpWildPut(c, caps) {
+    var k = caps && caps[caps.length - 1]; if (!k || !c) return;
+    var st = cpState();
+    if (st.list.some(function (x) { return x.wild && x.cid === c.id && x.st !== 'o'; })) return;   // 一个人同时只偷埋一颗
+    var t = cpToday(st), w = k.lk ? 0 : cpWildDays(k.when);
+    var cap = { id: phoneUid('cpw'), cid: c.id, cn: c.name, me: '', ta: k.text, wild: 1, n0: t.n, n1: t.n + (k.lk ? 36500 : w), w: w, at: Date.now(), st: 's', nw: 1, air: cpAir(c) };
+    if (k.lk) cap.lk = k.lk; if (k.cond) cap.cond = cpClip(k.cond, 24); if (t.real) cap.real = 1; if (t.yk) cap.yk = 1;
+    await cpWrite(function (s) { cpPush(s, cap, t); });
+    try { bbAdd('capsule', c.name + '往{{user}}的时光胶囊里偷偷埋了一封信，' + (cap.lk ? '约好' + cpLkText(cap) + '才拆' : (cap.real ? '' : '剧情里') + cpLabel(cap.n1, cap) + '才拆得开'), { c: c.id }); } catch (e) {}
+    phoneToast('info', c.name + '往时光胶囊里偷偷塞了一颗', CP_APP);
+    cpBadgeSync();
+    if (isOpen() && currentScreen === 'capsule' && !pickOpen()) cpRenderHome();
+  }
+
+  // 宿主 replyPrivate 调：这一轮回复里 TA 写的几处一起收下（编号只认 TA 和{{user}}之间、还封着的那几颗）
+  async function cpReplyPut(c, x) {
+    if (!c || !x) return;
+    if (x.caps && x.caps.length) await cpWildPut(c, x.caps);
+    var st = cpState(), t = cpToday(st), mine = st.list.filter(function (y) { return y.cid === c.id && y.st !== 'o' && !y.burn; });
+    var hits = mine.filter(function (y) { return y.lk && !y.hit && (x.opens || []).indexOf(String(y.k)) !== -1; });
+    var burns = mine.filter(function (y) { return y.ta && (x.burns || []).indexOf(String(y.k)) !== -1; });
+    if (!hits.length && !burns.length) return;
+    var hid = hits.map(function (y) { return y.id; }), bid = burns.map(function (y) { return y.id; });
+    await cpWrite(function (s) { s.list.forEach(function (y) {
+      if (!y) return;
+      if (bid.indexOf(y.id) !== -1) { y.burn = 1; y.bn = cpNowFor(y, st, t); y.rd = 1; }
+      else if (hid.indexOf(y.id) !== -1) { y.hit = 1; y.rd = 1; }
+    }); });
+    hits.forEach(function (y) { if (bid.indexOf(y.id) === -1) try { bbAdd('capsule', '{{user}}和' + c.name + '约好' + cpLkText(y) + '才开的时光胶囊，破封了', { c: c.id }); } catch (e) {} });
+    burns.forEach(function (y) { try { bbAdd('capsule', c.name + '把写给{{user}}的那颗时光胶囊追回去烧了', { c: c.id }); } catch (e) {} });
+    if (hits.some(function (y) { return bid.indexOf(y.id) === -1; })) cpGoldToast();
+    if (burns.length) phoneToast('warning', c.name + '把写给你的时光胶囊追回去烧了', CP_APP);
+    cpBadgeSync();
+    if (isOpen() && currentScreen === 'capsule' && !pickOpen()) cpRenderHome();
+  }
+  // 破封的提示：金色那一条（手机屏幕顶上那条提示染成金色；酒馆的提示照常）
+  function cpGoldToast() {
+    phoneToast('success', '时光胶囊感知到那件事发生了，已经破封', CP_APP);
+    try { var el = DOC.querySelector('#' + NS + '-panel .tk-screen .tk-toast'); if (el) el.classList.add('cp-gold'); } catch (e) {}
+  }
+  // 详情页「这件事已经发生了？」：问一句，自己破封，直接打开
+  async function cpHitByHand(id) {
+    var c = cpGet(id); if (!c || !c.lk || c.hit || c.st === 'o') return;
+    if (!phoneConfirm(cpLkText(c) + '已经发生了？\n点「好」就破封，打开这颗胶囊。')) return;
+    await cpEdit(id, function (x) { x.hit = 1; delete x.rd; });
+    try { bbAdd('capsule', '{{user}}觉得和' + c.cn + '约好' + cpLkText(c) + '的那件事已经发生了，自己拆开了那颗时光胶囊', { c: c.cid }); } catch (e) {}
+    cpOpen(id);
+  }
+
+  // ─── 拿给 TA 看 / 告诉 TA 拆开了：在和 TA 的聊天里攒一条（点 ➤ 才发出去），然后进那个聊天 ───
+  function cpShareText(c) {
+    var d1n = c.on != null ? c.on : c.n1, d0 = cpD0(c, d1n), d1 = cpLabel(d1n, c);
+    if (c.burn) return '[给你看了那颗被你追回去烧掉的时光胶囊：' + (c.me ? '我写的那半边还在：「' + c.me + '」；' : '') + '你写的只剩几句烧剩的：' + cpFrags(c).join(' ') + ']';
+    if (c.wild) return '[拆开了你' + d0 + '偷偷埋给我的时光胶囊' + (c.cond ? '（「' + c.cond + '」）' : c.lk ? '（' + cpLkText(c) + '）' : '') + '，' + d1 + '拆的。你写的是：「' + c.ta + '」]';
+    return '[给你看了一封信：是我' + d0 + '写给你、封进时光胶囊的，' + d1 + '打开了。信里写着：「' + c.me + '」' +
+      (c.ta ? '信纸背面是你那天写给我的：「' + c.ta + '」' : '') + ']';
+  }
+  async function cpShow(id) {
+    var c = cpGet(id), who = c ? findContact(c.cid) : null; if (!c || !who || c.st !== 'o') return;
+    var m = { sender: 'user', text: cpShareText(c), time: hhmm(), d: stampD(), id: phoneUid('u'), cap: { b: c.burn ? 1 : 0, f: c.burn ? cpFrags(c).join(' ') : undefined, d0: cpD0(c, c.on != null ? c.on : c.n1), d1: cpLabel(c.on != null ? c.on : c.n1, c), t: cpClip(c.wild ? c.ta : c.me, 80), ta: c.ta && !c.wild ? 1 : 0, w: c.wild ? 1 : 0 } };
+    await histAppend(who.id, [m], 1);                     // 攒着：和回车攒一条一样，「攒了几条」同一笔写
+    await cpEdit(id, function (x) { x.sh = 1; });
+    phoneToast('success', '已放进和 ' + who.name + ' 的聊天，点 ➤ 发出去', CP_APP);
+    chatBackTo('capsuleRead', who.id, id);
+    showScreen('chat', who.id);
+  }
+  // 聊天里那张信纸小卡（宿主 msgHtml 认 m.cap；没接的话就是一条普通文字气泡，字照样看得懂）
+  function capsuleBubbleHtml(m) {
+    var k = m && m.cap; if (!k) return '<div class="tk-bub">' + esc((m && m.text) || '') + '</div>';
+    return '<div class="tk-bub tk-skd cp-bub' + (k.b ? ' burnt' : '') + '"><div class="cp-bub-h"><i>' + cpMiniSvg('o') + '</i><b>' + (k.b ? '烧剩的时光胶囊' : k.w ? 'TA 偷偷埋的胶囊' : esc(CP_APP) + '里的信') + '</b></div>' +
+      '<div class="cp-bub-t">' + esc(k.b ? (k.f || '') : (k.t || '')) + '</div><small>' + esc((k.d0 || '') + (k.w ? '埋' : '封') + ' · ' + (k.d1 || '') + '打开' + (k.ta ? ' · 两面' : '')) + '</small></div>';
+  }
+
+  // 桌面图标（珍珠果冻那一套：底色蜜桃到玫瑰，一颗斜放的胶囊，珊瑚色那半边一个小钟、奶油色那半边一颗金星；@ 是 id 占位，宿主 iconHtml 换成唯一前缀）
+  var CP_ICON = '<svg class="tk-ic" viewBox="0 0 60 60" aria-hidden="true"><defs>' +
+    '<linearGradient id="@b" x1="0" y1="0" x2=".3" y2="1"><stop offset="0" stop-color="#FFEBD2"/><stop offset=".55" stop-color="#FFC6BE"/><stop offset="1" stop-color="#F59AB2"/></linearGradient>' +
+    '<radialGradient id="@g" cx=".26" cy=".02" r=".95"><stop offset="0" stop-color="#fff" stop-opacity=".62"/><stop offset=".48" stop-color="#fff" stop-opacity=".08"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>' +
+    '<linearGradient id="@c" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FF9A9A"/><stop offset="1" stop-color="#E2556E"/></linearGradient>' +
+    '<linearGradient id="@k" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFDF6"/><stop offset="1" stop-color="#F0DCBE"/></linearGradient>' +
+    '</defs>' +
+    '<path d="M19 .5h22C53.4.5 59.5 6.6 59.5 19v22c0 12.4-6.1 18.5-18.5 18.5H19C6.6 59.5.5 53.4.5 41V19C.5 6.6 6.6.5 19 .5Z" fill="url(#@b)"/>' +
+    '<path d="M19 .5h22C53.4.5 59.5 6.6 59.5 19v22c0 12.4-6.1 18.5-18.5 18.5H19C6.6 59.5.5 53.4.5 41V19C.5 6.6 6.6.5 19 .5Z" fill="url(#@g)"/>' +
+    '<ellipse cx="30" cy="48.6" rx="15" ry="2.4" fill="#8A3A4E" opacity=".2"/>' +
+    '<g transform="rotate(-32 30 30.5)">' +
+      '<path d="M30 21.5H20.5a9 9 0 0 0 0 18H30Z" fill="url(#@c)"/>' +
+      '<path d="M30 21.5h9.5a9 9 0 0 1 0 18H30Z" fill="url(#@k)"/>' +
+      '<rect x="29.3" y="21.5" width="1.4" height="18" fill="#7A3A46" opacity=".16"/>' +
+      '<path d="M19.5 24.6h20.5" stroke="#fff" stroke-opacity=".62" stroke-width="1.7" stroke-linecap="round"/>' +
+      '<circle cx="21.8" cy="30.5" r="4.6" fill="#FFF4E8"/><path d="M21.8 30.5v-2.9M21.8 30.5h2.2" stroke="#C84A60" stroke-width="1.1" stroke-linecap="round"/>' +
+      '<path d="M38.4 27.2l.95 2.35 2.35.95-2.35.95-.95 2.35-.95-2.35-2.35-.95 2.35-.95z" fill="#F2B84B"/>' +
+    '</g>' +
+    '<path class="d" transform="translate(47 14) scale(1.1)" d="M0-4.2Q.6-.6 4.2 0Q.6.6 0 4.2Q-.6.6-4.2 0Q-.6-.6 0-4.2Z" fill="#fff"/>' +
+    '<circle class="d" cx="12.5" cy="16" r="1.3" fill="#fff" opacity=".9"/><circle class="d" cx="49" cy="41" r="1" fill="#fff" opacity=".8"/>' +
+    '<path d="M19 1.7h22c11.6 0 17.3 5.7 17.3 17.3v22c0 11.6-5.7 17.3-17.3 17.3H19C7.4 58.3 1.7 52.6 1.7 41V19C1.7 7.4 7.4 1.7 19 1.7Z" fill="none" stroke="#fff" stroke-opacity=".4" stroke-width="1.1"/></svg>';
+
+  // ─── 注册 ───
+  registerApp({
+    id: 'capsule', name: CP_APP, color: 'linear-gradient(135deg,#FFC6BE,#F59AB2)',
+    icon: CP_ICON,
+    badge: cpBadge,
+    open: function () { _cp.note = null; _cp.fresh = ''; if (!_cp.busy) _cp.err = null; cpTick(); showScreen('capsule'); }
+  });
+  registerScreen('capsule', cpRenderHome);
+  registerScreen('capsuleWrite', cpRenderWrite);
+  registerScreen('capsuleRead', cpRenderRead);
+  // 换聊天：界面状态全清（存档跟着聊天走）；正在写的那一封回来会对不上 gen，直接丢
+  try { eventOn(tavern_events.CHAT_CHANGED, function () { _cp.gen++; _cp.busy = ''; _cp.err = null; _cp.note = null; _cp.text = ''; _cp.lk = ''; _cp.to = ''; _cp.fresh = ''; _cp.anim = ''; _cp.ticking = false; _cp.taps = null; }); } catch (e) {}
+  // 测试台用：页面上事先放了 __capsuleTestHook 才把几个内部函数递出去（真酒馆里没有，这一行什么都不做）
+  try { if (typeof VIEW.__capsuleTestHook === 'function') VIEW.__capsuleTestHook({ state: cpState, today: cpToday, tick: cpTick, left: cpLeft, label: cpLabel, openN: cpOpenN, dayN: cpDayN, badge: cpBadge, prompt: cpPrompt, parse: cpParse, share: cpShareText,
+    age: cpAge, over: cpOver, air: cpAir, wildTake: cpWildTake, wildDays: cpWildDays, wildRule: cpWildRule, wildRounds: cpWildRounds, rules: cpChatRules, frags: cpFrags }); } catch (e) {}
+
+  APP_CSS.push(
+    // 首页：顶上一张「写一颗」的卡，下面三段（能开的 / 封着的 / 打开过的）——行用聊天列表那一套（tk-item），每套皮肤里都是自己人
+    P + ' .cp-hero{display:grid;grid-template-columns:46px 1fr;align-items:center;gap:6px 12px}',
+    P + ' .cp-hero-i{width:46px;height:46px;border-radius:14px;background:linear-gradient(145deg,#FFF1E2,#FFD9D6);display:flex;align-items:center;justify-content:center}', P + ' .cp-hero-i svg{width:38px;height:38px}',
+    P + ' .cp-hero-t b{display:block;font-size:13.5px;color:var(--ink)}', P + ' .cp-hero-t p{margin:2px 0 0}',
+    P + ' .cp-hero .tk-btn{grid-column:1/-1}', P + ' .cp-hero .cp-quiet{grid-column:1/-1;text-align:center}',
+    P + ' .cp-quiet{margin:0;font-size:10.5px;line-height:1.5;color:var(--ink3)}', P + ' .cp-quiet.bad{color:#b5424f}',
+    P + ' .cp-av{background:linear-gradient(145deg,#FFF6EC,#FFE2DC)!important}', P + ' .cp-av svg{width:34px;height:34px}',
+    P + ' .cp-row.cp-r .cp-av{box-shadow:0 0 0 2px #FFD27A,0 0 12px rgba(255,190,90,.55)}',
+    P + ' .cp-row.cp-o .cp-av{opacity:.85}',
+    P + ' .cp-av.age-1 svg{filter:sepia(.2)}', P + ' .cp-av.age-2 svg{filter:sepia(.45) saturate(.75)}', P + ' .cp-av.age-3{background:linear-gradient(145deg,#E9DCC2,#CDB78E)!important}', P + ' .cp-av.age-3 svg{filter:sepia(.7) saturate(.55) brightness(.95)}',
+    P + ' .cp-isnew .tk-nm::after{content:"";display:inline-block;width:7px;height:7px;margin-left:6px;border-radius:50%;background:#ec3d68;vertical-align:2px}',
+    P + ' .cp-two{display:inline-block;margin-left:6px;padding:0 6px;border-radius:999px;background:rgba(228,91,114,.12);color:#C84A60;font-size:10px;font-weight:500;vertical-align:1px}',
+    P + ' .cp-go{display:inline-block;padding:2px 9px;border-radius:999px;background:linear-gradient(135deg,#FFB36B,#F07B64);color:#fff;font-size:11px;font-weight:600}',
+    P + ' .cp-empty{text-align:center;font-size:11.5px;color:rgba(255,255,255,.85);text-shadow:0 1px 2px rgba(0,0,0,.25);padding:14px 0}',
+    P + ' .cp-note{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:12px;background:var(--sky-soft);font-size:11.5px;color:var(--ink);line-height:1.45}',
+    P + ' .cp-note.bad{background:rgba(253,236,240,.95);color:#9b3442}', P + ' .cp-note span{flex:1;min-width:0}', P + ' .cp-note b{flex:none;cursor:pointer;opacity:.5;font-weight:400}',
+    // 写
+    P + ' .cp-who{display:flex;align-items:center;gap:10px;width:100%;padding:4px;border:0;background:none;cursor:pointer;font-family:inherit;text-align:left;color:var(--ink);border-radius:10px}',
+    P + ' .cp-who:hover{background:rgba(0,0,0,.04)}', P + ' .cp-who .tk-av{width:36px;height:36px;border-radius:50%;font-size:15px;color:#fff;flex:none}',
+    P + ' .cp-who span{flex:1;min-width:0;display:flex;flex-direction:column}', P + ' .cp-who b{font-size:13.5px}', P + ' .cp-who small{font-size:11px;color:var(--ink3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    P + ' .cp-who em{font-style:normal;font-size:11px;color:var(--ink3);flex:none}',
+    P + ' .cp-ta{min-height:150px!important;line-height:1.7!important;font-size:13.5px!important}',
+    // 剧情锚点锁：一格「等什么发生的时候打开」+ 几个点一下就填上的例子（灰色小字，不像按钮）
+    P + ' .cp-lk{display:flex;flex-direction:column;gap:6px}', P + ' .cp-lk[hidden]{display:none}', P + ' .cp-lk input.bad{border-color:#d0566a}',
+    P + ' .cp-eg{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:11px;color:var(--ink3)}', P + ' .cp-eg span{cursor:pointer;border-bottom:1px dashed currentColor;line-height:1.5}', P + ' .cp-eg span:hover{color:var(--ink2)}',
+    P + ' .cp-link{align-self:center;border:0;background:none;padding:2px 4px;font:inherit;font-size:11.5px;color:var(--ink2);text-decoration:underline;text-underline-offset:3px;cursor:pointer}',
+    // 破封的那条提示：金色
+    P + ' .tk-toast.cp-gold{background:linear-gradient(135deg,#F7DE9A,#E2B354)!important;color:#4A3410!important;box-shadow:0 0 0 1px rgba(255,240,200,.8),0 6px 20px rgba(214,160,40,.45)!important;font-weight:600}',
+    P + ' .cp-count{align-self:flex-end;font-size:10.5px;color:var(--ink3);margin-top:-4px}', P + ' .cp-count.bad{color:#b5424f}',
+    // 一颗：舞台上一颗大胶囊
+    P + ' .cp-sealcard,' + P + ' .cp-opencard{align-items:center;text-align:center;gap:10px;padding-top:6px}',
+    P + ' .cp-stage{width:100%;max-width:240px;margin:0 auto;-webkit-tap-highlight-color:transparent}', P + ' .cp-stage.is-sealed{cursor:pointer}',
+    P + ' .cp-big{display:block;width:100%;height:auto;overflow:visible}',
+    P + ' .cp-big g,' + P + ' .cp-big ellipse{transform-box:fill-box;transform-origin:center}',
+    P + ' .cp-big .cp-env{opacity:0}', P + ' .cp-big .cp-glow{opacity:.25}', P + ' .cp-big .cp-spark{opacity:.55}', P + ' .cp-big .cp-grime{opacity:0}',
+    // 旧了：胶囊发黄发灰，最旧那一级身上有斑
+    P + ' .cp-stage.age-1 .cp-big{filter:sepia(.18)}', P + ' .cp-stage.age-2 .cp-big{filter:sepia(.42) saturate(.78)}', P + ' .cp-stage.age-3 .cp-big{filter:sepia(.68) saturate(.55) brightness(.95)}',
+    P + ' .cp-stage.age-3 .cp-big .cp-grime{opacity:1}', P + ' .cp-stage.age-3 .cp-big .cp-spark{opacity:.25}',
+    P + ' .is-ready .cp-glow{opacity:1;animation:' + NS + '-cppulse 2.4s ease-in-out infinite}', P + ' .is-ready .cp-big .cp-l,' + P + ' .is-ready .cp-big .cp-r,' + P + ' .is-ready .cp-big .cp-lock{animation:' + NS + '-cpwob 2.4s ease-in-out infinite}',
+    P + ' .is-open .cp-lock,' + P + ' .is-open .cp-seam{opacity:0}', P + ' .is-open .cp-glow{opacity:.7}', P + ' .is-open .cp-spark{opacity:1}',
+    P + ' .is-open .cp-l{transform:translate(-20px,8px) rotate(-16deg)}', P + ' .is-open .cp-r{transform:translate(20px,8px) rotate(16deg)}',
+    P + ' .is-open .cp-env{opacity:1;transform:translateY(-6px)}',
+    // 晃瓶子
+    P + ' .cp-stage.jiggle .cp-big{animation:' + NS + '-cpjig .5s ease}',
+    '@keyframes ' + NS + '-cpjig{0%,100%{transform:none}15%{transform:translateX(-5px) rotate(-5deg)}35%{transform:translateX(5px) rotate(5deg)}55%{transform:translateX(-3px) rotate(-3deg)}75%{transform:translateX(2px) rotate(2deg)}}',
+    P + ' .cp-shook{margin:-4px 0 0;font-size:11px;color:var(--ink2);font-style:italic}',
+    // 焚毁：胶囊发黑、一个斜着的戳；信上 TA 那部分是一片炭黑，只剩一两句残片
+    P + ' .cp-stage{position:relative}', P + ' .cp-stage.burnt .cp-big{filter:grayscale(.85) brightness(.42) contrast(1.15) sepia(.3)!important}', P + ' .cp-stage.burnt .cp-glow,' + P + ' .cp-stage.burnt .cp-spark{opacity:0!important}',
+    P + ' .cp-stamp{display:inline-block;padding:3px 9px;border:2px solid #9E2B25;border-radius:4px;color:#9E2B25;font-size:12px;font-weight:800;letter-spacing:.12em;transform:rotate(-8deg);background:rgba(255,248,240,.82);box-shadow:inset 0 0 0 1px rgba(158,43,37,.35)}',
+    P + ' .cp-stage .cp-stamp{position:absolute;left:50%;top:44%;transform:translate(-50%,-50%) rotate(-8deg);white-space:nowrap}',
+    P + ' .cp-av.burnt{background:radial-gradient(circle at 40% 40%,#5A4A44,#241C1A)!important}', P + ' .cp-av.burnt svg{filter:grayscale(.9) brightness(.55)}', P + ' .cp-go.ash{background:linear-gradient(135deg,#7A6A64,#3E3330)}',
+    P + ' .cp-half.ash,' + P + ' .cp-paper.ash{color:#E9DDD0;background:radial-gradient(120% 80% at 70% 20%,rgba(120,70,40,.35),rgba(0,0,0,0) 60%),radial-gradient(90% 70% at 20% 90%,rgba(90,50,30,.4),rgba(0,0,0,0) 65%),linear-gradient(170deg,#3A302C,#1E1816)!important;border-color:rgba(60,40,30,.6)!important}',
+    P + ' .cp-paper.ash{padding:16px;border-radius:6px 6px 12px 12px}', P + ' .ash .cp-to{color:#C9A893!important}',
+    P + ' .cp-ashv{display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding:6px 0 4px}', P + ' .cp-ashv .cp-stamp{align-self:center;margin:2px 0 4px}',
+    P + ' .cp-frag{margin:0;font-size:13px;line-height:1.7;letter-spacing:.04em;color:#F1E4D2;text-shadow:0 0 6px rgba(255,140,60,.35)}',
+    P + ' .tk-bub.cp-bub.burnt{background:linear-gradient(170deg,#3A302C,#1E1816)!important;color:#F1E4D2!important;border-color:rgba(60,40,30,.6)!important}', P + ' .tk-bub.cp-bub.burnt .cp-bub-h b,' + P + ' .tk-bub.cp-bub.burnt small{color:#C9A893}',
+    // 封：信从上面落进缝里，两半合上，锁跳出来
+    P + ' .a-seal .cp-env{animation:' + NS + '-cpenv .9s ease-in both}', P + ' .a-seal .cp-l{animation:' + NS + '-cpclosel .7s .55s cubic-bezier(.3,.8,.3,1.2) both}',
+    P + ' .a-seal .cp-r{animation:' + NS + '-cpcloser .7s .55s cubic-bezier(.3,.8,.3,1.2) both}', P + ' .a-seal .cp-lock{animation:' + NS + '-cplock .45s 1.15s cubic-bezier(.3,1.6,.5,1) both}',
+    // 开：抖一抖，两半分开，光亮起来，信升起来
+    P + ' .a-open .cp-l{animation:' + NS + '-cpopenl 1.1s cubic-bezier(.4,.1,.3,1) both}', P + ' .a-open .cp-r{animation:' + NS + '-cpopenr 1.1s cubic-bezier(.4,.1,.3,1) both}',
+    P + ' .a-open .cp-lock{animation:' + NS + '-cpunlock .5s ease both}', P + ' .a-open .cp-glow{animation:' + NS + '-cpflash 1.3s ease both}', P + ' .a-open .cp-env{animation:' + NS + '-cprise .8s .7s ease-out both}',
+    '@keyframes ' + NS + '-cppulse{0%,100%{opacity:.55;transform:scale(.94)}50%{opacity:1;transform:scale(1.04)}}',
+    '@keyframes ' + NS + '-cpwob{0%,86%,100%{transform:none}89%{transform:rotate(-3deg)}93%{transform:rotate(3deg)}96%{transform:rotate(-1.5deg)}}',
+    '@keyframes ' + NS + '-cpenv{0%{opacity:0;transform:translateY(-34px)}25%{opacity:1}100%{opacity:0;transform:translateY(16px) scale(.5)}}',
+    '@keyframes ' + NS + '-cpclosel{from{transform:translate(-20px,8px) rotate(-16deg)}to{transform:none}}', '@keyframes ' + NS + '-cpcloser{from{transform:translate(20px,8px) rotate(16deg)}to{transform:none}}',
+    '@keyframes ' + NS + '-cplock{from{opacity:0;transform:scale(.2)}to{opacity:1;transform:none}}',
+    '@keyframes ' + NS + '-cpopenl{0%{transform:none}12%{transform:rotate(-4deg)}24%{transform:rotate(3deg)}36%{transform:none}100%{transform:translate(-20px,8px) rotate(-16deg)}}',
+    '@keyframes ' + NS + '-cpopenr{0%{transform:none}12%{transform:rotate(4deg)}24%{transform:rotate(-3deg)}36%{transform:none}100%{transform:translate(20px,8px) rotate(16deg)}}',
+    '@keyframes ' + NS + '-cpunlock{0%{opacity:1;transform:none}40%{opacity:1;transform:translateY(-3px)}100%{opacity:0;transform:translateY(-10px) scale(.6)}}',
+    '@keyframes ' + NS + '-cpflash{0%{opacity:.25;transform:scale(.8)}45%{opacity:1;transform:scale(1.12)}100%{opacity:.7;transform:none}}',
+    '@keyframes ' + NS + '-cprise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:translateY(-6px)}}',
+    P + ' .cp-st{display:flex;flex-direction:column;align-items:center;gap:2px}', P + ' .cp-st b{font-size:15px;color:var(--ink);letter-spacing:.06em}',
+    P + ' .cp-st span{font-size:11.5px;color:var(--ink2)}', P + ' .cp-st .cp-cond{font-size:12px;color:var(--ink);font-style:italic}',
+    P + ' .cp-st .cp-left{margin-top:2px;padding:2px 10px;border-radius:999px;background:var(--sky-soft);color:var(--ink);font-size:11px;font-weight:600}',
+    P + ' .cp-st .cp-left.old{background:rgba(150,104,50,.16);color:#7A5230}',
+    P + ' .cp-sealcard .tk-btn{width:100%;flex:none}',
+    // 信纸：米色、细横线；按旧的程度换底色、字变淡、边上发旧（--pa / --pb 上下两头的颜色，--ln 横线，--ink 字）
+    P + ' .cp-paper,' + P + ' .cp-fold{--pa:#FFFCF4;--pb:#FBF1E0;--qa:#FFFBFA;--qb:#FCEDEE;--ln:rgba(170,130,90,.13);--ink:#3D2F24;--edge:rgba(0,0,0,0);position:relative;color:var(--ink);border:1px solid rgba(170,130,90,.22);box-shadow:inset 0 0 26px var(--edge),0 4px 14px rgba(60,30,20,.12)}',
+    P + ' .cp-paper{padding:16px 16px 12px;border-radius:6px 6px 12px 12px;background:repeating-linear-gradient(180deg,rgba(0,0,0,0) 0 25px,var(--ln) 25px 26px) 0 41px/100% 100% no-repeat,linear-gradient(180deg,var(--pa),var(--pb))}',
+    P + ' .cp-paper.ta{--pa:var(--qa);--pb:var(--qb);--ln:rgba(220,120,140,.13);border-color:rgba(220,120,140,.25)}',
+    P + ' .age-1{--pa:#FBF2DC;--pb:#F2E1BD;--qa:#FBF0E2;--qb:#F2DDCF;--edge:rgba(170,120,50,.12)}',
+    P + ' .age-2{--pa:#F3E2BE;--pb:#E5CB98;--qa:#F2DECC;--qb:#E3C6AE;--ink:rgba(61,47,36,.8);--edge:rgba(150,100,40,.3)}',
+    P + ' .age-3{--pa:#E8D1A2;--pb:#D4B275;--qa:#E6CDAE;--qb:#D2AF8C;--ink:rgba(61,47,36,.7);--edge:rgba(120,72,20,.48)}',
+    P + ' .cp-paper.age-3,' + P + ' .cp-fold.age-3{background-image:radial-gradient(60px 42px at 82% 18%,rgba(140,90,30,.2),rgba(140,90,30,0) 70%),radial-gradient(80px 50px at 12% 88%,rgba(120,80,30,.18),rgba(120,80,30,0) 70%),repeating-linear-gradient(180deg,rgba(0,0,0,0) 0 25px,var(--ln) 25px 26px),linear-gradient(180deg,var(--pa),var(--pb))}',
+    P + ' .cp-to{font-size:12px;font-weight:700;letter-spacing:.08em;color:#A3684A;margin-bottom:6px}', P + ' .ta .cp-to{color:#C2566C}',
+    P + ' .cp-to small{display:block;margin-top:2px;font-size:11px;font-weight:500;letter-spacing:0;font-style:italic;opacity:.85}',
+    P + ' .cp-body p{margin:0;font-size:13.5px;line-height:26px;letter-spacing:.02em;overflow-wrap:anywhere}',
+    P + ' .cp-sign{text-align:right;font-size:12px;color:#8A6A55;margin-top:6px;font-style:italic}',
+    // 双面胶：对折的一张，左你、右 TA，中间一道折痕
+    P + ' .cp-fold{display:grid;grid-template-columns:1fr 1fr;border-radius:8px;overflow:hidden;background:linear-gradient(90deg,var(--pa),var(--pb) 49.6%,rgba(110,70,40,.22) 50%,var(--qa) 50.4%,var(--qb))}',
+    P + ' .cp-fold.age-3{background-image:radial-gradient(60px 42px at 82% 18%,rgba(140,90,30,.2),rgba(140,90,30,0) 70%),radial-gradient(80px 50px at 12% 88%,rgba(120,80,30,.18),rgba(120,80,30,0) 70%),linear-gradient(90deg,var(--pa),var(--pb) 49.6%,rgba(110,70,40,.22) 50%,var(--qa) 50.4%,var(--qb))}',
+    P + ' .cp-half{min-width:0;padding:14px 12px 10px}', P + ' .cp-half.me{box-shadow:inset -10px 0 12px -12px rgba(90,50,20,.35)}', P + ' .cp-half.ta{box-shadow:inset 10px 0 12px -12px rgba(90,50,20,.35)}',
+    P + ' .cp-fold .cp-body p{font-size:12.5px;line-height:22px}', P + ' .cp-fold .cp-sign{grid-column:1/-1;padding:0 12px 10px}',
+    // 封着的那一张（小）：左半边几道看不清的线；右半边一层雾「TA 在背面落笔……」
+    P + ' .cp-fold.mini{width:100%;min-height:66px;box-shadow:0 2px 8px rgba(60,30,20,.08);text-align:left}', P + ' .cp-fold.mini.one{grid-template-columns:1fr;background:linear-gradient(180deg,var(--pa),var(--pb))}',
+    P + ' .cp-fold.mini .cp-half{position:relative;padding:9px 12px;display:flex;flex-direction:column;gap:6px}', P + ' .cp-fold.mini small{font-size:10.5px;color:#A3684A;font-weight:600}',
+    P + ' .cp-fold.mini i{display:block;height:5px;border-radius:3px;background:rgba(120,80,50,.2);filter:blur(1.2px)}', P + ' .cp-fold.mini i:nth-of-type(2){width:82%}', P + ' .cp-fold.mini i:nth-of-type(3){width:58%}',
+    P + ' .cp-fog{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:0 6px;background:linear-gradient(120deg,rgba(255,255,255,.72),rgba(255,236,240,.55),rgba(255,255,255,.72));background-size:220% 100%;-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);z-index:1}',
+    P + ' .cp-fog span{font-size:11px;color:#B0566B;font-style:italic;text-align:center;line-height:1.4}', P + ' .cp-fog.busy{animation:' + NS + '-cpfog 1.8s linear infinite}',
+    '@keyframes ' + NS + '-cpfog{from{background-position:0 0}to{background-position:-220% 0}}',
+    // 打开以后：拍立得 + 信（打开那一下从信封里滑出来）
+    P + ' .cp-letters{position:relative;display:flex;flex-direction:column;gap:10px}',
+    P + ' .cp-pola{align-self:center;width:72%;max-width:230px;margin:2px 0 4px;padding:9px 9px 0;background:#FDFBF6;border-radius:3px;box-shadow:0 6px 16px rgba(40,20,10,.22);transform:rotate(-2.5deg)}',
+    P + ' .cp-pola-ph{border-radius:2px;padding:10px;min-height:64px;display:flex;flex-direction:column;gap:5px;background:radial-gradient(120% 90% at 80% 0%,rgba(255,214,160,.55),rgba(255,214,160,0) 60%),linear-gradient(165deg,#3B3550,#6E5A6E 58%,#B98575)}',
+    P + ' .cp-pola-ph p{margin:0;align-self:flex-start;max-width:92%;padding:3px 8px;border-radius:9px;background:rgba(255,255,255,.18);color:#fff;font-size:10.5px;line-height:1.45;overflow-wrap:anywhere}',
+    P + ' .cp-pola-ph p.me{align-self:flex-end;background:rgba(255,226,236,.3)}', P + ' .cp-pola-ph b{font-weight:600;opacity:.72;margin-right:5px}',
+    P + ' .cp-pola-ph p.pt{align-self:stretch;max-width:none;background:rgba(0,0,0,.18);font-style:italic}', P + ' .cp-pola-ph p.pt i{font-style:normal;opacity:.72;margin-right:5px}',
+    P + ' .cp-pola-cap{font:italic 11.5px/1.3 Georgia,"Times New Roman",serif;color:#6B5A4A;text-align:center;padding:8px 4px 10px}',
+    P + ' .cp-pola.age-1{filter:sepia(.15)}', P + ' .cp-pola.age-2{filter:sepia(.4) saturate(.8)}', P + ' .cp-pola.age-3{filter:sepia(.65) saturate(.6)}',
+    P + ' .cp-read.opening .cp-pola{animation:' + NS + '-cppola .8s .95s cubic-bezier(.2,.8,.3,1.1) both}',
+    P + ' .cp-read.opening .cp-paper,' + P + ' .cp-read.opening .cp-fold{animation:' + NS + '-cppaper .7s 1.25s ease-out both}', P + ' .cp-read.opening .cp-dust{animation:' + NS + '-cppaper .7s 1.05s ease-out both}',
+    '@keyframes ' + NS + '-cppola{from{opacity:0;transform:translateY(-26px) rotate(3deg) scale(.92)}to{opacity:1;transform:rotate(-2.5deg)}}',
+    '@keyframes ' + NS + '-cppaper{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}',
+    // 落灰（canvas 盖在拍立得和信上面，擦掉一半就淡掉）
+    P + ' .cp-dust{position:absolute;inset:0;width:100%;height:100%;z-index:3;border-radius:8px;touch-action:none;cursor:grab;transition:opacity .6s ease;outline:none}', P + ' .cp-dust.gone{opacity:0;pointer-events:none}',
+    P + ' .cp-dust:focus-visible{box-shadow:0 0 0 2px var(--sky)}',
+    // 聊天里那张信纸小卡
+    P + ' .tk-bub.cp-bub{width:212px;max-width:100%;box-sizing:border-box;padding:10px 12px!important;border-radius:12px!important;background:linear-gradient(180deg,#FFFCF4,#FBF1E0)!important;color:#3D2F24!important;border:1px solid rgba(170,130,90,.25)!important;box-shadow:0 1px 4px rgba(60,30,20,.08)!important;text-align:left}',
+    P + ' .tk-bub.cp-bub::before,' + P + ' .tk-bub.cp-bub::after{content:none!important}',
+    P + ' .cp-bub-h{display:flex;align-items:center;gap:6px;margin-bottom:5px}', P + ' .cp-bub-h i{display:block;width:20px;height:20px;flex:none}', P + ' .cp-bub-h svg{width:20px;height:20px;display:block}',
+    P + ' .cp-bub-h b{font-size:11.5px;letter-spacing:.06em;color:#A3684A}',
+    P + ' .cp-bub-t{font-size:13px;line-height:1.6;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}',
+    P + ' .tk-bub.cp-bub small{display:block;margin-top:6px;padding-top:5px;border-top:1px dashed rgba(170,130,90,.3);font-size:10.5px;color:#9A7A62}',
+    '@media (prefers-reduced-motion: reduce){' + P + ' .cp-big,' + P + ' .cp-big *,' + P + ' .cp-paper,' + P + ' .cp-fold,' + P + ' .cp-pola,' + P + ' .cp-fog,' + P + ' .cp-dust{animation:none!important}' + P + ' .cp-pola{transform:rotate(-2.5deg)}}'
+  );
+  // <<< fragment:capsule
+
   // ══════════════════════════════════════
   //  §5  SVG：悬浮球 = 往左歪 7° 的小手机（设计稿 悬浮球预览-通用版.html，Fan 定稿）
   //  屏幕里放这张卡的封面（和手机壁纸同一个来源 wallSources()）；顶上两只很小的狸猫耳朵；左上角挂一颗小心心。
@@ -28127,6 +29038,7 @@
     var d = $('date'); if (d) d.textContent = storyDateStr();
     var dt = $('dtime'); if (dt) dt.textContent = hhmm();
     var dd = $('ddate'); if (dd) dd.textContent = storyDateStr();
+    try { if (typeof cpTick === 'function') cpTick(); } catch (e) {}   // 时光胶囊（§4cp）：剧情走到那天了，能开的那几颗提示一句
   }
 
   // ══════════════════════════════════════
@@ -28476,9 +29388,10 @@
     $('b-export').addEventListener('click', moveExport);       // 搬家（12-11）
     $('b-import').addEventListener('click', moveImportPick);
     $('b-clear').addEventListener('click', async function () {
-      if (!phoneConfirm('清空这个聊天里的全部手机记录？\n聊天记录、通话记录、动态，连同钱包（余额和收支）、翻糖、外卖订单、小游戏（没散的局和战绩）、小狸Live 里的话、同城、狸猫魔爪、情趣衣橱穿着的衣服、带着的玩具和收藏、人物小卡、浏览器的记录、开放权限和查岗记录、卡里的 app 存的东西都会清掉。')) return;
+      if (!phoneConfirm('清空这个聊天里的全部手机记录？\n聊天记录、通话记录、动态，连同钱包（余额和收支）、翻糖、外卖订单、小游戏（没散的局和战绩）、小狸Live 里的话、同城、狸猫魔爪、情趣衣橱穿着的衣服、带着的玩具和收藏、时光胶囊、人物小卡、浏览器的记录、开放权限和查岗记录、卡里的 app 存的东西都会清掉。')) return;
       await updatePhone(function (p) { Object.keys(p).forEach(function (k) { if (/^(h_|q_|f_|u_|feed_)/.test(k) || /^(wallet|shop|swipe|food|games|watch|cards|cardFail|toy|calls|board|news|paw|boudoir|xd|xh|xhl|xok|alt|web|perm|permLog|permNext|memo)$/.test(k)) delete p[k]; }); });   // memo：TA 们的备忘录（12-12，桌面小卡）   // xd / xh / xhl / xok：卡里的 app（§11）；alt：小号（1.21.11）   // calls：通话记录（§4v）；board：小黑板（§8k）；shop：拿掉的购物 app 在老存档里留的，顺手清掉
       await updatePhone(function (p) { delete p.tarot; });   // 塔罗（§4t）的抽牌记录
+      await updatePhone(function (p) { delete p.capsule; });   // 时光胶囊（§4cp）
       _walPend = [];
       watchCancelAdopt();
       if (typeof forumDisarm === 'function') forumDisarm();   // 论坛待用帖
@@ -28795,6 +29708,7 @@
       inner = '<div class="tk-bub vc' + bubbleSkin(me, m.sender, 1) + '" style="width:' + w + 'px" data-vc="1"><span class="vc-play">▶</span><span class="vc-wave"><i></i><i></i><i></i><i></i><i></i></span><span class="vc-sec">' + (m.secs || 1) + '″</span></div>' + vtx;
     } else if (m.kind === 'pic') inner = typeof albumPicHtml === 'function' ? albumPicHtml(m, me, bubbleSkin(me, m.sender, 1)) : '<div class="tk-bub gm-photo' + bubbleSkin(me, m.sender, 1) + '"><i>\u{1F4F7}</i><span>' + esc(m.text || '') + '</span></div>';   // 用文字描述的「照片」（小游戏）
     else if (m.tarot && typeof tarotBubbleHtml === 'function') inner = tarotBubbleHtml(m);   // 塔罗（§4t）
+    else if (m.cap && typeof capsuleBubbleHtml === 'function') inner = capsuleBubbleHtml(m);   // 时光胶囊（§4cp）：拿给 TA 看的那封信
     else if (m.kind === 'quote' && m.read && typeof readBubbleHtml === 'function') inner = readBubbleHtml(m);   // 阅读（§4o）：分享给 TA 的那段书
     else if (m.kind === 'post' && m.post && typeof fdShareBubble === 'function') inner = fdShareBubble(m);   // 信息流（12-11）：转发给 TA 的帖子
     else if (m.kind === 'loc') inner = locBubHtml(m, me);   // 📍 位置（12-12）：小地图卡
@@ -29169,7 +30083,8 @@
     var raw = String(reply || '').split('\n').map(function (l) {
       return l.replace(new RegExp('^\\s*' + reEsc(c.name) + '\\s*[:：]\\s*'), '').replace(/^\s*[-•·]\s*/, '').trim();
     }).filter(Boolean), mt = memoTake(raw);
-    return { lines: mt.lines.slice(0, 5), memo: mt.memo };
+    var wc = typeof cpWildTake === 'function' ? cpWildTake(mt.lines) : { lines: mt.lines, n: 0 };   // 时光胶囊（§4cp）：TA 偷埋的 [胶囊|…|…]、破封 [胶囊开|编号]、烧掉 [烧胶囊|编号] 也先拿出来
+    return { lines: wc.lines.slice(0, 5), memo: mt.memo, cpx: wc };
   }
   // ro.text：这一轮的回复已经拿到了（↻ 重新回里点了「用新的」）——不再找 AI，照这段写进去
   async function replyPrivate(cid, ro) {
@@ -29199,6 +30114,7 @@
       var mg = await histMerge(cid, snap, adds, opened);
       replyDone(cid, mg, adds.length);
       if (pl.memo && !al) await memoPut(cid, pl.memo, histKey(adds.length ? adds[adds.length - 1] : snap[snap.length - 1]));   // 📝 TA 的备忘录（桌面小卡）
+      if (pl.cpx && pl.cpx.n && !al && typeof cpReplyPut === 'function') { try { await cpReplyPut(c, pl.cpx); } catch (eW) { console.log('[狸猫机] 时光胶囊那几行没收下', eW); } }   // 时光胶囊（§4cp）：TA 偷埋 / 破封 / 烧掉
       if (!al) await bbRound(cid, snap, adds);          // 手机里的小黑板（§8k）：这个聊天最近的一来一回
       refreshInjection();
       if (!al) await appendFloorBubbles(cid, '与 ' + c.name + ' 的私聊', mg.end);
@@ -29913,6 +30829,7 @@
     var m, q = rqTake(line, c);
     if (q) { var r = parseNpcLine(q.rest, c); if (r && !r.kind) r.qto = q.rq; return r; }   // 引用回复：TA 照着聊天记录也写了「（回复X的「…」）」开头
     if (MEMO_RE.test(line)) { line = memoTake([line]).lines[0] || ''; if (!line) return null; }   // 📝 备忘（memoTake 没先拿走的，比如别的 app 收的回复）：剥掉，不成气泡
+    if (typeof cpWildTake === 'function' && /胶囊开?\s*[|｜:：]/.test(line)) { var wk = cpWildTake([line]); if (wk.n) { line = wk.lines[0] || ''; if (!line) return null; } }   // 时光胶囊（§4cp）：[胶囊|…|…] / [胶囊开|…] / [烧胶囊|…] 不成气泡
     if ((m = locLine(line, c))) return m;   // 📍 位置
     if ((m = line.match(/^\(?\s*红包\s*\+?\s*(\d+(?:\.\d+)?)\s*(?:[|｜:：]\s*(.*?))?\s*\)?$/)) ||
         (m = line.match(/^\[\s*红包\s*[|｜]\s*(\d+(?:\.\d+)?)\s*(?:[|｜]\s*(.*?))?\s*\]$/))) {
@@ -30450,6 +31367,7 @@
       RICH_RULES + voiceNudge(c.name, '', c.id) + (typeof vcLangRule === 'function' ? vcLangRule(c.id, c.name, false) : '') +
       (avdWants(c) && _avd.st === 'ok' ? '- ' + c.name + '很少换头像。只有心情、处境或和{{user}}的关系有大变化时（在一起了、分手、吵架、换了工作、过节……），才可以另起一行写：(换头像|新头像是什么样，一句话，照' + c.name + '的性格、年龄、身份和此刻的心情想)\n' : '') +   // 12-11 TA 自己换头像（avdChange）
       // 📝 TA 的备忘录（12-12，桌面小卡）：上一条记下以后又聊了 MEMO_GAP 轮才提一次，所以是隔几轮一条
+      (typeof cpChatRules === 'function' ? cpChatRules(c, hist) : '') +   // 时光胶囊（§4cp）：偷埋（隔一阵子）、破封（有「等某件事」的才有）、焚毁（TA 有封着的信、隔几轮）；都不沾就是空
       (memoDue(c.id, hist) ? '- ' + c.name + '手机里有个备忘录，平时随手记点东西。这一轮' + c.name + '要是想记一笔，就在最后另起一行写 [备忘|一句话]：这是' + c.name + '记给自己看的，{{user}}在聊天里看不到；25 个字以内，用' + c.name + '自己的口气，俏皮一点，或者不经意露出一点心思，比如 [备忘|如何辨认某只狗的坏主意]、[备忘|她说想去的那家店，周五前订位]\n' : '') +
       '- 不要角色名前缀、不要时间戳、不要旁白动作、不要括号里的心理描写\n' +
       '【务必直接输出消息，严禁在开头输出"好的"等废话。】';
