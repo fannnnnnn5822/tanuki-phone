@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.22.33';
+  var VERSION = '1.22.34';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -1840,7 +1840,7 @@
     if (b) b.classList.toggle('tuck', phoneOpen && isNarrow());      // 手机尺寸：面板几乎占满屏，球压在内容上碍事，开着时先藏起来（右上角 ✕ 和底下那条横杠都能合上）
     if (!open) { p.style.display = 'none'; _deskEdit = false; if (_deskDrag) deskDragAbort(); snapSoon(2500); return; }
     unsnap();
-    if (typeof lkCollapse === 'function') lkCollapse();   // LINK（§4lk）：好朋友的手机开着就先收起来，两台手机不叠在一起
+    if (typeof lkPhoneOpening === 'function') lkPhoneOpening();   // LINK（§4lk）：好朋友的手机占满整屏时先收起来；电脑上是窗口就一起开着
     p.style.display = 'flex'; shellApply();
     if (isNarrow()) {
       var vp = visibleRect(), full = fullPref(), w = full ? vp.w : Math.min(392, vp.w - 10), top = full ? 0 : Math.max(6, safeTop(p.ownerDocument) + 4);
@@ -27843,7 +27843,10 @@
   //    ②开箱只在这一页第一次打开时放、放 3 秒（Fan：「开箱动画太快了」「就第一次打开出现就可以了」「3秒很合适了」）：
   //    载入前设 window.__LINK_OS_HOST_OPTS__（他 12-12 加的宿主开关，我们给他仓库加的；他那份没有这个开关时就照他原来的快档，不坏）。
   //    ③不要他自己的悬浮球（同一个开关的 ball: false；Fan：「他怎么单独出现一个悬浮球按钮」）：收起他的手机以后，从狸猫机桌面的 LINK 再打开；
-  //    狸猫机打开时（宿主 setOpen）先把他的手机收起来（lkCollapse），两台手机不叠在一起。
+  //    狸猫机打开时（宿主 setOpen → lkPhoneOpening）先把他的手机收起来，两台手机不叠在一起——只在他的手机占满整屏时（手机上、或者他设成全屏）。
+  //  · 电脑上能一起开（12-12 Fan：「我希望电脑上可以一起打开，他的可以拉住移动对吗」）：他的手机是窗口（不占满整屏，lkFull 照他 layout 的规矩判断）时，
+  //    打开他的不合上狸猫机、打开狸猫机也不收他的；他的窗口拉顶栏能拖，位置他自己记在 linkos_win_pos。
+  //    第一次（linkos_win_pos 还没有）先把他的窗口放到狸猫机旁边空地多的那一边（他默认靠右，和狸猫机同一边，会叠在狸猫机底下）；拖过的位置不碰。
   //  · 这个脚本卸载时（pagehide / unload，换卡、关页）把他的手机一起收掉（他的 __LINK_OS_HOST__.stop：拆面板、悬浮球、监听），不留没人管的界面。
   //  · 玩家自己另外装过 LINK·OS（页面上已经有他的手机、不是我们拿的）：不再拿第二份，提示点它自己的悬浮球。
   //  · 和别的 app 一样默认装上（12-12 Fan：「为什么默认不装啊 默认装上」；1.22.30 那一版是默认不装）；老卡只存过 apps 单子的也补上（宿主 APPS_ADDED_LATER）。
@@ -27910,7 +27913,25 @@
       (document.head || document.documentElement).appendChild(s);
     });
   }
-  function lkShow() { var m = lkMine(); if (!m) return false; setOpen(false); try { m.open(); } catch (e) {} return true; }
+  // 他的手机这次是不是占满整屏：照他 layout() 的规矩（存过全屏；没存过且宽不到 860；再窄于 540 或矮于 500 都是全屏）
+  function lkFull() {
+    var w = VIEW.innerWidth || 0, h = VIEW.innerHeight || 0, fs = null;
+    try { fs = (VIEW.localStorage || localStorage).getItem('linkos_fit_mode'); } catch (e) {}
+    return fs === '1' || (fs === null && w < 860) || w < 540 || h < 500;
+  }
+  // 电脑上第一次：他的窗口（宽 394 以内、高 820 以内，和他 layout 一样算）放到狸猫机旁边空地多的那一边
+  function lkPlaceBeside() {
+    try {
+      var ls = VIEW.localStorage || localStorage; if (ls.getItem('linkos_win_pos')) return;
+      var p = $('panel'); if (!p || !isOpen()) return;
+      var r = p.getBoundingClientRect(), vw = VIEW.innerWidth, vh = VIEW.innerHeight;
+      var w = Math.min(394, vw - 20), h = Math.min(820, vh - 32), gap = 16;
+      var left = r.left >= vw - r.right ? r.left - w - gap : r.right + gap;
+      left = Math.min(Math.max(8, Math.round(left)), Math.max(8, vw - w - 8));
+      ls.setItem('linkos_win_pos', left + ',' + Math.max(8, Math.round((vh - h) / 2)));
+    } catch (e) {}
+  }
+  function lkShow() { var m = lkMine(); if (!m) return false; if (lkFull()) setOpen(false); else lkPlaceBeside(); try { m.open(); } catch (e) {} return true; }
   async function lkOpen() {
     if (lkShow()) return;
     if (lkOther()) { phoneToast('info', '你的酒馆里已经装着 LINK·OS 了，点它自己的悬浮球打开', LK_APP); return; }
@@ -27927,7 +27948,7 @@
     _lk.st = '';
     phoneToast('error', 'LINK 没打开：连不上它的仓库，过一会儿再点一次', LK_APP);
   }
-  function lkCollapse() { var m = lkMine(); if (m && typeof m.collapse === 'function') { try { m.collapse(); } catch (e) {} } }
+  function lkPhoneOpening() { var m = lkMine(); if (m && typeof m.collapse === 'function' && lkFull()) { try { m.collapse(); } catch (e) {} } }
   function lkUnload() { var m = lkMine(); if (m && typeof m.stop === 'function') { try { m.stop(); } catch (e) {} } }
   try { window.addEventListener('pagehide', lkUnload); window.addEventListener('unload', lkUnload); } catch (e) {}
 
