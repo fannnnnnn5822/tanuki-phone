@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.22.37';
+  var VERSION = '1.22.38';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -2265,6 +2265,7 @@
       o.theme = /^#[0-9a-f]{6}$/i.test(String(c.theme || '')) ? String(c.theme) : themeFor(name);
       o.avatar = cleanAvatar(c.avatar);
       if (!o.avatar && (c.avd === 'off' || /^a\d{3}\.webp$/.test(String(c.avd)))) o.avd = c.avd;   // 不用头像 / 图库里挑的那张（avdWants）
+      if (c.memo === 0 || c.memo === false) o.memo = 0;   // 📝 桌面备忘录（12-12 第四批）：资料页里给 TA 关了＝0；开着不存
       ids[id] = 1; names[name] = 1; out.push(o);
     });
     return out.slice(0, 200);
@@ -4453,7 +4454,7 @@
     if (!t) return Promise.resolve();
     if (findByName(CONTACTS, t.name)) return Promise.reject(new Error('通讯录里已经有叫「' + t.name + '」的人了'));
     var av = t.avatar || (avdWants(t) ? avdFor(t.name, avdHintOf(t)) : '');   // 用着默认头像的：存进通讯录时那张头像跟着走（还没载好就照旧是字）
-    return savePlayerCfg({ contacts: CONTACTS.concat([{ id: t.id, name: t.name, aliases: t.aliases, relation: t.relation, voice: t.voice, theme: t.theme, avatar: av }]) });
+    return savePlayerCfg({ contacts: CONTACTS.concat([{ id: t.id, name: t.name, aliases: t.aliases, relation: t.relation, voice: t.voice, theme: t.theme, avatar: av, memo: t.memo }]) });   // memo：资料页关了桌面备忘录的，存进通讯录也照旧关着
   }
   function navHtml(title, sub) {
     return '<div class="tk-nav"><div class="tk-back" id="' + NS + '-back">‹</div><h2>' + esc(title) + '</h2>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</div>';
@@ -4572,6 +4573,7 @@
       if (r.mode === 'url' && !cleanAvatar(r.avatar)) { note('头像链接用不了：要 http(s):// 开头的图片地址，或者 /characters/ 这样的酒馆路径', 'bad'); return; }
       if (r.mode === 'file' && !r.avatar) { note('先从相册选一张图', 'bad'); return; }
       var obj = { id: id || slugId('c_', r.name, idTaken), name: r.name, aliases: r.aliases, relation: r.relation, voice: r.voice, theme: r.theme, avatar: r.avatar, avd: r.avd };
+      var was = id ? findContact(id) : null; if (was && was.memo === 0) obj.memo = 0;   // 📝 资料页里关了的桌面备忘录：这里改别的不动它
       var btn = $('pe-save'); btn.disabled = true; btn.textContent = '正在存…';
       (r.mode === 'file' && picked ? (btn.textContent = '正在存图…', storeImg(picked, 'avatar', obj.id)) : Promise.resolve(r.avatar)).then(function (av) {
         obj.avatar = av;
@@ -4791,6 +4793,41 @@
     var fk = $('perm-fake'); if (fk) fk.addEventListener('change', function () { permSet(id, 'fake', fk.value).then(redraw); });
   }
   APP_CSS.push(P + ' .tk-perm-row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:8px 0}', P + ' .tk-perm-log{margin-top:8px}');
+  // 📝 桌面备忘录开关（12-12 第四批，Fan：「备忘录在哪里开关，在别个npc 的资料卡里面可以吗」）：资料页一行，默认开。
+  //   关了＝这个人的私聊请求不再带 [备忘|…] 那一行、TA 照样写了也只剥掉不记、桌面那张小卡不出 TA 的（换成开着的人里最新的一条，没有就不出）。
+  //   存在联系人身上 memo: 0（和头像一样：通讯录里的人按卡存在玩家那层，剧情里临时加的人存在这个聊天的 x_contacts）；开着不存，请求和以前一字不差
+  function memoOn(c) { if (c && typeof c !== 'object') c = findContact(c); return !c || c.memo !== 0; }
+  function memoPfHtml(id) {
+    var on = memoOn(id);
+    return '<div class="tk-card tk-pf-sec tk-pf-memo"><div class="tk-pf-row"><span><b><i>' + MEMO_IC + '</i>桌面备忘录</b><small>TA 偶尔会在自己手机里记一句，显示在桌面上</small></span>' +
+      '<button type="button" class="tk-pf-tg' + (on ? ' on' : '') + '" id="' + NS + '-pf-memo" role="switch" aria-checked="' + (on ? 'true' : 'false') + '" aria-label="桌面备忘录"><i></i></button></div></div>';
+  }
+  function memoSet(id, on) {
+    if (CONTACTS.some(function (x) { return x.id === id; }))
+      return savePlayerCfg({ contacts: CONTACTS.map(function (x) { if (x.id !== id) return x; var o = Object.assign({}, x); if (on) delete o.memo; else o.memo = 0; return o; }) });
+    return updatePhone(function (p) { (Array.isArray(p.x_contacts) ? p.x_contacts : []).forEach(function (x) { if (x && x.id === id) { if (on) delete x.memo; else x.memo = 0; } }); });
+  }
+  function bindMemoPf(id, redraw) {
+    var sw = $('pf-memo'); if (!sw) return;
+    sw.addEventListener('click', function () {
+      if (sw.disabled) return;
+      var on = !sw.classList.contains('on'); sw.disabled = true;
+      sw.classList.toggle('on', on); sw.setAttribute('aria-checked', on ? 'true' : 'false');
+      memoSet(id, on).then(redraw, function (e) { phoneToast('warning', '没存上：' + ((e && e.message) || e), phoneName()); redraw(); });
+    });
+  }
+  APP_CSS.push(
+    P + ' .tk-pf-row{display:flex;align-items:center;justify-content:space-between;gap:12px}',
+    P + ' .tk-pf-row>span{min-width:0;display:flex;flex-direction:column;gap:2px}',
+    P + ' .tk-pf-row b{display:flex;align-items:center;gap:6px;font-size:13.5px;font-weight:600;color:var(--ink)}',
+    P + ' .tk-pf-row b i{display:inline-flex;width:15px;height:15px}', P + ' .tk-pf-row b i svg{width:100%;height:100%}',
+    P + ' .tk-pf-row small{font-size:11px;line-height:1.5;color:var(--ink3)}',
+    P + ' .tk-pf-tg{flex:none;position:relative;width:42px;height:25px;padding:0;border:0;border-radius:999px;background:#D8D2C8;cursor:pointer;transition:background .2s}',
+    P + ' .tk-pf-tg i{position:absolute;top:3px;left:3px;width:19px;height:19px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.22);transition:transform .2s}',
+    P + ' .tk-pf-tg.on{background:var(--ms-on,var(--sky))}', P + ' .tk-pf-tg.on i{transform:translateX(17px)}',
+    P + ' .tk-pf-tg:focus-visible{outline:2px solid var(--sky);outline-offset:2px}',
+    '@media (prefers-reduced-motion:reduce){' + P + ' .tk-pf-tg,' + P + ' .tk-pf-tg i{transition:none}}'
+  );
   function renderProfile(id) {
     var c = findContact(id); if (!c) { showScreen('home'); return; }
     var own = CONTACTS.some(function (x) { return x.id === id; }), temp = isTempContact(id), cd = cardOf(id);
@@ -4830,6 +4867,7 @@
       h += '<div class="tk-card tk-pf-sec"><p>TA 是卡里写好的群成员，不在通讯录里，这里只能看。</p></div>';
     }
     if (own || (temp && !c.grp)) h += permCardHtml(id);   // 开放权限（12-10）
+    if (own || (temp && !c.grp)) h += memoPfHtml(id);     // 📝 桌面备忘录开关（12-12 第四批）
     if (typeof skinPickerHtml === 'function') h += skinPickerHtml(id);   // TA 的气泡（小商城）
     if (typeof voiceProfileHtml === 'function') h += voiceProfileHtml(id);   // TA 的声音（§4v，配了语音才有）
     h += pfCardHtml(id);
@@ -4843,6 +4881,7 @@
     if (typeof bindSkinPicker === 'function') bindSkinPicker(id, redraw);
     if (typeof bindVoiceProfile === 'function') bindVoiceProfile(id, redraw);
     bindPermCard(id, redraw);
+    bindMemoPf(id, redraw);
     bindPfActions(id, '和「' + c.name + '」', false, redraw);
     bindAltPf(id, redraw);
     var dt = $('pf-deltmp');
@@ -28909,8 +28948,11 @@
   // ══════════════════════════════════════
   //  §4pt  一起养三花（id: pet）——12-12 第三批（Fan：「我敲键盘他就敲键盘，我睡了它也打瞌睡，宠物成长也会解锁更多能力，比如刚开始还不会讲话」；只要一只三花，要很可爱）
   //  · 领养：第一次打开＝纸箱里探出头的小三花 → 起个名字（8 个字以内，不填就叫团子）、「和谁一起养」（通讯录里挑；默认最近聊过的人）→「带它回家」。小黑板一行。
-  //  · 住在哪：桌面上（钟的右下角，坐在日期那一排）；私聊 / 群聊的输入框上沿（约 40px，坐在左边，表情包 / ＋ / 引用条开着时躲起来，聊天最底下多留一截空，不挡字和 ➤）。
-  //    打字时它也敲键盘（typing），两分钟没动静就打瞌睡（sleep），来了回复喵一声（meow → happy）。app 里一个开关「在聊天里陪我」（默认开，存 pet.chat＝0 是关）。
+  //  · 住在哪：桌面上（钟的右下角，坐在日期那一排）；和一起养的那个人的私聊里，输入框上沿（约 40px，坐在左边，表情包 / ＋ / 引用条开着时躲起来，聊天最底下多留一截空，不挡字和 ➤）。
+  //    别的私聊、群聊、小号的聊天里没有它（12-12 第四批 Fan：「猫只能在和一起养的那个npc 那里出现」）。
+  //    打字时它也敲键盘（typing）：每按一下按得一沉、左右爪轮着（歪一点点），头上冒一颗小键帽（按的那个键；输入法里是「•」、上屏的那个字；空格 Space、回车 ↵）；
+  //    连着快快地敲三秒上下就晃得欢一点，停下来就安静（12-12 第四批，照「桌面键盘猫」的意思，图还是原来那几张）。两分钟没动静就打瞌睡（sleep，飘几个小 z），
+  //    来了 TA 的回复喵一声（meow + 一个小小的「喵」）。app 里一个开关「在聊天里陪我」（默认开，存 pet.chat＝0 是关）。
   //  · 照顾：饿和心情按现实时间慢慢掉（12 小时没吃就饿：hungry 那张、图标上一个角标）。app 里「喂它」、点猫＝摸摸它；照顾记录「你 21:03 喂了团子」。
   //  · 一起养的那个人也会喂（不多找 AI）：猫饿了的时候，TA 的私聊规矩里第 3、6、9…轮多一行，TA 可以在最后另起一行写 [喂猫]（宿主 privateLines → ptTake 拿出来，
   //    不成气泡、不进记录、不写进正文；replyPrivate → ptReplyPut 收下）：喂上、记一笔「周言 18:20 喂了团子」、一句小提示。
@@ -28919,7 +28961,10 @@
   //    两轮没写、或者过了 36 小时，就用本地的句子；那一句带着「它第一次开口说话」冒出来。之后会说话：大多是本地的句子（时间、饿不饿、TA 的名字、小黑板上最近的事），
   //    TA 那一行（猫饿了时）也可以顺手写 [猫说|…] 当它下一句。满 30 天：长大一点（图大一号、铃铛会闪），每天叼一件小东西——
   //    一天一次，TA 的私聊请求里多一行请 TA 写 [猫礼物|东西|一句话来历]（从你们最近一起经历的事里来）；没来就用本地的（也尽量从小黑板长出来），收在「它叼来的东西」。
-  //  · 久别重逢：现实里 48 小时以上没打开手机，回来时猫不饿——这几天是 TA 在喂（照顾记录补一行「这 5 天周言喂了团子 10 次」，点开看每一次），会说话的猫跳出来说一句。
+  //  · 久别重逢：现实里 48 小时以上没打开手机，回来时猫不饿——这几天是 TA 在喂（照顾记录补一行「这 5 天周言喂了团子 10 次」，会说话的猫跳出来说一句）。
+  //    点开那一行是一本小日记（12-12 第四批 Fan：「会看见每次char喂猫并且陪猫玩的各种各样的感想」）：每一次 TA 做了什么 + 一句心里话。
+  //    心里话不多找 AI：平时和 TA 私聊时，现实里一天最多一次（第 4、7、10…轮），TA 的私聊规矩里多一行请 TA 先写好一条 [猫记|做了什么|一句心里话]
+  //    （宿主 privateLines → ptTake 拿出来，不成气泡、不进记录、不写进正文），攒在 notes 里（最多 20 条）；补久别那一笔时匀着放进去，每条只用一次，剩下的本地拼（做的事看钟点，心里话看是第几天）。
   //  · 剧情一下跳了 30 天以上（剧情时钟）：记一行「在你离开的 1095 天里，周言一共喂了团子 2190 次。」，会说话的猫说一句。
   //  · 深夜（现实 01:00–05:00）：桌面上的猫盖着 TA 的小毯子睡，一盏小夜灯，钟下面一行小字「团子睡得很香。周言睡前给它掖了掖小毯子……」（不劝人去睡）。
   //  · 晒猫：有猫时，信息流刷新的请求里多一行背景（fdPromptHead 调 ptFeedHint）：TA 偶尔会发条晒猫的动态，提到{{user}}可以叫「它妈 / 它爸」（照{{persona}}看得出来才叫）。
@@ -28930,7 +28975,8 @@
   //    dn: 有人喂过的日子数, dl: 最后一个那天（YYYY-MM-DD）, bd: 剧情跳过去算进来的天数, sg: 记过的成长阶段, s2at: 满 7 天那一刻,
   //    first: { t, at, src: 'ai' | 'local' } 第一句话, fq: 第一句那一行带过几轮, say: { t, k, at } 下一次冒的那句, log: [{ k, w, t, x, n, d, ts }…],
   //    gifts: [{ x, y, e, d, at, src, nw }…], gd: 最后叼礼物那天, gq: 这一天请过 TA 了, seen: 上次打开手机的时候, sn: 上次认到的剧情日,
-  //    hg: 1＝饿了已经说过, nt: 深夜那句记过的那天, chat: 0＝聊天里不陪, inj: { x, mid, k } 正文里多说的那一句, ir: 正文数到第几轮, il: 数到的最后一楼 }
+  //    hg: 1＝饿了已经说过, nt: 深夜那句记过的那天, chat: 0＝聊天里不陪, inj: { x, mid, k } 正文里多说的那一句, ir: 正文数到第几轮, il: 数到的最后一楼,
+  //    notes: [{ a: 做了什么, x: 一句心里话, at }…] TA 攒下的猫记（还没用的）, nq: 请 TA 写猫记的那一天；log 里久别那一笔多 es: [{ a, x, src: 'ai' | 'local' }…]（和 ts 一一对上） }
   //  宿主接的几行（apps_pet.hooks.md）：APP_ORDER / APPS_ADDED_LATER、tick 调 ptTick、renderDesk 调 ptDeskMount、renderChatUI 调 ptChatMount、noteArrival 调 ptArrive、
   //    privateLines / replyPrivate / generatePrivate / parseNpcLine、refreshInjection、清空本聊天的手机记录；apps_feed 的 fdPromptHead 调 ptFeedHint。
   // ══════════════════════════════════════
@@ -28945,9 +28991,11 @@
   var PT_EVERY = 3;                     // 猫饿了那一行：第 3、6、9…轮才提
   var PT_FIRST_TRIES = 2, PT_FIRST_WAIT = 36 * 3600000;   // 第一句话：TA 两轮没写、或者满 7 天以后过了这么久 → 本地的句子
   var PT_IDLE_MS = 120000, PT_TYPE_MS = 3500;              // 多久没动静打瞌睡；最后一下按键以后还敲多久
+  var PT_KB_GAP = 380, PT_KB_FAST = 2800, PT_KB_MAX = 3;   // 聊天里的键帽：两下之间不到多久算「连着敲」；连着敲多久算快（晃得欢一点）；最多同时几颗
   var PT_SEEN_MS = 20 * 60000;          // 手机开着时隔多久记一次「打开过」
   var PT_PET_LOG_MS = 30 * 60000;       // 摸摸它：多久记一笔
   var PT_LOG_MAX = 40, PT_GIFT_MAX = 30, PT_NAME_MAX = 8;
+  var PT_NOTE_MAX = 20;                 // TA 攒下的猫记最多留几条（满了就不再请 TA 写）
   var PT_INJ_EVERY = 4;                 // 正文那一行：正文每 4 轮（AI 写的楼）带一次（Fan：「宠物四轮插一次就可以了」）
   var PT_EMO = { sleep: '💤', hungry: '🍚', typing: '⌨️', happy: '💕', meow: '💬' };
   var PT_BELL = { happy: [48.4, 65.2], hungry: [54.7, 60.5], idle: [59, 62.5], meow: [53.9, 62.5], typing: [60.5, 64.5] };   // 铃铛在图上的位置（%），长大以后它会闪
@@ -28957,7 +29005,8 @@
   // tmp / tmpT＝一会儿的样子（摸了 happy、来消息 meow）；act＝手机里最后一次有动静；typeAt＝最后一下按键；draft＝领养那一页填的；
   // shown＝这一页冒过的那句（say.at）；bb / inj＝上次写进小黑板 / 正文的字；loop＝看猫的计时器；gen＝换聊天 +1
   var _pt = { img: '', host: 0, bad: {}, skew: 0, tmp: '', tmpT: 0, tmpN: '', act: Date.now(), typeAt: 0, draft: { name: '', cid: '' }, shown: {}, bb: '', inj: null,
-    loop: 0, gen: 0, busy: false, seenBusy: false, toast: [], typeT: 0, tmpTm: 0, bubT: {}, open: {}, bound: false, ticking: false };
+    loop: 0, gen: 0, busy: false, seenBusy: false, toast: [], typeT: 0, tmpTm: 0, bubT: {}, open: {}, bound: false, ticking: false,
+    kbAt: 0, kbS: 0, kbL: 0, kbSide: false, kbFT: 0, meowAt: 0, nAsk: '' };   // 聊天里敲键盘：上一颗键帽、这一串从什么时候起、最后一下、左右爪、晃得欢的计时器、上一声「喵」
 
   // ─── 时间（都是现实时间；测试台可以拨钟）───
   function ptNow() { return Date.now() + (_pt.skew || 0); }
@@ -29083,6 +29132,7 @@
     return ptFigure(pose) +
       (b ? '<i class="pt-glint" style="left:' + b[0] + '%;top:' + b[1] + '%"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 0l2 8 8 2-8 2-2 8-2-8-8-2 8-2z" fill="#FFF7D6"/></svg></i>' : '') +
       (pose === 'sleep' && where !== 'chat' && ptNight() ? ptBlanket(s) : '') +
+      (pose === 'sleep' && where === 'chat' ? '<i class="pt-zz" aria-hidden="true"><i>z</i><i>z</i><i>Z</i></i>' : '') +   // 聊天里打瞌睡：头顶飘几个小 z
       (gift ? '<i class="pt-gift" title="' + esc(gift.x) + '">' + esc(gift.e || '🎁') + '</i>' : '');
   }
   function ptCatLabel(s) { return s.n + (ptHungry(s) ? '（饿了）' : '') + '，点一下摸摸它'; }
@@ -29202,6 +29252,45 @@
     return ptPick(['喵呜！你终于回来啦！这几天都是' + nm + '在喂我，' + nm + '说要把我养得白白胖胖的，不然你回来要自责了。',
       '你回来啦喵！这 ' + d + ' 天' + nm + '一次都没让我饿着，还天天问我你什么时候回来。'], nameHash(s.n + d));
   }
+  // 久别重逢的小日记（12-12 第四批）：TA 每一次来做了什么 + 一句心里话。先用 TA 平时攒下的 [猫记|…]（最早的先用、每条只用一次、匀着放），剩下的本地拼：
+  //   做的事看那一次的钟点，心里话看是不在的第几天（第一天「她大概在忙」，第三天起「今天也没回来」）；{n} 猫、{u} {{user}}（{{persona}} 看得出男女就是她 / 他，看不出是你）、{d} 第几天
+  var PT_DO = {
+    am: ['喂了{n}早饭', '喂了{n}，陪它在窗台上看了会儿鸟', '喂了{n}，给它梳了梳毛', '喂了{n}，顺手换了猫砂', '喂了{n}，拉开窗帘让它晒太阳'],
+    noon: ['喂了{n}，让它趴在我腿上睡了个午觉', '喂了{n}，陪它在阳光底下晒了一会儿', '喂了{n}，给它开了一个罐头', '喂了{n}，陪它玩了一会儿纸团'],
+    pm: ['喂了{n}，陪它玩了一会儿逗猫棒', '喂了{n}，给它剪了指甲，它很不情愿', '喂了{n}，把它抱起来称了称，又重了一点', '喂了{n}，陪它追了一会儿激光笔'],
+    eve: ['喂了{n}晚饭', '喂了{n}，陪它玩了一会儿逗猫棒', '喂了{n}，它吃完窝在我腿上不肯走', '喂了{n}，给它擦了擦脸', '喂了{n}，坐在地板上陪它滚了一会儿毛线球'],
+    late: ['喂了{n}，开着一盏小灯陪它坐了一会儿', '喂了{n}，它蹭着我的手不让走', '给{n}添了水和猫粮，摸了摸它的头']
+  };
+  var PT_THINK = [
+    ['{u}大概在忙。', '它一直蹲在门口，像在等{u}。', '给{u}留的那份小鱼干，它闻了好几次。', '它今天特别黏人，大概也在等{u}。', '想给{u}发消息，打了几个字又删了。'],
+    ['它在{u}常坐的那个位置待了一下午。', '{u}的拖鞋还在门口，它不让我收。', '它扑空的样子很像{u}。', '我跟它说{u}快回来了，它好像信了。', '屋里太安静了。'],
+    ['今天也没回来。', '它又胖了一点，{u}回来要认不出它了。', '屋里太安静了，它一叫我就回头。', '拍了几张它的照片，攒着等{u}回来看。', '它现在听见门响就跑过去，跑过去又跑回来。', '第{d}天。我还是每天来。', '它在{u}的毛衣上团成一团，我没舍得挪开。']
+  ];
+  function ptUserWord() { var w = ptParentWord(); return w === '它妈' ? '她' : w === '它爸' ? '他' : '你'; }
+  function ptTod(t) { var h = new Date(t).getHours(); return h >= 7 && h < 11 ? 'am' : h >= 11 && h < 14 ? 'noon' : h >= 14 && h < 18 ? 'pm' : h >= 18 && h < 22 ? 'eve' : 'late'; }
+  function ptDiary(s, ts, from) {
+    var n = ts.length, pool = Array.isArray(s.notes) ? s.notes.filter(function (o) { return o && (o.a || o.x); }) : [], m = Math.min(pool.length, n), es = new Array(n);
+    for (var j = 0; j < m; j++) { var o = pool[j]; es[Math.floor((j + 0.5) * n / m)] = { a: o.a || '', x: o.x || '', src: 'ai' }; }   // 匀着放，最早攒的先用
+    s.notes = pool.slice(m);
+    var aiX = es.filter(Boolean).map(function (o) { return o.x || ''; }).join('|');   // TA 写过的心里话：本地的不再说一遍差不多的（第一个小句对上就不用）
+    var clash = function (x) { var k = String(x).split(/[，。！？,.!?]/)[0]; return !!k && aiX.indexOf(k) !== -1; };
+    var r = ptRng(nameHash(s.n + s.cid) + Math.floor(from / 1000)), u = ptUserWord(), used = {}, usedA = {}, lastA = '';
+    var aiA = es.filter(Boolean).map(function (o) { return o.a || ''; }).join('|');
+    var fill = function (str, d) { return str.replace(/\{n\}/g, s.n).replace(/\{u\}/g, u).replace(/\{d\}/g, d <= 10 ? '一二三四五六七八九十'.charAt(d - 1) : d); };   // 第三天（十天以内写汉字）
+    for (var i = 0; i < n; i++) {
+      if (es[i]) continue;
+      var d = Math.max(1, Math.floor((ts[i] - from) / PT_DAY) + 1), tb = PT_THINK[d <= 1 ? 0 : d === 2 ? 1 : 2], ab = PT_DO[ptTod(ts[i])];
+      var fa = ab.filter(function (x) { return !usedA[x] && aiA.indexOf(fill(x, d)) === -1; }); if (!fa.length) fa = ab.filter(function (x) { return x !== lastA; }); if (!fa.length) fa = ab;   // 做的事也尽量不重样
+      var a = fa[Math.floor(r() * fa.length)]; usedA[a] = 1;
+      var okT = tb.filter(function (x) { return !clash(fill(x, d)); }); if (!okT.length) okT = tb;
+      var left = okT.filter(function (x) { return !used[x]; }), from2 = left.length ? left : okT, th = from2[Math.floor(r() * from2.length)];
+      used[th] = 1; lastA = a;
+      es[i] = { a: fill(a, d), x: fill(th, d), src: 'local' };
+    }
+    return es;
+  }
+  function ptDiaryText(o) { var a = String((o && o.a) || '').replace(/[。.！!，,\s]+$/, ''), x = String((o && o.x) || '').trim(); return (a ? a + '。' : '') + (x ? '——' + x : ''); }
+  function ptStamp(t) { var d = new Date(t); return (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + ptHm(t); }
   var PT_NIGHT = ['{n}睡得很香。{c}睡前给它掖了掖小毯子，给你留了一盏小夜灯。',
     '{n}缩在{c}的旧衬衫里打小呼噜。{c}走前把小夜灯调暗了一格。',
     '夜深了，{n}团成一团睡着了，尾巴搭在{c}给它铺的小毯子上。'];
@@ -29349,7 +29438,8 @@
       var nm = ptWho(s).nm, talk = ptTalks(s);
       ts.forEach(function (t) { ptDayMark(s, t); });
       s.fed = ts[ts.length - 1]; s.fw = 'c'; s.hg = 0; ptMoodSet(s, 92, now);
-      ptLog(s, { k: 'away', w: 'c', t: now, n: ts.length, d: days, ts: ts.slice(-60), x: talk ? '' : '你不在的这几天，' + nm + '天天来喂' + s.n + '，它圆了一圈' });
+      var tsK = ts.slice(-60), es = ptDiary(s, tsK, from);   // 点开那一行的小日记：每一次 TA 做了什么 + 一句心里话（先用攒下的猫记）
+      ptLog(s, { k: 'away', w: 'c', t: now, n: ts.length, d: days, ts: tsK, es: es, x: talk ? '' : '你不在的这几天，' + nm + '天天来喂' + s.n + '，它圆了一圈' });
       s.say = talk ? { t: ptAwayLine(s, nm, days), k: 'away', at: now } : { t: '喵！', k: 'happy', at: now };
       s.seen = now;
       ptAfter(s, now);
@@ -29400,9 +29490,9 @@
     ptGiftMaybe();
     ptPending('desk');
   }
-  // ─── 聊天页（宿主 renderChatUI 画完调）：坐在输入框上沿；打字时敲键盘 ───
+  // ─── 聊天页（宿主 renderChatUI 画完调）：只在和一起养的那个人的私聊里（别的私聊、群聊、小号的聊天没有它）；坐在输入框上沿，打字时敲键盘 ───
   function ptChatMount(chatId) {
-    var s = ptState(); if (!s || s.chat === 0) return;
+    var s = ptState(); if (!s || s.chat === 0 || chatId !== s.cid) return;   // 12-12 第四批 Fan：「猫只能在和一起养的那个npc 那里出现」
     var ib = body() && body().querySelector('.tk-inbar'), area = $('chat'); if (!ib) return;
     ptLoad(); ptBindActivity();
     ib.classList.add('pt-in'); if (area) area.classList.add('pt-sp');
@@ -29418,18 +29508,67 @@
         if (!was) ptPaintCats();
         clearTimeout(_pt.typeT); _pt.typeT = setTimeout(function () { ptPaintCats(); }, PT_TYPE_MS + 60);
       };
-      inp.addEventListener('input', typing);
-      inp.addEventListener('keydown', function (e) { if (e.key && e.key.length === 1 || e.key === 'Backspace') typing(); });
+      // 每按一下：爪子按下去一下 + 一颗小键帽。电脑上看 keydown；手机键盘的 keydown 多半认不出是哪个键（Unidentified / 229），就看紧跟着的 input；
+      //   输入法拼字时是「•」，上屏那一下（compositionend）冒上屏的最后一个字
+      inp.addEventListener('keydown', function (e) { var l = ptKeyLabel(e); if (l == null) return; typing(); ptKey(wr, l); });
+      inp.addEventListener('input', function (e) { typing(); if (Date.now() - _pt.kbAt > 80) { var l = ptInputLabel(e); if (l) ptKey(wr, l); } });
+      inp.addEventListener('compositionend', function (e) { var d = Array.from(String((e && e.data) || '')); if (d.length) ptKey(wr, ptCapText(d[d.length - 1])); });
     }
     ptBindCat(wr, 'chat');
     ptLoopOn();
     ptSeenCheck();
     ptPending('chat');
   }
-  // 来消息了（宿主 noteArrival）：正看着那个聊天 / 桌面，猫喵一声
+  // 键帽上写什么：字母写大写（键帽上印的那样）、数字和符号照打的；空格 Space、回车 ↵、删除 ⌫；输入法正在拼的时候「•」；Shift、方向键、快捷键不算
+  function ptCapText(ch) { return ch === ' ' || ch === '　' ? 'Space' : /^[a-z]$/.test(ch) ? ch.toUpperCase() : ch; }
+  function ptKeyLabel(e) {
+    if (!e || e.ctrlKey || e.metaKey || e.altKey) return null;
+    var k = String(e.key || '');
+    if (e.isComposing || k === 'Process' || e.keyCode === 229) return k === 'Unidentified' || k === '' ? null : '•';
+    if (k === ' ' || k === 'Spacebar') return 'Space';
+    if (k === 'Enter') return '↵';
+    if (k === 'Backspace' || k === 'Delete') return '⌫';
+    return Array.from(k).length === 1 ? ptCapText(k) : null;
+  }
+  function ptInputLabel(e) {
+    var t = String((e && e.inputType) || '');
+    if (/^delete/.test(t)) return '⌫';
+    if (t === 'insertLineBreak' || t === 'insertParagraph') return '↵';
+    if ((e && e.isComposing) || t === 'insertCompositionText') return '•';
+    var d = Array.from(String((e && e.data) || ''));
+    return t === 'insertText' && d.length ? ptCapText(d[d.length - 1]) : null;
+  }
+  // 冒一颗小东西（键帽 / 一声「喵」）：在猫头上，往上飘一点就淡掉；同时最多 PT_KB_MAX 颗，多了先收最早那颗
+  function ptCap(wr, text, cls, side) {
+    if (!wr || !text) return;
+    var caps = wr.querySelectorAll('.pt-key');
+    for (var i = 0; i <= caps.length - PT_KB_MAX; i++) if (caps[i].parentNode) caps[i].parentNode.removeChild(caps[i]);
+    var k = DOC.createElement('i');
+    k.className = 'pt-key' + (cls ? ' ' + cls : '') + (side ? ' ' + side : '') + (Array.from(text).length > 1 ? ' wide' : '');
+    k.setAttribute('aria-hidden', 'true'); k.textContent = text;
+    wr.appendChild(k);
+    setTimeout(function () { if (k.parentNode) k.parentNode.removeChild(k); }, cls === 'meow' ? 1300 : 780);
+  }
+  // 按了一个键：左右爪轮着按下去一下（整只猫一沉、歪一点点，约 120ms），冒一颗键帽；连着快快地敲了 PT_KB_FAST 以上就晃得欢一点，停下来就安静。系统设了减少动态：只冒键帽，不动
+  function ptKey(wr, label) {
+    var now = Date.now(); _pt.kbAt = now;
+    if (!wr || !wr.parentNode) return;
+    if (!_pt.kbS || now - _pt.kbL > PT_KB_GAP) _pt.kbS = now;
+    _pt.kbL = now;
+    var still = ptStill(), cat = wr.querySelector('.pt-cat');
+    wr.classList.toggle('fast', !still && now - _pt.kbS >= PT_KB_FAST);
+    clearTimeout(_pt.kbFT); _pt.kbFT = setTimeout(function () { wr.classList.remove('fast'); }, PT_KB_GAP + 320);
+    _pt.kbSide = !_pt.kbSide;
+    if (cat && !still) { cat.classList.remove('kp-l', 'kp-r'); cat.classList.add(_pt.kbSide ? 'kp-r' : 'kp-l'); }   // 两个名字轮着换，动画每一下都从头来
+    ptCap(wr, label, '', _pt.kbSide ? 'r' : 'l');
+  }
+  // 来消息了（宿主 noteArrival）：正看着和一起养的人的聊天（TA 回的）/ 桌面，猫喵一声；聊天里头上冒一个小小的「喵」（一轮回好几句只喵一次）
   function ptArrive(chatId) {
     var s = ptState(); if (!s || !isOpen()) return;
-    if ((currentScreen === 'chat' || currentScreen === 'group') && ptWrap('chat')) ptTmp('meow', 2200, 'happy');
+    if (currentScreen === 'chat' && chatId === s.cid && ptWrap('chat')) {
+      ptTmp('meow', 1800);
+      if (Date.now() - _pt.meowAt > 2600) { _pt.meowAt = Date.now(); ptCap(ptWrap('chat'), '喵', 'meow'); }
+    }
     else if (currentScreen === 'desk' && ptWrap('desk')) ptTmp('meow', 1800);
   }
   // 点猫＝摸摸它（桌面、聊天、app 都一样）
@@ -29456,16 +29595,18 @@
     ptWrite(function (x) { ptMoodSet(x, ptMood(x, now) + 6, now); if (logIt) ptLog(x, { k: 'pet', w: 'u', t: now }); }).then(function () { if (where === 'app') ptRefreshBits(); });
   }
 
-  // ─── 宿主 privateLines：[喂猫]、[猫说|…]、[猫礼物|东西|来历] 先拿出来（不成气泡、不进记录、不写进正文）───
+  // ─── 宿主 privateLines：[喂猫]、[猫说|…]、[猫礼物|东西|来历]、[猫记|做了什么|心里话] 先拿出来（不成气泡、不进记录、不写进正文）───
   var PT_FEED_RE = /[\[【［(（]\s*喂(?:了)?猫\s*[\]】］)）]/;
   var PT_SAY_RE = /[\[【［]\s*猫说\s*[|｜:：]\s*([^\]】］\n]{1,80}?)\s*[\]】］]/;
   var PT_GIFT_RE = /[\[【［]\s*猫礼物\s*[|｜:：]\s*([^|｜\]】］\n]{1,30}?)\s*(?:[|｜]\s*([^\]】］\n]{1,80}?))?\s*[\]】］]/;
+  var PT_NOTE_RE = /[\[【［]\s*猫记\s*[|｜:：]\s*([^|｜\]】］\n]{1,40}?)\s*(?:[|｜]\s*([^\]】］\n]{1,60}?))?\s*[\]】］]/;   // 12-12 第四批：[猫记|做了什么|一句心里话]
   function ptTake(lines) {
-    var feed = false, say = '', gift = null, out = [], n = 0;
+    var feed = false, say = '', gift = null, note = null, out = [], n = 0;
     (lines || []).forEach(function (l) {
       var s = String(l || ''), m, k = 0;
       while (k++ < 6) {
         if ((m = s.match(PT_GIFT_RE))) { var gx = cleanText(m[1], 30), gy = cleanText(m[2] || '', 80); if (gx) gift = { x: gx, y: gy }; }
+        else if ((m = s.match(PT_NOTE_RE))) { var na = cleanText(m[1], 40), nx = cleanText(m[2] || '', 60).replace(/^[「『“"—\-]+|[」』”"]+$/g, ''); if (na || nx) note = { a: na, x: nx }; }
         else if ((m = s.match(PT_SAY_RE))) { var t = cleanText(m[1], 80).replace(/^[「『“"]+|[」』”"]+$/g, ''); if (t) say = t; }
         else if ((m = s.match(PT_FEED_RE))) feed = true;
         else break;
@@ -29474,14 +29615,14 @@
       }
       if (s) out.push(s);
     });
-    return { lines: out, feed: feed, say: say, gift: gift, n: n };
+    return { lines: out, feed: feed, say: say, gift: gift, note: note, n: n };
   }
   // 数{{user}}开口了几轮（和备忘录、时光胶囊一个数法）
   function ptRounds(hist) {
     var n = 0; (hist || []).forEach(function (m, i) { if (m && m.sender === 'user' && !m.g && (i === 0 || !hist[i - 1] || hist[i - 1].sender !== 'user')) n++; });
     return n;
   }
-  // 宿主 generatePrivate：只给一起养的那个人；猫饿了（隔几轮）/ 第一句话还没说 / 今天的礼物还没叼，各一行；都不沾是 ''（请求一个字不变）
+  // 宿主 generatePrivate：只给一起养的那个人；猫饿了（隔几轮）/ 第一句话还没说 / 今天的礼物还没叼 / 攒一条猫记（现实里一天最多一次，第 4、7、10…轮），各一行；都不沾是 ''（请求一个字不变）
   function ptChatRule(c, hist) {
     try {
       var s = ptState(); if (!s || !c || c.id !== s.cid) return '';
@@ -29490,15 +29631,23 @@
         '想{{user}}的时候偷偷做过的小事，30 个字以内，比如 [猫说|跟你讲个秘密，你没回消息那会儿，有人戳了我脑门八百次]\n';
       if (ptHungry(s) && n >= 1 && n % PT_EVERY === 0) L += '- ' + cat + '（{{user}}和' + nm + '一起养的三花猫，住在{{user}}的手机里）已经 ' + Math.floor(ptHungerH(s)) + ' 个小时没吃东西了。' + nm +
         '要是这一轮顺手喂了它，就在最后另起一行写 [喂猫]' + (ptTalks(s) ? '；也可以替' + cat + '说一句，另起一行写 [猫说|一句' + cat + '会说的话]，小猫的口气，20 个字以内' : '') + '\n';
+      if (ptNoteDue(s, n)) {
+        _pt.nAsk = ptDate();   // 这一轮请过了：回复回来（ptReplyPut）记下这一天，今天不再请
+        L += '- {{user}}有时会好几天不在，那些天是' + nm + '来照顾' + cat + '。' + nm + '可以在最后另起一行先写好一条 [猫记|做了什么|一句心里话]，留到{{user}}不在的日子里：做了什么是' + nm + '某一次来照顾' + cat +
+          '时做的事（喂它、陪它玩逗猫棒、给它梳毛、让它趴在腿上睡午觉……），一句心里话是' + nm + '那一刻想着{{user}}的一句，用' + nm + '自己的口气，25 个字以内，比如 [猫记|喂了' + cat + '，陪它玩了一会儿逗猫棒|它扑空的样子很像你。屋里太安静了。]\n';
+      }
       if (ptGiftDue(s)) L += '- ' + cat + '长大了一点，每天会从' + nm + '那儿叼一件小东西给{{user}}。' + nm + '可以在最后另起一行写 [猫礼物|东西|一句话来历]：东西从你们最近一起经历的事里来（剧情和「手机里最近发生的事」），比如 [猫礼物|咬出两个牙印的游乐园票根|上周你们去游乐园，' + nm + '偷偷留着的]\n';
       return L;
     } catch (e) { return ''; }
   }
-  // 宿主 replyPrivate：这一轮回复里 TA 写的几处收下；第一句话那一行带过两轮还没写 → 本地的句子；礼物那一行这一天请过了 → 今天不再请
+  // 猫记那一行这一轮带不带：现实里今天还没请过、攒的还没满、第 4、7、10…轮（和猫饿了那一行错开）、这一轮没有第一句话 / 礼物那两行（一轮最多多两行）
+  function ptNoteDue(s, n) { return n >= 4 && n % PT_EVERY === 1 && s.nq !== ptDate() && (s.notes || []).length < PT_NOTE_MAX && !ptFirstDue(s) && !ptGiftDue(s); }
+  // 宿主 replyPrivate：这一轮回复里 TA 写的几处收下；第一句话那一行带过两轮还没写 → 本地的句子；礼物那一行这一天请过了 → 今天不再请；猫记收进 notes（悄悄的，不提示）
   async function ptReplyPut(c, x) {
     var s = ptState(); if (!s || !c || c.id !== s.cid || !x) return;
     var now = ptNow(), today = ptDate(now), firstDue = ptFirstDue(s), giftDue = ptGiftDue(s, now), nm = c.name, said = { feed: 0, gift: '' };
-    if (!x.n && !firstDue && !giftDue) return;
+    var asked = _pt.nAsk === today; _pt.nAsk = '';
+    if (!x.n && !firstDue && !giftDue && !asked) return;
     await ptWrite(function (p) {
       if (x.feed) { ptFeedIn(p, 'c', now); said.feed = 1; }
       if (x.say) {
@@ -29507,6 +29656,12 @@
       } else if (firstDue && ptFirstDue(p)) { p.fq = (+p.fq || 0) + 1; if (p.fq >= PT_FIRST_TRIES) ptFirstLocal(p, now); }
       if (x.gift && ptStage(p) >= 3 && p.gd !== today) { ptGiftPut(p, { x: x.gift.x, y: x.gift.y, e: ptGiftEmo(x.gift.x), d: today, at: now, src: 'ai', nw: 1 }); said.gift = x.gift.x; }
       else if (giftDue && p.gd !== today) p.gq = today;
+      if (x.note) {
+        if (!Array.isArray(p.notes)) p.notes = [];
+        if (!p.notes.some(function (o) { return o && o.a === x.note.a && o.x === x.note.x; })) p.notes.push({ a: x.note.a, x: x.note.x, at: now });
+        if (p.notes.length > PT_NOTE_MAX) p.notes = p.notes.slice(-PT_NOTE_MAX);
+      }
+      if (asked || x.note) p.nq = today;
       ptAfter(p, now);
     });
     if (said.feed) _pt.toast.push(['info', nm + '喂了' + s.n]);
@@ -29608,7 +29763,9 @@
       var open = !!_pt.open[e.t];
       return '<button type="button" class="pt-away" data-a="away" data-t="' + e.t + '" aria-expanded="' + open + '">' + esc('这 ' + e.d + ' 天' + nm + '喂了' + cat + ' ' + e.n + ' 次') + '<i>' + (open ? '收起' : '看看') + '</i></button>' +
         (e.x ? '<small>' + esc(e.x) + '</small>' : '') +
-        (open ? '<div class="pt-awayl">' + (e.ts || []).map(function (t) { return '<span>' + esc(ptWhen(t)) + '</span>'; }).join('') + '</div>' : '');
+        (!open ? '' : Array.isArray(e.es) && e.es.length ? '<div class="pt-awayl pt-diary">' + (e.ts || []).map(function (t, j) {   // 小日记：一次一条（以前的记录没有 es，还是一排钟点）
+          var o = e.es[j]; return '<span class="pt-dy"><time>' + esc(ptStamp(t)) + '</time>' + esc(o ? ptDiaryText(o) : '喂了' + cat + '。') + '</span>'; }).join('') + '</div>' :
+          '<div class="pt-awayl">' + (e.ts || []).map(function (t) { return '<span>' + esc(ptWhen(t)) + '</span>'; }).join('') + '</div>');
     }
     return '';
   }
@@ -29662,7 +29819,7 @@
       '<p class="pt-grow">' + esc(ptGrowText(s)) + '</p>';
     if (gift) h += '<div class="tk-card pt-gcard"><i>' + esc(gift.e || '🎁') + '</i><div><b>' + esc(s.n) + '叼来了' + esc(gift.x) + '</b>' + (gift.y ? '<p>' + esc(gift.y) + '</p>' : '') + '</div></div>';
     if (s.first && s.first.t) h += '<div class="tk-card pt-first"><small>它说的第一句话 · ' + esc(ptWhen(s.first.at)) + '</small><p>「' + esc(s.first.t) + '」</p></div>';
-    h += '<div class="tk-card pt-row"><span>在聊天里陪我<small>坐在输入框上，你打字它也打字</small></span><button type="button" class="pt-sw' + (s.chat === 0 ? '' : ' on') + '" data-a="sw" role="switch" aria-checked="' + (s.chat === 0 ? 'false' : 'true') + '" aria-label="在聊天里陪我"><i></i></button></div>';
+    h += '<div class="tk-card pt-row"><span>在聊天里陪我<small>' + esc('在和' + w.nm + '的聊天里坐在输入框上，你打字它也打字') + '</small></span><button type="button" class="pt-sw' + (s.chat === 0 ? '' : ' on') + '" data-a="sw" role="switch" aria-checked="' + (s.chat === 0 ? 'false' : 'true') + '" aria-label="在聊天里陪我"><i></i></button></div>';
     var gifts = (s.gifts || []).slice().reverse();
     if (gifts.length) h += '<div class="tk-sec">它叼来的东西</div><div class="tk-card pt-shelf">' + gifts.map(function (x, i) {
       return '<button type="button" class="pt-gi" data-a="gi" data-i="' + i + '" title="' + esc(x.x) + '"><i>' + esc(x.e || '🎁') + '</i><span>' + esc(x.x) + '</span></button>';
@@ -29743,11 +29900,12 @@
   });
   registerScreen('pet', ptRender);
   // 换聊天：界面状态全清（存档跟着聊天走）
-  try { eventOn(tavern_events.CHAT_CHANGED, function () { _pt.gen++; _pt.tmp = ''; _pt.tmpN = ''; _pt.typeAt = 0; _pt.act = Date.now(); _pt.draft = { name: '', cid: '' }; _pt.shown = {}; _pt.bb = ''; _pt.inj = null; _pt.busy = false; _pt.seenBusy = false; _pt.ticking = false; _pt.toast = []; _pt.open = {}; }); } catch (e) {}
+  try { eventOn(tavern_events.CHAT_CHANGED, function () { _pt.gen++; _pt.tmp = ''; _pt.tmpN = ''; _pt.typeAt = 0; _pt.act = Date.now(); _pt.draft = { name: '', cid: '' }; _pt.shown = {}; _pt.bb = ''; _pt.inj = null; _pt.busy = false; _pt.seenBusy = false; _pt.ticking = false; _pt.toast = []; _pt.open = {}; _pt.nAsk = ''; }); } catch (e) {}
   // 测试台用：页面上事先放了 __petTestHook 才把几个内部函数递出去（真酒馆里没有，这一行什么都不做）
   try { if (typeof VIEW.__petTestHook === 'function') VIEW.__petTestHook({ state: ptState, skew: function (ms) { _pt.skew = ms || 0; }, tick: ptTick, take: ptTake, rule: ptChatRule, replyPut: ptReplyPut,
     feedHint: ptFeedHint, inj: petInjectionText, stage: ptStage, days: ptDays, pose: ptPose, line: ptLine, band: ptBand, awayFeeds: ptAwayFeeds, giftLocal: ptGiftLocal, nightText: ptNightText,
-    boardText: ptBoardText, lastPartner: ptLastPartner, mood: ptMood, act: function (ms) { _pt.act = Date.now() - (ms || 0); }, paint: ptPaintCats, mem: function () { return _pt; } }); } catch (e) {}
+    boardText: ptBoardText, lastPartner: ptLastPartner, mood: ptMood, act: function (ms) { _pt.act = Date.now() - (ms || 0); }, paint: ptPaintCats, mem: function () { return _pt; },
+    diary: ptDiary, diaryText: ptDiaryText, noteDue: ptNoteDue, keyLabel: ptKeyLabel, inputLabel: ptInputLabel, arrive: ptArrive }); } catch (e) {}   // 12-12 第四批
 
   APP_CSS.push(
     // 每一处的猫：图（没拿到是 🐱 + 一个小表情）、一会儿冒的一句话、一颗颗心；长大了铃铛会闪
@@ -29784,6 +29942,27 @@
     P + ' .pt-perch .pt-bub{left:86%;right:auto;bottom:48%;border-radius:14px 14px 14px 4px;transform-origin:0 100%;max-width:170px}',
     P + ' .tk-stk.open~.tk-inbar .pt-perch,' + P + ' .tk-more.open~.tk-inbar .pt-perch,' + P + ' .tk-rqbar~.tk-inbar .pt-perch{display:none}',
     P + ' .tk-chat.pt-sp::after{content:"";display:block;flex:none;height:26px}',
+    // 聊天里敲键盘（12-12 第四批，照「桌面键盘猫」的意思；图还是那几张）：每按一下整只猫一沉（左右爪轮着、歪一点点），头上冒一颗小键帽往上飘着淡掉；
+    //   连着快快地敲（.fast）按得更带劲、身子左右晃；打瞌睡时头顶飘几个小 z；来了 TA 的回复冒一个小小的「喵」
+    P + ' .pt-perch .pt-cat{transform-origin:50% 92%}',
+    P + ' .pt-perch .pt-cat.kp-l{animation:ptPressL .13s ease-out}', P + ' .pt-perch .pt-cat.kp-r{animation:ptPressR .13s ease-out}',
+    P + ' .pt-perch.fast .pt-cat.kp-l{animation:ptPressLF .12s ease-out}', P + ' .pt-perch.fast .pt-cat.kp-r{animation:ptPressRF .12s ease-out}',
+    P + ' .pt-perch .pt-im,' + P + ' .pt-perch .pt-emo{transform-origin:50% 90%}',
+    P + ' .pt-perch.fast .pt-im{animation:ptIn .25s ease-out,ptWiggle .4s ease-in-out infinite}', P + ' .pt-perch.fast .pt-emo{animation:ptWiggle .4s ease-in-out infinite}',
+    '@keyframes ptPressL{40%{transform:translateY(1.5px) scale(1.04,.92) rotate(-3deg)}}', '@keyframes ptPressR{40%{transform:translateY(1.5px) scale(1.04,.92) rotate(3deg)}}',
+    '@keyframes ptPressLF{40%{transform:translateY(2px) scale(1.07,.87) rotate(-6deg)}}', '@keyframes ptPressRF{40%{transform:translateY(2px) scale(1.07,.87) rotate(6deg)}}',
+    '@keyframes ptWiggle{0%,100%{rotate:0deg;translate:0 0}25%{rotate:-4deg;translate:0 -1.5px}75%{rotate:4deg;translate:0 -1.5px}}',
+    P + ' .pt-key{position:absolute;z-index:7;left:50%;bottom:84%;min-width:15px;height:15px;box-sizing:border-box;padding:0 4px;border-radius:4px;background:#fff;border:1px solid rgba(90,64,56,.26);' +
+      'box-shadow:0 1.5px 0 rgba(90,64,56,.26),0 2px 6px rgba(40,20,20,.16);color:#5A4038;font:700 9.5px/13px -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;font-style:normal;text-align:center;white-space:nowrap;' +
+      'pointer-events:none;translate:-50% 0;animation:ptKeyUp .76s ease-out forwards}',
+    P + ' .pt-key.l{left:28%}', P + ' .pt-key.r{left:76%}', P + ' .pt-key.wide{left:50%;padding:0 5px;font-size:8.5px;letter-spacing:.02em}',
+    P + ' .pt-key.meow{left:86%;bottom:62%;translate:0 0;height:auto;padding:2px 7px;border-radius:9px 9px 9px 3px;border-color:rgba(242,132,143,.4);box-shadow:0 2px 8px rgba(120,40,60,.18);color:#C9546A;font-size:10.5px;line-height:14px;animation:ptMeow 1.3s ease-out forwards}',
+    '@keyframes ptKeyUp{0%{opacity:0;transform:translateY(5px) scale(.6)}18%{opacity:1;transform:translateY(0) scale(1.06)}30%{transform:translateY(-1px) scale(1)}100%{opacity:0;transform:translateY(-15px) scale(.96)}}',
+    '@keyframes ptMeow{0%{opacity:0;transform:translateY(4px) scale(.6)}15%{opacity:1;transform:translateY(0) scale(1.08)}25%{transform:scale(1)}75%{opacity:1}100%{opacity:0;transform:translateY(-6px)}}',
+    P + ' .pt-zz{position:absolute;left:44%;top:4%;width:56%;height:44%;pointer-events:none}',
+    P + ' .pt-zz i{position:absolute;left:0;bottom:0;font:italic 700 10px/1 Georgia,"Times New Roman",serif;color:#6874BE;text-shadow:0 0 2px #fff,0 0 2px #fff,0 0 4px rgba(255,255,255,.9);opacity:0;animation:ptZ 2.7s ease-out infinite}',
+    P + ' .pt-zz i:nth-child(2){font-size:12px;animation-delay:.9s}', P + ' .pt-zz i:nth-child(3){font-size:14px;animation-delay:1.8s}',
+    '@keyframes ptZ{0%{opacity:0;transform:translate(0,0) scale(.6)}20%{opacity:1}100%{opacity:0;transform:translate(11px,-20px) scale(1.15)}}',
     // app：它的小房间（墙、地板、小碗、两条小进度），下面「喂它」、一行成长、开关、礼物、第一句话、照顾记录
     P + ' .pt-page{gap:8px}',
     P + ' .pt-room{position:relative;flex:none;height:286px;border-radius:20px;overflow:hidden;background:linear-gradient(180deg,#FFF7EC 0%,#FFEBDA 63%,#F4CDAE 63.3%,#EDC09D 100%);box-shadow:0 8px 22px rgba(90,50,30,.16),inset 0 0 0 1px rgba(255,255,255,.6)}',
@@ -29824,6 +30003,9 @@
     P + ' .pt-away{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:0;border:0;background:none;font-family:inherit;font-size:12px;color:var(--ink);text-align:left;cursor:pointer}',
     P + ' .pt-away i{flex:none;font-style:normal;font-size:11px;color:var(--ink3)}',
     P + ' .pt-awayl{display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:5px;font-size:11px;color:var(--ink3);font-variant-numeric:tabular-nums}',
+    // 久别重逢那一行点开的小日记（12-12 第四批）：一张暖白的小纸，一次一条：灰色的日子 + TA 做了什么 + ——一句心里话
+    P + ' .pt-diary{flex-direction:column;flex-wrap:nowrap;gap:8px;margin-top:7px;padding:10px 12px;border-radius:12px;background:#FFFBF2;border:1px solid rgba(214,170,110,.28);box-shadow:inset 3px 0 0 rgba(240,160,78,.35)}',
+    P + ' .pt-dy{display:block;font-size:12px;line-height:1.6;color:var(--ink)}', P + ' .pt-dy time{display:block;font-size:10.5px;line-height:1.4;color:var(--ink3)}',
     // 领养：纸箱里探出头
     P + ' .pt-adopt{align-items:center;text-align:center;gap:6px;padding-top:16px}', P + ' .pt-adopt>b{font-size:14.5px;color:var(--ink)}', P + ' .pt-adopt>p{margin:0;font-size:12px;line-height:1.6;color:var(--ink2)}',
     P + ' .pt-box{position:relative;width:190px;height:168px}',
@@ -29835,7 +30017,9 @@
     P + ' .pt-who span{flex:1;min-width:0;display:flex;flex-direction:column}', P + ' .pt-who b{font-size:13.5px}', P + ' .pt-who small{font-size:11px;color:var(--ink3)}',
     P + ' .pt-who em{font-style:normal;font-size:11px;color:var(--ink3);flex:none}',
     '@media (prefers-reduced-motion:reduce){' + P + ' .pt-im,' + P + ' .pt-bub,' + P + ' .pt-gift,' + P + ' .pt-peek{animation:none}' + P + ' .pt-peek{transform:none}' +
-      P + ' .pt-glint{animation:none;opacity:.75}' + P + ' .pt-heart{animation:none;opacity:.9;transform:translate(-50%,-14px)}' + P + ' .pt-sw,' + P + ' .pt-sw i{transition:none}}'
+      P + ' .pt-glint{animation:none;opacity:.75}' + P + ' .pt-heart{animation:none;opacity:.9;transform:translate(-50%,-14px)}' + P + ' .pt-sw,' + P + ' .pt-sw i{transition:none}' +
+      P + ' .pt-perch .pt-cat.kp-l,' + P + ' .pt-perch .pt-cat.kp-r,' + P + ' .pt-perch.fast .pt-im,' + P + ' .pt-perch.fast .pt-emo,' + P + ' .pt-key{animation:none}' +   // 只换姿势：不按、不晃、键帽不飘（冒一下就收）
+      P + ' .pt-zz i{animation:none;opacity:.9}' + P + ' .pt-zz i:nth-child(2){left:7px;bottom:7px}' + P + ' .pt-zz i:nth-child(3){left:14px;bottom:15px}}'
   );
   // <<< fragment:pet
 
@@ -31026,7 +31210,7 @@
       return l.replace(new RegExp('^\\s*' + reEsc(c.name) + '\\s*[:：]\\s*'), '').replace(/^\s*[-•·]\s*/, '').trim();
     }).filter(Boolean), mt = memoTake(raw);
     var wc = typeof cpWildTake === 'function' ? cpWildTake(mt.lines) : { lines: mt.lines, n: 0 };   // 时光胶囊（§4cp）：TA 偷埋的 [胶囊|…|…]、破封 [胶囊开|编号]、烧掉 [烧胶囊|编号] 也先拿出来
-    var px = typeof ptTake === 'function' ? ptTake(wc.lines) : { lines: wc.lines, n: 0 };   // 一起养三花（§4pt）：[喂猫]、[猫说|…]、[猫礼物|…|…] 也先拿出来
+    var px = typeof ptTake === 'function' ? ptTake(wc.lines) : { lines: wc.lines, n: 0 };   // 一起养三花（§4pt）：[喂猫]、[猫说|…]、[猫礼物|…|…]、[猫记|…|…] 也先拿出来
     return { lines: px.lines.slice(0, 5), memo: mt.memo, cpx: wc, ptx: px };
   }
   // ro.text：这一轮的回复已经拿到了（↻ 重新回里点了「用新的」）——不再找 AI，照这段写进去
@@ -31056,7 +31240,7 @@
       }
       var mg = await histMerge(cid, snap, adds, opened);
       replyDone(cid, mg, adds.length);
-      if (pl.memo && !al) await memoPut(cid, pl.memo, histKey(adds.length ? adds[adds.length - 1] : snap[snap.length - 1]));   // 📝 TA 的备忘录（桌面小卡）
+      if (pl.memo && !al && memoOn(c)) await memoPut(cid, pl.memo, histKey(adds.length ? adds[adds.length - 1] : snap[snap.length - 1]));   // 📝 TA 的备忘录（桌面小卡）；资料页关了的只剥掉不记
       if (pl.cpx && pl.cpx.n && !al && typeof cpReplyPut === 'function') { try { await cpReplyPut(c, pl.cpx); } catch (eW) { console.log('[狸猫机] 时光胶囊那几行没收下', eW); } }   // 时光胶囊（§4cp）：TA 偷埋 / 破封 / 烧掉
       if (pl.ptx && !al && typeof ptReplyPut === 'function') { try { await ptReplyPut(c, pl.ptx); } catch (eP) { console.log('[狸猫机] 养猫那几行没收下', eP); } }   // 一起养三花（§4pt）：TA 喂了猫 / 替猫说一句 / 猫叼来的东西
       if (!al) await bbRound(cid, snap, adds);          // 手机里的小黑板（§8k）：这个聊天最近的一来一回
@@ -31529,7 +31713,7 @@
         if (!/[一-鿿]/.test(name) || JUNK_LINE.test(line)) continue;   // 纯英文"名字"多半是预设的状态字段（atmosphere:/costume:），不是群友
         c = { id: 'npc_' + name, name: name, avatar: '', theme: '#8a7d70' };   // 开放群里的路人
       }
-      var mt = memoTake([body]); if (mt.memo && findContact(c.id)) memos[c.id] = mt.memo;
+      var mt = memoTake([body]); if (mt.memo && findContact(c.id) && memoOn(c.id)) memos[c.id] = mt.memo;   // 资料页关了桌面备忘录的：只剥掉不记
       body = mt.lines[0] || ''; if (!body) continue;
       out.push({ c: c, body: body });
     }
@@ -31698,12 +31882,12 @@
     var sub = m.dist ? '离你 ' + m.dist : me ? '我的位置' : (m.senderName ? m.senderName + '的位置' : 'TA 的位置');
     return '<div class="tk-bub tk-skd loc" role="img" aria-label="' + esc('位置：' + (m.text || '') + (m.dist ? '，离你 ' + m.dist : '')) + '"><div class="tk-loc-t"><b>' + esc(m.text || '') + '</b><span>' + esc(sub) + '</span></div>' + locMapSvg(m.text) + '</div>';
   }
-  // 📝 桌面上那张「TA 的备忘录」小卡：所有人里最近记下的那一条（人还在通讯录里的）；点了进和 TA 的私聊
+  // 📝 桌面上那张「TA 的备忘录」小卡：所有人里最近记下的那一条（人还在通讯录里的、资料页里没关桌面备忘录的）；点了进和 TA 的私聊
   function memoLatest() {
     var mm = phoneData().memo, best = null;
     if (!mm || typeof mm !== 'object') return null;
     Object.keys(mm).forEach(function (id) {
-      var o = mm[id], c = o && o.t ? findContact(id) : null; if (!c) return;
+      var o = mm[id], c = o && o.t ? findContact(id) : null; if (!c || !memoOn(c)) return;   // 资料页关了桌面备忘录的人不出（换成开着的人里最新的一条）
       if (!best || (o.at || 0) > (best.o.at || 0)) best = { id: id, c: c, o: o };
     });
     return best;
@@ -31774,7 +31958,7 @@
     if (q) { var r = parseNpcLine(q.rest, c); if (r && !r.kind) r.qto = q.rq; return r; }   // 引用回复：TA 照着聊天记录也写了「（回复X的「…」）」开头
     if (MEMO_RE.test(line)) { line = memoTake([line]).lines[0] || ''; if (!line) return null; }   // 📝 备忘（memoTake 没先拿走的，比如别的 app 收的回复）：剥掉，不成气泡
     if (typeof cpWildTake === 'function' && /胶囊开?\s*[|｜:：]/.test(line)) { var wk = cpWildTake([line]); if (wk.n) { line = wk.lines[0] || ''; if (!line) return null; } }   // 时光胶囊（§4cp）：[胶囊|…|…] / [胶囊开|…] / [烧胶囊|…] 不成气泡
-    if (typeof ptTake === 'function' && /喂了?猫|猫说|猫礼物/.test(line)) { var pk0 = ptTake([line]); if (pk0.n) { line = pk0.lines[0] || ''; if (!line) return null; } }   // 一起养三花（§4pt）：[喂猫] / [猫说|…] / [猫礼物|…] 不成气泡
+    if (typeof ptTake === 'function' && /喂了?猫|猫说|猫礼物|猫记/.test(line)) { var pk0 = ptTake([line]); if (pk0.n) { line = pk0.lines[0] || ''; if (!line) return null; } }   // 一起养三花（§4pt）：[喂猫] / [猫说|…] / [猫礼物|…] / [猫记|…]（12-12 第四批） 不成气泡
     if ((m = locLine(line, c))) return m;   // 📍 位置
     if ((m = line.match(/^\(?\s*红包\s*\+?\s*(\d+(?:\.\d+)?)\s*(?:[|｜:：]\s*(.*?))?\s*\)?$/)) ||
         (m = line.match(/^\[\s*红包\s*[|｜]\s*(\d+(?:\.\d+)?)\s*(?:[|｜]\s*(.*?))?\s*\]$/))) {
@@ -32314,7 +32498,7 @@
       // 📝 TA 的备忘录（12-12，桌面小卡）：上一条记下以后又聊了 MEMO_GAP 轮才提一次，所以是隔几轮一条
       (typeof cpChatRules === 'function' ? cpChatRules(c, hist) : '') +   // 时光胶囊（§4cp）：偷埋（隔一阵子）、破封（有「等某件事」的才有）、焚毁（TA 有封着的信、隔几轮）；都不沾就是空
       (typeof ptChatRule === 'function' ? ptChatRule(c, hist) : '') +   // 一起养三花（§4pt）：只给一起养的那个人——猫饿了（隔几轮）、第一句话、今天的礼物；都不沾就是空
-      (memoDue(c.id, hist) ? '- ' + c.name + '手机里有个备忘录，平时随手记点东西。这一轮' + c.name + '要是想记一笔，就在最后另起一行写 [备忘|一句话]：这是' + c.name + '记给自己看的，{{user}}在聊天里看不到；25 个字以内，用' + c.name + '自己的口气，俏皮一点，或者不经意露出一点心思，比如 [备忘|如何辨认某只狗的坏主意]、[备忘|她说想去的那家店，周五前订位]\n' : '') +
+      (memoOn(c) && memoDue(c.id, hist) ? '- ' + c.name + '手机里有个备忘录，平时随手记点东西。这一轮' + c.name + '要是想记一笔，就在最后另起一行写 [备忘|一句话]：这是' + c.name + '记给自己看的，{{user}}在聊天里看不到；25 个字以内，用' + c.name + '自己的口气，俏皮一点，或者不经意露出一点心思，比如 [备忘|如何辨认某只狗的坏主意]、[备忘|她说想去的那家店，周五前订位]\n' : '') +
       '- 不要角色名前缀、不要时间戳、不要旁白动作、不要括号里的心理描写\n' +
       '【务必直接输出消息，严禁在开头输出"好的"等废话。】';
     return await phoneGenerate(p, { watch: true, watchFrom: '和' + c.name + '私聊', feature: '私聊（' + c.name + '）', chat: c.id, images: await freshPics(hist) });
@@ -36501,6 +36685,7 @@
       // 12-12 一批：打开即聊 / 重新回新旧对比 / 位置 / TA 的备忘录
       spotAll: spotAll, parseNpcLine: parseNpcLine, msgToText: msgToText, fenceRow: fenceRow, histText: histText, memoTake: memoTake, memoDue: memoDue, memoLatest: memoLatest,
       privateLines: privateLines, groupLines: groupLines, rrState: function () { return _rr; }, rrClose: rrClose,
+      memoOn: memoOn, memoSet: memoSet,   // 12-12 第四批：资料页的桌面备忘录开关
       // 只留一部手机
       inst: function () { return INST; }, phElect: phElect, phRank: phRank, phVerCmp: phVerCmp, isOpen: isOpen });
   } catch (e) {}
