@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.22.38';
+  var VERSION = '1.22.39';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -28983,6 +28983,8 @@
   var PT_APP = '养猫';                 // app 没领养时叫什么只改这一行（领养以后桌面上写猫的名字）
   var PT_HOSTS = ['testingcf.jsdelivr.net', 'fastly.jsdelivr.net', 'cdn.jsdelivr.net'];   // 和塔罗、头像、在线版加载器同一个顺序
   var PT_POSES = ['idle', 'happy', 'hungry', 'sleep', 'typing', 'meow'];
+  // 12-12 Fan：「猫打字有点不对，是左手右手左手右手。你现在是整个猫在那里瞎抖」——敲键盘那张多画了两张：type_a 一只爪抬着、type_b 按下去（只有爪子那块不同），按一下换一张
+  var PT_TYPE_FR = ['type_a', 'type_b'];
   var PT_H = 3600000, PT_DAY = 86400000;
   var PT_HUNGRY_H = 12, PT_PECKISH_H = 6, PT_FULL_H = 1.5;   // 几个小时没吃算饿 / 有点饿；刚吃过多久内喂不下
   var PT_S2 = 7, PT_S3 = 30;            // 喂满几天会说话 / 长大
@@ -29083,6 +29085,7 @@
         if (done) return; done = true; clearTimeout(tm);
         _pt.host = h; _pt.img = 'ok';
         PT_POSES.forEach(function (p) { if (p === 'idle') return; var q = new IM(); q.onerror = function () { _pt.bad[p] = 1; ptPaintCats(true); }; q.src = ptImgUrl(p, h); });
+        PT_TYPE_FR.forEach(function (p) { var q = new IM(); q.onerror = function () { _pt.bad[p] = 1; }; q.src = ptImgUrl(p, h); });   // 左右爪两张：拿不到就照旧只用 typing 那张
         ptPaintCats(true);
       };
       im.onerror = function () { if (done) return; done = true; clearTimeout(tm); tryHost(h + 1); };
@@ -29091,6 +29094,7 @@
     tryHost(0);
   }
   function ptFigure(pose) {
+    if (pose === 'typing' && _pt.img === 'ok' && !_pt.bad.type_a && !_pt.bad.type_b) return '<img class="pt-im" alt="" draggable="false" src="' + esc(ptImgUrl(_pt.kbSide ? 'type_b' : 'type_a')) + '">';   // 打字：直接是左右爪那两张，不先闪一下旧图
     if (_pt.img === 'ok' && !_pt.bad[pose]) return '<img class="pt-im" alt="" draggable="false" src="' + esc(ptImgUrl(pose)) + '">';
     if (_pt.img !== 'bad' && !_pt.bad[pose]) return '<div class="pt-wait"></div>';
     return '<div class="pt-emo">🐱' + (PT_EMO[pose] ? '<i>' + PT_EMO[pose] + '</i>' : '') + '</div>';
@@ -29549,7 +29553,8 @@
     wr.appendChild(k);
     setTimeout(function () { if (k.parentNode) k.parentNode.removeChild(k); }, cls === 'meow' ? 1300 : 780);
   }
-  // 按了一个键：左右爪轮着按下去一下（整只猫一沉、歪一点点，约 120ms），冒一颗键帽；连着快快地敲了 PT_KB_FAST 以上就晃得欢一点，停下来就安静。系统设了减少动态：只冒键帽，不动
+  // 按了一个键：换一张左右爪的图（type_a 抬爪 / type_b 按下，轮着换，身子不动），冒一颗键帽；连着快快地敲了 PT_KB_FAST 以上，再加上整只猫晃得欢一点（Fan：「但是也怪可爱的」），停下来就安静。
+  // 系统设了减少动态：照样换爪（只是换图），不晃，键帽冒一下就收
   function ptKey(wr, label) {
     var now = Date.now(); _pt.kbAt = now;
     if (!wr || !wr.parentNode) return;
@@ -29559,7 +29564,12 @@
     wr.classList.toggle('fast', !still && now - _pt.kbS >= PT_KB_FAST);
     clearTimeout(_pt.kbFT); _pt.kbFT = setTimeout(function () { wr.classList.remove('fast'); }, PT_KB_GAP + 320);
     _pt.kbSide = !_pt.kbSide;
-    if (cat && !still) { cat.classList.remove('kp-l', 'kp-r'); cat.classList.add(_pt.kbSide ? 'kp-r' : 'kp-l'); }   // 两个名字轮着换，动画每一下都从头来
+    var im = cat && cat.querySelector('.pt-im');
+    if (im && _pt.img === 'ok' && !_pt.bad.type_a && !_pt.bad.type_b && cat.getAttribute('data-pose') === 'typing') im.src = ptImgUrl(_pt.kbSide ? 'type_b' : 'type_a');
+    // 头跟着爪子走（Fan：「猫头似乎也要动一点的」）：哪边的爪按下去，就以屁股为轴往哪边歪一点点，松手回正
+    if (im && !still) { im.classList.remove('ln-l', 'ln-r'); im.classList.add(_pt.kbSide ? 'ln-r' : 'ln-l'); clearTimeout(_pt.lnT); _pt.lnT = setTimeout(function () { im.classList.remove('ln-l', 'ln-r'); }, 260); }
+    var fast = wr.classList.contains('fast');
+    if (cat) { cat.classList.remove('kp-l', 'kp-r'); if (fast && !still) { void cat.offsetWidth; cat.classList.add(_pt.kbSide ? 'kp-r' : 'kp-l'); } }   // 快敲时才整只晃；两个名字轮着换，动画每一下都从头来
     ptCap(wr, label, '', _pt.kbSide ? 'r' : 'l');
   }
   // 来消息了（宿主 noteArrival）：正看着和一起养的人的聊天（TA 回的）/ 桌面，猫喵一声；聊天里头上冒一个小小的「喵」（一轮回好几句只喵一次）
@@ -29946,6 +29956,7 @@
     //   连着快快地敲（.fast）按得更带劲、身子左右晃；打瞌睡时头顶飘几个小 z；来了 TA 的回复冒一个小小的「喵」
     P + ' .pt-perch .pt-cat{transform-origin:50% 92%}',
     P + ' .pt-perch .pt-cat.kp-l{animation:ptPressL .13s ease-out}', P + ' .pt-perch .pt-cat.kp-r{animation:ptPressR .13s ease-out}',
+    P + ' .pt-perch .pt-im{transform-origin:50% 100%;transition:transform .09s ease-out}', P + ' .pt-perch .pt-im.ln-l{transform:rotate(-2.2deg) translateY(.8px)}', P + ' .pt-perch .pt-im.ln-r{transform:rotate(2.2deg) translateY(.8px)}',   // 头跟着按下去的那只爪歪一点
     P + ' .pt-perch.fast .pt-cat.kp-l{animation:ptPressLF .12s ease-out}', P + ' .pt-perch.fast .pt-cat.kp-r{animation:ptPressRF .12s ease-out}',
     P + ' .pt-perch .pt-im,' + P + ' .pt-perch .pt-emo{transform-origin:50% 90%}',
     P + ' .pt-perch.fast .pt-im{animation:ptIn .25s ease-out,ptWiggle .4s ease-in-out infinite}', P + ' .pt-perch.fast .pt-emo{animation:ptWiggle .4s ease-in-out infinite}',
@@ -30018,6 +30029,7 @@
     P + ' .pt-who em{font-style:normal;font-size:11px;color:var(--ink3);flex:none}',
     '@media (prefers-reduced-motion:reduce){' + P + ' .pt-im,' + P + ' .pt-bub,' + P + ' .pt-gift,' + P + ' .pt-peek{animation:none}' + P + ' .pt-peek{transform:none}' +
       P + ' .pt-glint{animation:none;opacity:.75}' + P + ' .pt-heart{animation:none;opacity:.9;transform:translate(-50%,-14px)}' + P + ' .pt-sw,' + P + ' .pt-sw i{transition:none}' +
+      P + ' .pt-perch .pt-im.ln-l,' + P + ' .pt-perch .pt-im.ln-r{transform:none}' +
       P + ' .pt-perch .pt-cat.kp-l,' + P + ' .pt-perch .pt-cat.kp-r,' + P + ' .pt-perch.fast .pt-im,' + P + ' .pt-perch.fast .pt-emo,' + P + ' .pt-key{animation:none}' +   // 只换姿势：不按、不晃、键帽不飘（冒一下就收）
       P + ' .pt-zz i{animation:none;opacity:.9}' + P + ' .pt-zz i:nth-child(2){left:7px;bottom:7px}' + P + ' .pt-zz i:nth-child(3){left:14px;bottom:15px}}'
   );
