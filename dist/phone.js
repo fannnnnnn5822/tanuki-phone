@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.22.29';
+  var VERSION = '1.22.30';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -2168,8 +2168,11 @@
   // 12-04 加了 live（小狸Live，§8c：围观的角色搬出来单独做成 app）
   // 12-05 加了 fan（超话：粉丝待的地方，信息流那一套，apps_feed.fragment.js）
   var APPS_ADDED_LATER = ['web', 'skit', 'tarot', 'peek', 'paw', 'boudoir', 'live', 'read', 'album', 'fan'];
+  // 默认不装的 app（12-12）：哪一层的 apps 单子里点亮过才有（设置里点亮、作者写进卡里）；没存过、只存过 appsOff 的都算关着。
+  //   link：好朋友 jackkang 的整台 LINK·OS（§4lk，成人向），Fan：默认藏着，设置里打开
+  var APPS_DEFAULT_OFF = ['link'];
   // 12-02 拿掉了 SugarElite 购物（luxury，Fan：「不知道是什么不要了」）：不在这张表里，老设置里写着 luxury 的读进来时自己滤掉
-  var APP_ORDER = ['chat', 'weibo', 'xhs', 'ins', 'forum', 'fan', 'swipe', 'food', 'news', 'web', 'paw', 'games', 'skins', 'toy', 'tarot', 'skit', 'peek', 'boudoir', 'read', 'live', 'album'];   // skins：小商城（气泡皮肤，apps_skins.fragment.js）；live：小狸Live（12-04，§8c）
+  var APP_ORDER = ['chat', 'weibo', 'xhs', 'ins', 'forum', 'fan', 'swipe', 'food', 'news', 'web', 'paw', 'games', 'skins', 'toy', 'tarot', 'skit', 'peek', 'boudoir', 'read', 'live', 'album', 'link'];   // skins：小商城（气泡皮肤，apps_skins.fragment.js）；live：小狸Live（12-04，§8c）
   var APPS = {}, SCREENS = {}, APP_CSS = [];
   function registerApp(def) { APPS[def.id] = def; }                 // {id, name|fn, color, icon(svg), open(), badge()?}
   function registerScreen(name, fn) { SCREENS[name] = fn; }          // showScreen(name, id) → fn(id)
@@ -2653,6 +2656,7 @@
     var offs = a.appsOff || [], had = a.apps || ['chat'];
     a.apps = APP_ORDER.filter(function (id) {
       if (id === 'chat') return true;
+      if (APPS_DEFAULT_OFF.indexOf(id) !== -1) return had.indexOf(id) !== -1 && offs.indexOf(id) === -1;
       if (hasOff) return offs.indexOf(id) === -1;
       if (hasApps) return had.indexOf(id) !== -1 || APPS_ADDED_LATER.indexOf(id) !== -1;
       return true;
@@ -6313,7 +6317,8 @@
     '😀 88 张表情包 —— 《霖州往事》作者好大鱼老师授权提供，感谢好大鱼老师',
     '🎙 语音引擎 —— 移植自常夜灯老师的《镜译》与 Yoren 老师的《通用通讯终端 V4》，感谢两位老师授权',
     '📞 语音 / 视频通话 —— 移植自好大鱼老师的《霖州》，好大鱼老师授权，感谢好大鱼老师',
-    '🎛 TOY·LINK 遥控装置 —— 来自我们的好朋友 jackkang 的 TOY·LINK（遥控装置模拟器）'
+    '🎛 TOY·LINK 遥控装置 —— 来自我们的好朋友 jackkang 的 TOY·LINK（遥控装置模拟器）',
+    '🎁 LINK —— 来自我们的好朋友 jackkang 的 LINK·OS，点开就是他做的整台小手机'
   ];
   function aboutHtml() {
     return '<div class="tk-card tk-abt" id="' + NS + '-about"><h3>关于</h3>' +
@@ -27826,6 +27831,104 @@
   );
   try { if (typeof VIEW.__webTestHook === 'function') VIEW.__webTestHook({ state: _web, data: webState, parse: webParse, prompt: webPrompt, search: webSearch, open: webOpen, mark: webMark, clear: webClear, reset: webReset, perm: webPermText, phonePerm: permPhoneText, send: webSendTo }); } catch (e) {}
   // <<< fragment:web
+
+  // >>> fragment:link（源文件 apps_link.fragment.js，改那边再合进来）
+  // ══════════════════════════════════════
+  //  §4lk  LINK（id: link）—— 来自我们的好朋友 jackkang 的 LINK·OS：一整台小手机（他自己的桌面、开箱动画、HYPNO / SPANK / SLEEP / FM / TOY 这些 app）
+  //  12-12 Fan：「我们只要画一个图标，打开以后我们不管」「打开以后是只用他自己画的图标」。
+  //  · 狸猫机桌面上只有这一个图标（下面 LK_ICON，珍珠果冻那一套的画法，松石绿礼盒）；图标包里没有 link 这张图时都用它。
+  //  · 点开：第一次去他的公开仓库（github.com/fJForever/LINK-OS，main）拿整台手机的脚本 LINK-OS_全能小手机.js（约 6 MB，jsDelivr 三个域名轮着试），
+  //    在这个脚本自己的页面里跑起来，然后合上狸猫机、打开他的手机。拿过一次，这次开着的页面里就一直在，再点图标直接打开；刷新 / 换页以后要再点才会再拿（浏览器有缓存，第二次快）。
+  //    打开以后里面的一切都是他的：样子、设置、app、悬浮球、更新，我们不动。
+  //  · 只多做一件事：这台浏览器从没用过 LINK·OS（他存设置的 linkos_cfg_v1 不存在）时，先把他的主题设成「松石丝缎」，
+  //    开箱动画只在这套（和午夜丝绒）里放（Fan：「据说开箱动画绝美 一定要放进去」）。用过的人的设置不碰。
+  //  · 这个脚本卸载时（pagehide / unload，换卡、关页）把他的手机一起收掉（他的 __LINK_OS_HOST__.stop：拆面板、悬浮球、监听），不留没人管的界面。
+  //  · 玩家自己另外装过 LINK·OS（页面上已经有他的手机、不是我们拿的）：不再拿第二份，提示点它自己的悬浮球。
+  //  · 默认不装（成人向）：宿主 APPS_DEFAULT_OFF 里有 'link'，设置 →「手机上装什么」点亮了才在桌面上。
+  // ══════════════════════════════════════
+  var LK_APP = 'LINK';                                   // 桌面上叫什么只改这一行
+  var LK_REPO = 'fJForever/LINK-OS', LK_REF = 'main', LK_FILE = 'LINK-OS_全能小手机.js';
+  var LK_HOSTS = ['testingcf.jsdelivr.net', 'fastly.jsdelivr.net', 'cdn.jsdelivr.net'];   // 和在线版加载器同一个顺序
+  var LK_WAIT_MS = 90000;                                // 一个域名最多等多久（6 MB，慢网也够）
+  var LK_CFG_KEY = 'linkos_cfg_v1';                      // 他存设置的那一项（只在不存在时写一次主题）
+  var _lk = { st: '' };                                  // '' 没拿 / 'loading' 正在拿 / 'ok' 拿到了
+  if (APP_ORDER.indexOf('link') === -1) APP_ORDER.push('link');
+
+  var LK_ICON = '<svg class="tk-ic" viewBox="0 0 60 60" aria-hidden="true"><defs>' +
+    '<linearGradient id="@b" x1="0" y1="0" x2=".3" y2="1"><stop offset="0" stop-color="#D9FBF7"/><stop offset="1" stop-color="#7ED8D2"/></linearGradient>' +
+    '<radialGradient id="@g" cx=".26" cy=".02" r=".95"><stop offset="0" stop-color="#fff" stop-opacity=".62"/><stop offset=".48" stop-color="#fff" stop-opacity=".08"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>' +
+    '<linearGradient id="@l" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5FE3DC"/><stop offset="1" stop-color="#11B4AE"/></linearGradient>' +
+    '<linearGradient id="@x" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#16BDB7"/><stop offset="1" stop-color="#088F8B"/></linearGradient>' +
+    '<linearGradient id="@r" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#D3E3E7"/><stop offset=".5" stop-color="#fff"/><stop offset="1" stop-color="#C6D8DD"/></linearGradient>' +
+    '<linearGradient id="@s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#C6D8DD"/><stop offset=".5" stop-color="#fff"/><stop offset="1" stop-color="#D3E3E7"/></linearGradient>' +
+    '<linearGradient id="@k" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#D5E5E9"/></linearGradient>' +
+    '</defs>' +
+    '<path d="M19 .5h22C53.4.5 59.5 6.6 59.5 19v22c0 12.4-6.1 18.5-18.5 18.5H19C6.6 59.5.5 53.4.5 41V19C.5 6.6 6.6.5 19 .5Z" fill="url(#@b)"/>' +
+    '<path d="M19 .5h22C53.4.5 59.5 6.6 59.5 19v22c0 12.4-6.1 18.5-18.5 18.5H19C6.6 59.5.5 53.4.5 41V19C.5 6.6 6.6.5 19 .5Z" fill="url(#@g)"/>' +
+    '<ellipse cx="30" cy="49.3" rx="13.5" ry="2.3" fill="#05514F" opacity=".2"/>' +
+    '<rect x="17" y="30.5" width="26" height="17" rx="2.4" fill="url(#@x)"/>' +
+    '<rect x="17" y="30.5" width="26" height="1.8" fill="#05514F" opacity=".22"/>' +
+    '<rect x="17" y="36.6" width="26" height="4.2" fill="url(#@s)"/>' +
+    '<rect x="15" y="24.6" width="30" height="7" rx="2.3" fill="url(#@l)"/>' +
+    '<rect x="27.2" y="24.6" width="5.6" height="22.9" fill="url(#@r)"/>' +
+    '<ellipse cx="20.2" cy="26.7" rx="2.6" ry=".9" fill="#fff" opacity=".85"/>' +
+    '<path d="M30 24.4C26 17.4 18.3 17.6 19.4 22.4C20.2 25.8 26.1 25.4 30 24.4Z" fill="url(#@k)" stroke="#A7C1C8" stroke-width=".6"/>' +
+    '<path d="M30 24.4C34 17.4 41.7 17.6 40.6 22.4C39.8 25.8 33.9 25.4 30 24.4Z" fill="url(#@k)" stroke="#A7C1C8" stroke-width=".6"/>' +
+    '<path d="M29.3 23.7C26.5 20.3 22.4 20 22.1 21.9C24.5 22.2 27.1 22.9 29.3 23.7Z" fill="#B9D0D6" opacity=".75"/>' +
+    '<path d="M30.7 23.7C33.5 20.3 37.6 20 37.9 21.9C35.5 22.2 32.9 22.9 30.7 23.7Z" fill="#B9D0D6" opacity=".75"/>' +
+    '<ellipse cx="30" cy="24.5" rx="2.4" ry="2" fill="#fff" stroke="#A7C1C8" stroke-width=".6"/>' +
+    '<path class="d" transform="translate(47 13.5) scale(1.15)" d="M0-4.2Q.6-.6 4.2 0Q.6.6 0 4.2Q-.6.6-4.2 0Q-.6-.6 0-4.2Z" fill="#fff"/>' +
+    '<circle class="d" cx="12.5" cy="15" r="1.3" fill="#fff" opacity=".9"/>' +
+    '<path d="M19 1.7h22c11.6 0 17.3 5.7 17.3 17.3v22c0 11.6-5.7 17.3-17.3 17.3H19C7.4 58.3 1.7 52.6 1.7 41V19C1.7 7.4 7.4 1.7 19 1.7Z" fill="none" stroke="#fff" stroke-opacity=".4" stroke-width="1.1"/></svg>';
+
+  // 他的手机是我们拿来的那一份（他的脚本跑起来后挂在这个页面的 window 上）
+  function lkMine() { try { var h = window.__LINK_OS_HOST__; return h && typeof h.open === 'function' ? h : null; } catch (e) { return null; } }
+  // 页面上已经有一台他的手机、但不是我们拿的（玩家自己装了 LINK·OS 脚本）
+  function lkOther() { try { return !lkMine() && !!DOC.getElementById('__linkos_host__'); } catch (e) { return false; } }
+  // 从没用过 LINK·OS 的浏览器：主题先设成松石丝缎（v3WatercolorDefault 是他的「已经迁移过」记号，不带的话他会改回冰蓝水彩）
+  function lkFirstTheme() {
+    try {
+      var ls = VIEW.localStorage || localStorage; if (ls.getItem(LK_CFG_KEY)) return;
+      ls.setItem(LK_CFG_KEY, JSON.stringify({ ui: { theme: 'tiffany', v3WatercolorDefault: true } }));
+    } catch (e) {}
+  }
+  function lkUrl(h) { return 'https://' + LK_HOSTS[h] + '/gh/' + LK_REPO + '@' + LK_REF + '/' + encodeURIComponent(LK_FILE); }
+  // 拿一个域名：'ok' 跑起来了 / 'net' 没拿到（换下一个） / 'boot' 拿到了但没跑起来（不再试，免得跑两份）
+  function lkLoad(h) {
+    return new Promise(function (res) {
+      var s = document.createElement('script'), done = false, tm = 0;
+      function fin(r) { if (done) return; done = true; if (tm) clearTimeout(tm); res(r); }
+      s.async = true; s.charset = 'utf-8'; s.src = lkUrl(h);
+      s.onload = function () { fin(lkMine() ? 'ok' : 'boot'); };
+      s.onerror = function () { try { s.parentNode.removeChild(s); } catch (e) {} fin('net'); };
+      tm = setTimeout(function () { fin(lkMine() ? 'ok' : 'net'); }, LK_WAIT_MS);
+      (document.head || document.documentElement).appendChild(s);
+    });
+  }
+  function lkShow() { var m = lkMine(); if (!m) return false; setOpen(false); try { m.open(); } catch (e) {} return true; }
+  async function lkOpen() {
+    if (lkShow()) return;
+    if (lkOther()) { phoneToast('info', '你的酒馆里已经装着 LINK·OS 了，点它自己的悬浮球打开', LK_APP); return; }
+    if (_lk.st === 'loading') { phoneToast('info', 'LINK 还在下载，稍等一下', LK_APP); return; }
+    _lk.st = 'loading';
+    phoneToast('info', '正在打开 LINK，第一次要下载一会儿', LK_APP);
+    lkFirstTheme();
+    for (var h = 0; h < LK_HOSTS.length; h++) {
+      var r = await lkLoad(h);
+      if (r === 'ok') { _lk.st = 'ok'; lkShow(); return; }
+      if (r === 'boot') { _lk.st = ''; phoneToast('error', 'LINK 下载好了，但没能打开。把这句话截图发给作者', LK_APP); return; }
+    }
+    _lk.st = '';
+    phoneToast('error', 'LINK 没打开：连不上它的仓库，过一会儿再点一次', LK_APP);
+  }
+  function lkUnload() { var m = lkMine(); if (m && typeof m.stop === 'function') { try { m.stop(); } catch (e) {} } }
+  try { window.addEventListener('pagehide', lkUnload); window.addEventListener('unload', lkUnload); } catch (e) {}
+
+  registerApp({
+    id: 'link', name: LK_APP, color: 'linear-gradient(135deg,#7CECE6,#0ABAB5)', icon: LK_ICON,
+    open: function () { lkOpen(); }
+  });
+  // <<< fragment:link
 
   // ══════════════════════════════════════
   //  §5  SVG：悬浮球 = 往左歪 7° 的小手机（设计稿 悬浮球预览-通用版.html，Fan 定稿）
