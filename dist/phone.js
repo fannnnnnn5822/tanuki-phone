@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.22.32';
+  var VERSION = '1.22.33';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -1840,6 +1840,7 @@
     if (b) b.classList.toggle('tuck', phoneOpen && isNarrow());      // 手机尺寸：面板几乎占满屏，球压在内容上碍事，开着时先藏起来（右上角 ✕ 和底下那条横杠都能合上）
     if (!open) { p.style.display = 'none'; _deskEdit = false; if (_deskDrag) deskDragAbort(); snapSoon(2500); return; }
     unsnap();
+    if (typeof lkCollapse === 'function') lkCollapse();   // LINK（§4lk）：好朋友的手机开着就先收起来，两台手机不叠在一起
     p.style.display = 'flex'; shellApply();
     if (isNarrow()) {
       var vp = visibleRect(), full = fullPref(), w = full ? vp.w : Math.min(392, vp.w - 10), top = full ? 0 : Math.max(6, safeTop(p.ownerDocument) + 4);
@@ -27841,6 +27842,8 @@
   //    开箱动画只在这套（和午夜丝绒）里放（Fan：「据说开箱动画绝美 一定要放进去」）。用过的人的设置不碰。
   //    ②开箱只在这一页第一次打开时放、放 3 秒（Fan：「开箱动画太快了」「就第一次打开出现就可以了」「3秒很合适了」）：
   //    载入前设 window.__LINK_OS_HOST_OPTS__（他 12-12 加的宿主开关，我们给他仓库加的；他那份没有这个开关时就照他原来的快档，不坏）。
+  //    ③不要他自己的悬浮球（同一个开关的 ball: false；Fan：「他怎么单独出现一个悬浮球按钮」）：收起他的手机以后，从狸猫机桌面的 LINK 再打开；
+  //    狸猫机打开时（宿主 setOpen）先把他的手机收起来（lkCollapse），两台手机不叠在一起。
   //  · 这个脚本卸载时（pagehide / unload，换卡、关页）把他的手机一起收掉（他的 __LINK_OS_HOST__.stop：拆面板、悬浮球、监听），不留没人管的界面。
   //  · 玩家自己另外装过 LINK·OS（页面上已经有他的手机、不是我们拿的）：不再拿第二份，提示点它自己的悬浮球。
   //  · 和别的 app 一样默认装上（12-12 Fan：「为什么默认不装啊 默认装上」；1.22.30 那一版是默认不装）；老卡只存过 apps 单子的也补上（宿主 APPS_ADDED_LATER）。
@@ -27848,7 +27851,7 @@
   var LK_APP = 'LINK';                                   // 桌面上叫什么只改这一行
   // LK_REF 认他仓库的一个具体提交（12-12：@main 在 jsDelivr 的 testingcf / cdn 上要等最多 12 小时才换新，推了也拿不到）；
   //   他更新以后，我们试过再把这里换成新的提交号（和狸猫机自己用版本指针一个道理）
-  var LK_REPO = 'fJForever/LINK-OS', LK_REF = '89ce0fb57f6daeb77cdd69fd470b03e8abb9047e', LK_FILE = 'LINK-OS_全能小手机.js';
+  var LK_REPO = 'fJForever/LINK-OS', LK_REF = '39d5f3ee6959e4175c2bd8a7914b84a450cc778f', LK_FILE = 'LINK-OS_全能小手机.js';
   var LK_HOSTS = ['testingcf.jsdelivr.net', 'fastly.jsdelivr.net', 'cdn.jsdelivr.net'];   // 和在线版加载器同一个顺序
   var LK_WAIT_MS = 90000;                                // 一个域名最多等多久（6 MB，慢网也够）
   var LK_CFG_KEY = 'linkos_cfg_v1';                      // 他存设置的那一项（只在不存在时写一次主题）
@@ -27915,7 +27918,7 @@
     _lk.st = 'loading';
     phoneToast('info', '正在打开 LINK，第一次要下载一会儿', LK_APP);
     lkFirstTheme();
-    try { window.__LINK_OS_HOST_OPTS__ = { unbox: 'first', unboxMs: LK_UNBOX_MS }; } catch (e) {}
+    try { window.__LINK_OS_HOST_OPTS__ = { unbox: 'first', unboxMs: LK_UNBOX_MS, ball: false }; } catch (e) {}
     for (var h = 0; h < LK_HOSTS.length; h++) {
       var r = await lkLoad(h);
       if (r === 'ok') { _lk.st = 'ok'; lkShow(); return; }
@@ -27924,6 +27927,7 @@
     _lk.st = '';
     phoneToast('error', 'LINK 没打开：连不上它的仓库，过一会儿再点一次', LK_APP);
   }
+  function lkCollapse() { var m = lkMine(); if (m && typeof m.collapse === 'function') { try { m.collapse(); } catch (e) {} } }
   function lkUnload() { var m = lkMine(); if (m && typeof m.stop === 'function') { try { m.stop(); } catch (e) {} } }
   try { window.addEventListener('pagehide', lkUnload); window.addEventListener('unload', lkUnload); } catch (e) {}
 
