@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.22.34';
+  var VERSION = '1.22.35';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -658,6 +658,7 @@
     if (m.kind === 'claim') return '[领取了对方的红包]';
     if (m.kind === 'recall') return '[撤回了一条消息]';
     if (m.kind === 'pic') return '[发送了照片：' + (m.text || '') + ']';   // 小游戏「假装发图」/ 真心话里用文字描述的「照片」
+    if (m.kind === 'loc') return '[位置] ' + (m.text || '') + (m.dist ? '（离你 ' + m.dist + '）' : '');   // 📍 位置（12-12）：TA 发的带「离你多远」，{{user}} 自己发的只有地点
     return rqPre(m) + bqbToText(m.text || '');
   }
   // 引用回复（12-11 玩家：「按住角色的消息可以单独引用回复他说的那一段话，不然怕 AI 搞不懂我回的是哪句」）：
@@ -1862,11 +1863,39 @@
       return;
     }
     syncBadge();
+    spotTake();                                            // 打开即聊（12-12）：刷新 / 换卡以后第一次打开，回到上次在的那个聊天
     showScreen(currentScreen || 'home', currentChatId);   // ⛔无锁屏：开面板直接进首页
     rfNext();                                              // 手机合着时模型拒绝了：打开就看得到它的原话
     howtoMaybe();                                          // 第一次打开手机：「怎么用」小卡（这台浏览器里只弹一次）
   }
   function isOpen() { var p = $('panel'); return !!p && p.style.display === 'flex'; }
+  // ─── 打开即聊 / 回到上次的地方（12-12 Fan）───
+  //   同一页里本来就是：合上再打开，setOpen 照 currentScreen / currentChatId 回到原来那一页。可刷新页面、换卡再回来时这两个被重置成首页（phWake / CHAT_CHANGED），
+  //   在聊天里合上的，下次打开落在桌面上。现在手机开着时每换一页记一笔（showScreen 末尾 spotSave）：在私聊 / 群聊里就记 { s, id }，别的页记成没有；
+  //   按卡存在这台浏览器里（localStorage SPOT_LS = { 卡: { s:'chat'|'group', id } }，最多留 60 张卡）。刷新 / 换卡以后第一次打开（_spotFresh）照这一笔回去；
+  //   那个人 / 群已经不在了（删了、换了卡）就照旧进首页。没有新设置、没有新按钮
+  var SPOT_LS = 'tanuki_phone_spot', _spotFresh = true;
+  function spotAll() { try { var o = JSON.parse(VIEW.localStorage.getItem(SPOT_LS) || '{}'); return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; } catch (e) { return {}; } }
+  function spotSave() {
+    try {
+      var all = spotAll(), k = cardKey(), had = all[k] ? JSON.stringify(all[k]) : '';
+      var s = (currentScreen === 'chat' || currentScreen === 'group') && currentChatId ? { s: currentScreen, id: String(currentChatId) } : null;
+      if ((s ? JSON.stringify(s) : '') === had) return;
+      delete all[k]; if (s) all[k] = s;                     // 删了再放：最近用的排在最后，超了从前面丢
+      var ks = Object.keys(all); if (ks.length > 60) ks.slice(0, ks.length - 60).forEach(function (x) { delete all[x]; });
+      VIEW.localStorage.setItem(SPOT_LS, JSON.stringify(all));
+    } catch (e) {}
+  }
+  function spotTake() {
+    if (!_spotFresh) return;
+    _spotFresh = false;
+    if (currentScreen !== homeScreen() && currentScreen !== 'home') return;   // 别处已经指好了要开哪一页（通知、相册…）：照那个
+    try {
+      var sp = spotAll()[cardKey()]; if (!sp || !sp.id) return;
+      var id = String(sp.id), there = sp.s === 'group' ? !!findGroup(id) : sp.s === 'chat' ? !!(findContact(id) || altOf(id)) : false;
+      if (there) { currentScreen = sp.s; currentChatId = id; }
+    } catch (e) {}
+  }
   function reflow() {
     if (!mounted) return;
     var typing = false;
@@ -3612,10 +3641,12 @@
     var h = '<div class="tk-desk2' + (_deskEdit ? ' tk-edit' : '') + '" id="' + NS + '-desk">' +
       '<button type="button" class="tk-dedone" id="' + NS + '-dedone">完成</button>' + wizOfferHtml() +
       '<div class="tk-dclock"><b id="' + NS + '-dtime">' + esc(hhmm()) + '</b><span><em id="' + NS + '-ddate" style="font-style:normal">' + esc(storyDateStr()) + '</em></span></div>' +
+      deskMemoHtml() +                  // 📝 TA 的备忘录（12-12）：有才有
       '<div class="tk-dgrid" id="' + NS + '-dgrid">' + L.grid.map(deskIconHtml).join('') + '</div>' +
       '<div class="tk-dock" id="' + NS + '-ddock">' + L.dock.map(deskIconHtml).join('') + '</div></div>';
     body().innerHTML = h;
     bindWizOffer();
+    deskMemoBind();
     var desk = $('desk');
     desk.querySelectorAll('.tk-app').forEach(function (el) {
       var go = function () {
@@ -4635,6 +4666,7 @@
   // 清空和 TA（或这个群）的聊天记录：只清这个会话（记录 / 攒着没发的 / 写进正文的水位线 / 未读），别的都不动
   function dropChat(p, chatId) {
     ['h_', 'q_', 'f_', 'u_'].forEach(function (k) { delete p[k + chatId]; });
+    if (p.memo && typeof p.memo === 'object') delete p.memo[chatId];   // 📝 TA 的备忘录（12-12）：清了和 TA 的聊天，桌面上 TA 那一条也拿掉
     bbDrop(p, function (e) { return e.c === chatId && /^(chat|pay|call|gnote)$/.test(e.k); });   // 小黑板（§8k）上这个聊天里的那几条
   }
   function clearChatOf(chatId) {
@@ -28060,7 +28092,7 @@
 
     // 事件：球=点开合/拖动/长按逃生阀；手机=拖顶部状态栏
     makeDraggable(ball, ball, POS_BALL, function () { var o = !isOpen(); setOpen(o); if (o) ballGhostArm(); },
-      function () { generating = false; currentScreen = homeScreen(); setOpen(false); clearPos(); placeBall(); });
+      function () { generating = false; currentScreen = homeScreen(); spotSave(); setOpen(false); clearPos(); placeBall(); });   // 长按逃生：下次打开也从首页开始
     makeDraggable(panel, panel.querySelector('.tk-rail'), POS_PANEL, null, null);
     $('x').addEventListener('click', function () { setOpen(false); });
     $('homebar').addEventListener('click', function () { if (currentScreen === 'desk' && _deskEdit) { deskExitEdit(); return; } showScreen(homeScreen()); });
@@ -28109,6 +28141,7 @@
     if (name === 'wizard' || name === 'wizsend') _wizTrip = null;
     else if (_wizTrip && _wizTrip.ok.indexOf(name) === -1) { _wizTrip = null; name = 'wizard'; id = null; }
     extLeaving(name, id);                                  // 卡里的 app（§11）：离开它那一页就算关上（同一页只是手机合上又打开不算）
+    if (_rr) rrHide();                                     // ↻ 重新回的对比小卡（12-12）：先收起来，画完还在那个聊天就再盖上
     if (name !== 'desk') { _deskEdit = false; if (_deskDrag) deskDragAbort(); }
     if (_chatBack && !(name === 'chat' && id === _chatBack.id)) _chatBack = null;
     var fromDesk = currentScreen === 'desk' && name !== 'desk';
@@ -28123,6 +28156,8 @@
     else if (SCREENS[name]) SCREENS[name](id);
     else { currentScreen = homeScreen(); if (currentScreen === 'desk') renderDesk(); else renderHome(); }
     markScreen();
+    if (_rr && viewing(_rr.cid)) rrAsk();
+    if (phoneOpen) spotSave();                             // 打开即聊（12-12）：手机开着时记一笔「最后在哪」
   }
   // 12-03 第二轮（§4L）：顶栏染色、聊天页的排法靠这几个记号
   function markScreen() {
@@ -28442,7 +28477,7 @@
     $('b-import').addEventListener('click', moveImportPick);
     $('b-clear').addEventListener('click', async function () {
       if (!phoneConfirm('清空这个聊天里的全部手机记录？\n聊天记录、通话记录、动态，连同钱包（余额和收支）、翻糖、外卖订单、小游戏（没散的局和战绩）、小狸Live 里的话、同城、狸猫魔爪、情趣衣橱穿着的衣服、带着的玩具和收藏、人物小卡、浏览器的记录、开放权限和查岗记录、卡里的 app 存的东西都会清掉。')) return;
-      await updatePhone(function (p) { Object.keys(p).forEach(function (k) { if (/^(h_|q_|f_|u_|feed_)/.test(k) || /^(wallet|shop|swipe|food|games|watch|cards|cardFail|toy|calls|board|news|paw|boudoir|xd|xh|xhl|xok|alt|web|perm|permLog|permNext)$/.test(k)) delete p[k]; }); });   // xd / xh / xhl / xok：卡里的 app（§11）；alt：小号（1.21.11）   // calls：通话记录（§4v）；board：小黑板（§8k）；shop：拿掉的购物 app 在老存档里留的，顺手清掉
+      await updatePhone(function (p) { Object.keys(p).forEach(function (k) { if (/^(h_|q_|f_|u_|feed_)/.test(k) || /^(wallet|shop|swipe|food|games|watch|cards|cardFail|toy|calls|board|news|paw|boudoir|xd|xh|xhl|xok|alt|web|perm|permLog|permNext|memo)$/.test(k)) delete p[k]; }); });   // memo：TA 们的备忘录（12-12，桌面小卡）   // xd / xh / xhl / xok：卡里的 app（§11）；alt：小号（1.21.11）   // calls：通话记录（§4v）；board：小黑板（§8k）；shop：拿掉的购物 app 在老存档里留的，顺手清掉
       await updatePhone(function (p) { delete p.tarot; });   // 塔罗（§4t）的抽牌记录
       _walPend = [];
       watchCancelAdopt();
@@ -28548,7 +28583,7 @@
       '<div class="tk-chat tk-skz" id="' + NS + '-chat"></div>' +
       '<div class="tk-stk" id="' + NS + '-stk"><div class="tk-grid" id="' + NS + '-grid"></div></div>' +
       '<div class="tk-more" id="' + NS + '-more">' +
-        '<div class="tk-tabs"><div class="tk-tab on" data-t="rp">\u{1F9E7} 红包</div><div class="tk-tab" data-t="vc">\u{1F3A4} 语音</div><div class="tk-tab" data-t="ph">\u{1F4F7} 照片</div>' + (gmOn ? '<div class="tk-tab" data-t="gm">\u{1F3B2} 玩游戏</div>' : '') + '</div>' +
+        '<div class="tk-tabs"><div class="tk-tab on" data-t="rp">\u{1F9E7} 红包</div><div class="tk-tab" data-t="vc">\u{1F3A4} 语音</div><div class="tk-tab" data-t="ph">\u{1F4F7} 照片</div><div class="tk-tab" data-t="lc">\u{1F4CD} 位置</div>' + (gmOn ? '<div class="tk-tab" data-t="gm">\u{1F3B2} 玩游戏</div>' : '') + '</div>' +
         '<div class="tk-form on" data-f="rp"><input id="' + NS + '-rp-amt" inputmode="decimal" placeholder="金额（元）" autocomplete="off" name="tk-rp-amt">' +
           '<input id="' + NS + '-rp-note" placeholder="留言（可不填）" maxlength="20" autocomplete="off" name="tk-rp-note">' +
           '<button class="tk-go" id="' + NS + '-rp-go">塞钱进红包</button>' +
@@ -28559,9 +28594,12 @@
         '<div class="tk-form" data-f="ph">' + (typeof albumPickHtml === 'function' ? albumPickHtml() : '') +
           '<textarea id="' + NS + '-ph-text" placeholder="照片上拍的是什么（挑了图可以不写）" maxlength="200" autocomplete="off" name="tk-ph-text"></textarea>' +
           '<button class="tk-go" id="' + NS + '-ph-go">发送照片</button><div class="tk-tip">挑了图的：能看图的模型（Claude、GPT、Gemini 这类）真的看得到；看不了图的读这段字</div></div>' +
+        // 📍 位置（12-12 Fan）：一格「你在哪」+ 发送；对方看到的是一张小地图卡
+        '<div class="tk-form" data-f="lc"><input id="' + NS + '-lc-place" placeholder="你在哪（比如 公司楼下）" maxlength="24" autocomplete="off" name="tk-lc-place">' +
+          '<button class="tk-go lc" id="' + NS + '-lc-go">发送位置</button><div class="tk-tip">对方看到的是一张小地图</div></div>' +
         (gmOn ? '<div class="tk-form" data-f="gm" id="' + NS + '-gmpick"></div>' : '') +
       '</div>' +
-      '<div class="tk-inbar"><div class="tk-plus" id="' + NS + '-plus" title="' + (gmOn ? '红包 / 语音 / 照片 / 玩游戏' : '红包 / 语音 / 照片') + '">' + TKI.plus + TKI.plusc + '</div>' +
+      '<div class="tk-inbar"><div class="tk-plus" id="' + NS + '-plus" title="' + (gmOn ? '红包 / 语音 / 照片 / 位置 / 玩游戏' : '红包 / 语音 / 照片 / 位置') + '">' + TKI.plus + TKI.plusc + '</div>' +
         '<div class="tk-field"><textarea class="tk-in" id="' + NS + '-in" rows="1" placeholder="发消息…" autocomplete="off" name="tk-msg"></textarea>' +
         '<div class="tk-ib tk-stkb" id="' + NS + '-stkbtn" title="表情包" aria-label="表情包">' + TKI.smile + TKI.stk + '</div></div>' +
         '<div class="tk-send' + (generating ? ' busy' : '') + '" id="' + NS + '-send" title="发送" aria-label="发送">' + TKI.send + '</div></div>';
@@ -28616,6 +28654,13 @@
       queueRich(chatId, pm);
       $('ph-text').value = ''; phPick = ''; phAuto = ''; if (typeof albumPickBind === 'function') albumPickBind($('more'), null, true); closeMore();
     });
+    var lcGo = function () {
+      var t = cleanText($('lc-place').value, 24); if (!t) { $('lc-place').focus(); return; }
+      queueRich(chatId, { kind: 'loc', text: t });
+      $('lc-place').value = ''; closeMore();
+    };
+    $('lc-go').addEventListener('click', lcGo);
+    $('lc-place').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); lcGo(); } });
     _redoChat = chatId;
     var goPf = function () { openProfile(isG ? chatId.slice(2) : al ? al.cid : chatId, isG); };
     $('who').addEventListener('click', goPf);
@@ -28752,6 +28797,7 @@
     else if (m.tarot && typeof tarotBubbleHtml === 'function') inner = tarotBubbleHtml(m);   // 塔罗（§4t）
     else if (m.kind === 'quote' && m.read && typeof readBubbleHtml === 'function') inner = readBubbleHtml(m);   // 阅读（§4o）：分享给 TA 的那段书
     else if (m.kind === 'post' && m.post && typeof fdShareBubble === 'function') inner = fdShareBubble(m);   // 信息流（12-11）：转发给 TA 的帖子
+    else if (m.kind === 'loc') inner = locBubHtml(m, me);   // 📍 位置（12-12）：小地图卡
     else if (bqb && STICKERS[bqb[1]]) inner = '<div class="tk-bub stk">' + stickerImg(bqb[1]) + '</div>';
     else inner = '<div class="tk-bub' + bubbleSkin(me, m.sender) + '">' + esc(bqbToText(m.text || '')) + '<i class="tk-tsp"></i></div>';
     // 通讯录里有这个人：小头像走共用的 maHtml（没头像＝名字第一个字 + TA 的颜色，小游戏、各 app 一个样子）；找不到的（群里的路人）照消息里记的
@@ -29113,20 +29159,32 @@
     if (!pendingChats().length) return askAgain(cid);
     await flushAll(cid);
   }
+  // 私聊这一轮去找 AI（「↻ 重新回」先只生成、不动记录时也走这里，12-12）
+  async function privateGen(cid, hist) {
+    var al = altOf(cid), c = al ? al.c : findContact(cid);
+    return al ? await phoneGenerate(await altPrompt(al, hist), { board: false, feature: '小号私聊（' + c.name + '）', images: await freshPics(hist) }) : await generatePrivate(c, hist);
+  }
+  // 私聊的回复 → 一行一条（去掉「名字：」和列表点，最多 5 条）；📝 [备忘|…] 先拿出来，不算在 5 条里
+  function privateLines(reply, c) {
+    var raw = String(reply || '').split('\n').map(function (l) {
+      return l.replace(new RegExp('^\\s*' + reEsc(c.name) + '\\s*[:：]\\s*'), '').replace(/^\s*[-•·]\s*/, '').trim();
+    }).filter(Boolean), mt = memoTake(raw);
+    return { lines: mt.lines.slice(0, 5), memo: mt.memo };
+  }
+  // ro.text：这一轮的回复已经拿到了（↻ 重新回里点了「用新的」）——不再找 AI，照这段写进去
   async function replyPrivate(cid, ro) {
     var al = altOf(cid), c = al ? al.c : findContact(cid);   // 小号的聊天（1.21.11）：回话的是 TA 本人，提示词换成 altPrompt，不进小黑板、不写进正文
     if (al && al.st !== 'ok') return setPending(cid, 0);   // 还不是好友（撤回验证消息会攒一条）：不回
+    var pre = ro && ro.text != null;
     setBusy(true);
     try { if (!(ro && ro.noBuild)) await ensureCards([c], cid); } catch (eC) { console.log('[狸猫机] 读人物设定出错，照常回', eC); }
     var hist = await histSnap(cid), snap = hist.slice(), adds = [], opened = [];
     if (viewing(cid)) showTyping();
     try {
-      var reply = al ? await phoneGenerate(await altPrompt(al, hist), { board: false, feature: '小号私聊（' + c.name + '）', images: await freshPics(hist) }) : await generatePrivate(c, hist);
+      var reply = pre ? String(ro.text) : await privateGen(cid, hist);
       typingAnchor();
       if (!reply && viewing(cid)) { appendMsg({ sender: 'system', text: c.name + '暂时没回，再发一条试试' }, true); }
-      var lines = reply.split('\n').map(function (l) {
-        return l.replace(new RegExp('^\\s*' + c.name + '\\s*[:：]\\s*'), '').replace(/^\s*[-•·]\s*/, '').trim();
-      }).filter(Boolean).slice(0, 5);
+      var pl = privateLines(reply, c), lines = pl.lines;
       for (var i = 0; i < lines.length; i++) {
         var m = parseNpcLine(lines[i], c), pk = null; if (!m) continue;
         if (m.kind === 'avchg') { if (!(await avdChange(c, m.text))) continue; m = { sender: 'system', text: c.name + '换了头像', time: hhmm(), d: stampD() }; }
@@ -29136,10 +29194,11 @@
         hist.push(m); adds.push(m);
         if (currentChatId === cid && currentScreen === 'chat') { if (m.kind === 'claim') markUserPacketOpenedDom(pk && pk.id); appendMsg(m, true); }
         noteArrival(cid);
-        if (i < lines.length - 1) await sleep(350);
+        if (i < lines.length - 1) await sleep(pre ? 90 : 350);   // 已经在对比小卡上看过了：快快地排上去
       }
       var mg = await histMerge(cid, snap, adds, opened);
       replyDone(cid, mg, adds.length);
+      if (pl.memo && !al) await memoPut(cid, pl.memo, histKey(adds.length ? adds[adds.length - 1] : snap[snap.length - 1]));   // 📝 TA 的备忘录（桌面小卡）
       if (!al) await bbRound(cid, snap, adds);          // 手机里的小黑板（§8k）：这个聊天最近的一来一回
       refreshInjection();
       if (!al) await appendFloorBubbles(cid, '与 ' + c.name + ' 的私聊', mg.end);
@@ -29160,24 +29219,96 @@
     if (!pendingChats().length) return askAgain(chatId);
     await flushAll(chatId);
   }
-  // 🔄 重roll：删掉最后一句{{user}}之后对方说的所有话，重新生成；正文只补写新一轮（水位线推到删完的位置）
+  // 🔄 重新回：删掉最后一句{{user}}之后对方说的所有话，换成新的一轮；正文只补写新一轮（水位线推到删完的位置）
+  // 12-12 Fan「重说新旧对比」：先只生成新的一轮，记录和正文都不动；拿到了盖一张对比小卡（rrAsk：原来的 / 新的，各画成小气泡）——
+  //   「用新的」＝照以前那条路（rrUse：unwriteReplies 擦掉正文里的旧回复 → 剪到最后一句{{user}} → 把这次拿到的回复写进去，replyPrivate / replyGroup 的 ro.text），不再找 AI；
+  //   「留原来的」＝新的丢掉，什么都不动。没拿到（出错 / 回了个空）：说一句，原来的回复不动。等的时候又攒了话 / 来了新消息：这一版对不上了，不用
+  var _rr = null;   // { cid, isG, text, cut, key, len }：对比小卡上挂着的那一份（只在这一页里，刷新就算留原来的）
   async function rerollLast(chatId, isGroup) {
     if (generating) return;
     var hist = getHistory(chatId), cut = -1;
     for (var i = hist.length - 1; i >= 0; i--) { if (hist[i].sender === 'user') { cut = i; break; } }
     if (cut < 0 || cut === hist.length - 1) { appendMsg({ sender: 'system', text: '对方还没回过，先发一条吧' }); return; }
     if (lastRoundGame(hist)) { appendMsg({ sender: 'system', text: '最近这一轮是小游戏里的回话，游戏卡片上有自己的悔棋 / 再试一次' }); return; }
-    await unwriteReplies(chatId);                         // 已经写进正文的旧回复先擦掉（手机是正本、正文是誊抄本）
-    // 在写队列里拿最新的那一份剪（和以前一样剪到最后一句{{user}}、红包退回没领、正文水位线推到剪完的位置）
-    await updatePhone(function (p) {
-      var h = Array.isArray(p['h_' + chatId]) ? p['h_' + chatId] : [], k = -1;
-      for (var j = h.length - 1; j >= 0; j--) { if (h[j] && h[j].sender === 'user') { k = j; break; } }
-      if (k < 0) return;
-      h.forEach(function (m, idx) { if (idx <= k && m && m.sender === 'user' && m.kind === 'redpacket') m.opened = false; });
-      h = h.slice(0, k + 1); p['h_' + chatId] = h; p['f_' + chatId] = h.length;
+    var g = isGroup ? findGroup(chatId.slice(2)) : null, al = isGroup ? null : altOf(chatId), c = isGroup ? null : al ? al.c : findContact(chatId);
+    if (isGroup ? !g : !c) return;
+    // 给 AI 看的是剪完的样子（和以前一样：到最后一句{{user}}为止，{{user}}的红包算没领）
+    var base = hist.slice(0, cut + 1).map(function (m) { var x = Object.assign({}, m); if (x.sender === 'user' && x.kind === 'redpacket') x.opened = false; return x; });
+    var key = histKey(hist[cut]), len = hist.length, text = '';
+    rrClose();
+    setBusy(true);
+    if (viewing(chatId)) showTyping();
+    try {
+      try { await ensureCards(isGroup ? cardPeopleOf(chatId) : [c], chatId); } catch (eC) { console.log('[狸猫机] 读人物设定出错，照常回', eC); }
+      text = isGroup ? await generateGroup(g, base) : await privateGen(chatId, base);
+    } catch (e) { console.log('[狸猫机] 重新回没拿到新的', e); text = ''; }
+    hideTyping(); setBusy(false);
+    var prev = text ? rrPreview(chatId, isGroup, text, base) : [];
+    if (!prev.length) { phoneToast('warning', (isGroup ? '群里' : c.name) + '这次没回出新的，原来的还在', phoneName()); return; }
+    if (rrStale(chatId, cut, key, len)) { phoneToast('info', '等的时候聊天里有了新消息，这次重新回的先不用了', phoneName()); return; }
+    _rr = { cid: chatId, isG: isGroup, text: text, cut: cut, key: key, len: len, old: hist.slice(cut + 1), prev: prev };
+    if (viewing(chatId)) rrAsk();
+    else phoneToast('info', '重新回好了，回到' + (isGroup ? '群「' + g.name + '」' : '和' + c.name + '的聊天') + '里挑一版', phoneName());   // 等的时候走开了：回到那个聊天再盖上（showScreen）
+  }
+  // 拿到以后到点「用新的」之间，这个聊天变了没有（攒了话、来了新消息、领了红包、删了几条…）
+  function rrStale(chatId, cut, key, len) { var h = getHistory(chatId); return h.length !== len || histKey(h[cut]) !== key || pendingCount(chatId) > 0; }
+  // 新的一轮画成什么样（不换头像、不领红包、不存备忘：这些等「用新的」时 replyPrivate / replyGroup 照常做）
+  function rrPreview(chatId, isGroup, text, base) {
+    var out = [], h = base.map(function (m) { return Object.assign({}, m); }), rows;
+    if (isGroup) rows = groupLines(text, findGroup(chatId.slice(2))).rows;
+    else { var al = altOf(chatId), c = al ? al.c : findContact(chatId); rows = privateLines(text, c).lines.map(function (l) { return { c: c, body: l }; }); }
+    rows.forEach(function (r) {
+      var m = parseNpcLine(r.body, r.c); if (!m) return;
+      if (m.kind === 'avchg') { out.push({ sender: 'system', text: r.c.name + '换了头像' }); return; }
+      if (m.kind === 'claim' && !claimLastUserPacket(h)) return;
+      out.push(m);
     });
-    renderMessages(chatId);
-    if (isGroup) await replyGroup(chatId.slice(2)); else await replyPrivate(chatId);
+    return isGroup ? out.slice(0, 12) : out;
+  }
+  // 对比小卡：盖在手机屏幕上（.tk-xask 那套底部小卡），上面「原来的」、下面「新的」，各是一小段聊天（跟着气泡皮肤）；底下两个按钮。点小卡外面不算选。
+  //   换到别的页就先收起来（rrHide，那一份还留着），回到这个聊天再盖上；换聊天 / 这个聊天变了才算留原来的
+  function rrAsk() {
+    var sc = DOC.querySelector('#' + NS + '-panel .tk-screen'); if (!sc || !_rr) return;
+    if (rrStale(_rr.cid, _rr.cut, _rr.key, _rr.len)) { rrClose(); phoneToast('info', '聊天里有了新消息，这次重新回的先不用了', phoneName()); return; }
+    rrHide();
+    var old = _rr.old || [], prev = _rr.prev || [];
+    // 和聊天里同一个画法（msgHtml）；拿掉 data-mid / data-hk，别和聊天里那几条认混（多选、撤回、领红包都按它们找）
+    var col = function (list) { return list.map(function (m) { return m.sender === 'system' ? '<div class="tk-sys"><span>' + esc(m.text || '') + '</span></div>' : msgHtml(m).replace(/ data-(?:mid|hk|rp)="[^"]*"/g, ''); }).join(''); };
+    var box = DOC.createElement('div'); box.className = 'tk-xask tk-rr'; box.id = NS + '-rr';
+    box.innerHTML = '<div class="tk-xask-card" role="dialog" aria-modal="true" aria-label="重新回好了，用哪一版？">' +
+      '<div class="tk-xask-top"><b>重新回好了，用哪一版？</b></div>' +
+      '<div class="tk-rr-lab">原来的</div><div class="tk-chat tk-rr-v" data-v="old">' + col(old) + '</div>' +
+      '<div class="tk-rr-lab new">新的</div><div class="tk-chat tk-rr-v" data-v="new">' + col(prev) + '</div>' +
+      '<div class="tk-xask-b tk-rr-b"><button type="button" class="tk-btn" data-k="old">留原来的</button><button type="button" class="tk-btn pri" data-k="new">用新的</button></div></div>';
+    box.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      var b = ev.target && ev.target.closest ? ev.target.closest('[data-k]') : null; if (!b) return;
+      if (b.getAttribute('data-k') === 'new') rrUse(); else rrClose();
+    });
+    sc.appendChild(box);                                  // 长的那一段从第一句看起（框里能滑）
+    try { box.querySelector('[data-k="new"]').focus({ preventScroll: true }); } catch (e) {}
+  }
+  function rrHide() { var o = DOC.getElementById(NS + '-rr'); if (o && o.parentNode) o.parentNode.removeChild(o); }
+  // 留原来的（新拿到的那份丢掉）
+  function rrClose() { _rr = null; rrHide(); }
+  async function rrUse() {
+    var r = _rr; rrClose(); if (!r) return;
+    if (generating) { phoneToast('info', '等 TA 回完再换', phoneName()); return; }
+    if (rrStale(r.cid, r.cut, r.key, r.len)) { phoneToast('info', '聊天里有了新消息，这次重新回的先不用了', phoneName()); return; }
+    setBusy(true);
+    try {
+      await unwriteReplies(r.cid);                        // 已经写进正文的旧回复先擦掉（手机是正本、正文是誊抄本）
+      // 在写队列里拿最新的那一份剪（和以前一样剪到最后一句{{user}}、红包退回没领、正文水位线推到剪完的位置）
+      await updatePhone(function (p) {
+        var h = Array.isArray(p['h_' + r.cid]) ? p['h_' + r.cid] : [], k = -1;
+        for (var j = h.length - 1; j >= 0; j--) { if (h[j] && h[j].sender === 'user') { k = j; break; } }
+        if (k < 0) return;
+        h.forEach(function (m, idx) { if (idx <= k && m && m.sender === 'user' && m.kind === 'redpacket') m.opened = false; });
+        h = h.slice(0, k + 1); p['h_' + r.cid] = h; p['f_' + r.cid] = h.length;
+      });
+      if (viewing(r.cid)) renderMessages(r.cid);
+    } catch (e) { console.log('[狸猫机] 换成新的那一版时出错', e); setBusy(false); return; }
+    if (r.isG) await replyGroup(r.cid.slice(2), { text: r.text, noBuild: true }); else await replyPrivate(r.cid, { text: r.text, noBuild: true });   // 它们自己收尾（setBusy(false)）
   }
   // ↩ 撤回自己的一条：没发出去的 = 删掉 + 原话回输入框；已经发出去的 = 变成「撤回了一条消息」，对方只知道你撤回、不知道内容
   async function recallMsg(chatId, mid) {
@@ -29524,40 +29655,52 @@
     }
     return hit;
   }
-  async function replyGroup(gid) {
-    var g = findGroup(gid), chatId = 'g_' + gid;
+  // 群的回复 → rows [{ c: 说话的人, body: 那句话 }]（「名字：话」一行一条；回的时候收够 12 条为止，这里先认 24 行）；📝 [备忘|…] 拿出来按人收进 memos（通讯录里的人才收）
+  function groupLines(reply, g) {
+    var out = [], memos = {}, lines = String(reply || '').split('\n');
+    for (var i = 0; i < lines.length && out.length < 24; i++) {
+      var line = lines[i].replace(/^\s*[-•·]\s*/, '').trim(); if (!line) continue;
+      var k = line.search(/[:：]/); if (k <= 0 || k > 40) continue;
+      var name = line.substring(0, k).replace(/[\[\]【】*]/g, '').trim(), body = line.substring(k + 1).replace(/^\*\*\s*/, '').trim();   // **名字**： / **名字：** 粗体也认
+      if (!name || !body) continue;
+      var c = groupSpeaker(g, name);
+      if (!c) {
+        if (!g.open || name.length > 8 || name === userName() || /^(我|user)$/i.test(name)) continue;
+        if (!/[一-鿿]/.test(name) || JUNK_LINE.test(line)) continue;   // 纯英文"名字"多半是预设的状态字段（atmosphere:/costume:），不是群友
+        c = { id: 'npc_' + name, name: name, avatar: '', theme: '#8a7d70' };   // 开放群里的路人
+      }
+      var mt = memoTake([body]); if (mt.memo && findContact(c.id)) memos[c.id] = mt.memo;
+      body = mt.lines[0] || ''; if (!body) continue;
+      out.push({ c: c, body: body });
+    }
+    return { rows: out, memos: memos };
+  }
+  // ro.text：这一轮的回复已经拿到了（↻ 重新回里点了「用新的」，12-12）——不再找 AI，照这段写进去；ro.noBuild：不读人物设定
+  async function replyGroup(gid, ro) {
+    var g = findGroup(gid), chatId = 'g_' + gid, pre = ro && ro.text != null;
     setBusy(true);
-    try { await ensureCards(cardPeopleOf(chatId), chatId); } catch (eC) { console.log('[狸猫机] 读人物设定出错，照常回', eC); }
+    try { if (!(ro && ro.noBuild)) await ensureCards(cardPeopleOf(chatId), chatId); } catch (eC) { console.log('[狸猫机] 读人物设定出错，照常回', eC); }
     var hist = await histSnap(chatId), snap = hist.slice(), adds = [], opened = [];
     if (viewing(chatId)) showTyping();
     try {
-      var reply = await generateGroup(g, hist);
+      var reply = pre ? String(ro.text) : await generateGroup(g, hist);
       typingAnchor();
-      var got = 0;
-      var lines = reply.split('\n');
-      for (var i = 0; i < lines.length && got < 12; i++) {
-        var line = lines[i].replace(/^\s*[-•·]\s*/, '').trim(); if (!line) continue;
-        var k = line.search(/[:：]/); if (k <= 0 || k > 40) continue;
-        var name = line.substring(0, k).replace(/[\[\]【】*]/g, '').trim(), body = line.substring(k + 1).replace(/^\*\*\s*/, '').trim();   // **名字**： / **名字：** 粗体也认
-        if (!name || !body) continue;
-        var c = groupSpeaker(g, name);
-        if (!c) {
-          if (!g.open || name.length > 8 || name === userName() || /^(我|user)$/i.test(name)) continue;
-          if (!/[一-鿿]/.test(name) || JUNK_LINE.test(line)) continue;   // 纯英文"名字"多半是预设的状态字段（atmosphere:/costume:），不是群友
-          c = { id: 'npc_' + name, name: name, avatar: '', theme: '#8a7d70' };   // 开放群里的路人
-        }
-        var m = parseNpcLine(body, c), pk = null; if (!m) continue;
+      var got = 0, gl = groupLines(reply, g);
+      for (var i = 0; i < gl.rows.length && got < 12; i++) {
+        var c = gl.rows[i].c, m = parseNpcLine(gl.rows[i].body, c), pk = null; if (!m) continue;
         if (m.kind === 'claim' && !(pk = claimLastUserPacket(hist))) continue;
         if (pk && pk.id) opened.push(pk.id);
         if (m.kind === 'redpacket') m.id = 'n' + Date.now() + i;
         hist.push(m); adds.push(m);
         if (currentChatId === gid && currentScreen === 'group') { if (m.kind === 'claim') markUserPacketOpenedDom(pk && pk.id); appendMsg(m, true); }
         noteArrival(chatId); got++;
-        await sleep(420);
+        await sleep(pre ? 90 : 420);
       }
       if (!got && viewing(chatId)) appendMsg({ sender: 'system', text: '群里没人接话，再发一条试试' }, true);
       var mg = await histMerge(chatId, snap, adds, opened);
       replyDone(chatId, mg, adds.length);
+      var mk = histKey(adds.length ? adds[adds.length - 1] : snap[snap.length - 1]);
+      for (var mid in gl.memos) await memoPut(mid, gl.memos[mid], mk);   // 📝 群里也有人顺手记了一笔：记在 TA 名下
       await bbRound(chatId, snap, adds);
       refreshInjection();
       await appendFloorBubbles(chatId, '群聊「' + g.name + '」', mg.end);
@@ -29604,11 +29747,173 @@
     '- 可以发红包：单独一行写 (红包+金额|留言)，例如 (红包+52|拿去买奶茶)，金额 1～200 的整数；符合人设和情境才发，别滥发\n' +
     '- 可以发语音：单独一行写 (语音|要说的话)，语音里的话要像嘴上说的，可以更随意\n' +
     '- 可以发照片：单独一行写 (照片|照片上的画面)，用文字把拍到的东西写出来；{{user}}要照片、或者想给{{user}}看点什么时就发\n' +
-    '- {{user}}发了红包而你想收：单独一行写 (领取红包)\n';
+    '- {{user}}发了红包而你想收：单独一行写 (领取红包)\n' +
+    '- 可以发位置：单独一行写 [位置|地点|离{{user}}多远]，例如 [位置|楼下便利店|35m]，不清楚多远就只写 [位置|地点]；约{{user}}见面、{{user}}问你在哪、想让{{user}}来找你的时候就发\n';
+  // ─── 📍 位置（12-12 Fan）：TA 写 [位置|地点|离{{user}}多远]（距离可以不写）；聊天记录里写成「[位置] 地点（离你 35m）」，照着学的那种也认 ───
+  //   消息 { kind:'loc', text: 地点（≤24 字）, dist: '35m'（可空） }；聊天里画成一张小地图卡（locBubHtml），给 AI 看 / 写进正文是 msgToText 那一行
+  //   方括号的里面可以有圆括号（[位置|星巴克（国贸店）|200m]），圆括号的就不行
+  var LOC_RE1 = /^[\[【［]\s*(?:位置|定位|共享位置)\s*[|｜:：]\s*([^|｜\]】］]{1,40}?)\s*(?:[|｜]\s*([^|｜\]】］]{0,24}?)\s*)?[\]】］]$/;
+  var LOC_RE1B = /^[(（]\s*(?:位置|定位|共享位置)\s*[|｜:：]\s*([^|｜)）]{1,40}?)\s*(?:[|｜]\s*([^|｜)）]{0,24}?)\s*)?[)）]$/;
+  var LOC_RE2 = /^[\[【［]\s*(?:位置|定位)\s*[\]】］]\s*(.{1,40}?)\s*(?:[（(]\s*(?:离你|距离你?|离)\s*(.{1,20}?)\s*[）)])?$/;
+  // 距离：「离你 35 米」「1.2公里」「35」都收成短短一截（「35m」「1.2km」「步行5分钟」）；认不出就不写
+  function locDist(s) {
+    var t = String(s || '').replace(/^\s*(?:离|距离)?\s*(?:你|{{user}}|对方)?\s*(?:大概|大约|约)?\s*/, '').replace(/\s+/g, '').replace(/米$/, 'm').replace(/公里$|千米$/, 'km');
+    if (/^\d+(?:\.\d+)?$/.test(t)) t += 'm';
+    return t.slice(0, 12);
+  }
+  function locLine(line, c) {
+    var s = String(line || '').trim(), m = s.match(LOC_RE1) || s.match(LOC_RE1B) || s.match(LOC_RE2); if (!m) return null;
+    var place = cleanText(m[1], 24); if (!place) return null;
+    var o = { kind: 'loc', text: place }, d = locDist(m[2]); if (d) o.dist = d;
+    if (c) { o.sender = c.id; o.senderName = c.name; o.avatar = msgAv(c.avatar); o.time = hhmm(); o.d = stampD(); }
+    return o;
+  }
+  // ─── 📝 TA 的备忘录（12-12 Fan，桌面上那张小卡）：私聊里隔几轮，TA 在回复最后另起一行写 [备忘|一句话]——TA 记在自己手机备忘录里的，不是发给{{user}}的。
+  //   这一行从回复里拿出来（不成气泡、不进聊天记录、不写进正文、不回给 AI），按人存最新的一条：phoneData().memo[联系人 id] = { t, time, d, at, k }
+  //   （k＝那一轮最后一句的 histKey：数从那以后又聊了几轮，够 MEMO_GAP 轮才在提示词里再提一句）。不多找 AI，跟着本来就要发的私聊请求一起回来
+  //   方括号 / 【】 里面可以有圆括号（[备忘|又输了（第三次）]）；整行只写「备忘|…」的也认
+  var MEMO_RE = /\[\s*备忘录?\s*[|｜:：]\s*([^\]\n]{1,80}?)\s*\]|【\s*备忘录?\s*[|｜:：]\s*([^】\n]{1,80}?)\s*】|［\s*备忘录?\s*[|｜:：]\s*([^］\n]{1,80}?)\s*］|[(（]\s*备忘录?\s*[|｜:：]\s*([^)）\n]{1,80}?)\s*[)）]|^\s*备忘录?\s*[|｜]\s*(.{1,80})$/;
+  var MEMO_GAP = 3;
+  // 一组行里把 [备忘|…] 拿出来：返回 { lines: 剩下的行, memo: 最后一条备忘（没有是 ''） }；写在一句话末尾的也剥下来，那句话照常
+  function memoTake(lines) {
+    var memo = '', out = [];
+    (lines || []).forEach(function (l) {
+      var s = String(l || ''), m, n = 0;
+      while (n++ < 4 && (m = s.match(MEMO_RE))) { var t = cleanText(m[1] || m[2] || m[3] || m[4] || m[5], 40).replace(/^[「『“"]+|[」』”"]+$/g, ''); if (t) memo = t; s = (s.slice(0, m.index) + s.slice(m.index + m[0].length)).trim(); }
+      if (s) out.push(s);
+    });
+    return { lines: out, memo: memo };
+  }
+  function memoOf(cid) { var mm = phoneData().memo; return mm && typeof mm === 'object' && mm[cid] && mm[cid].t ? mm[cid] : null; }
+  // 这一轮要不要在提示词里提备忘录：还没记过、或者上一条记下以后{{user}}又开口了 MEMO_GAP 轮（找不到那一句＝记录剪过 / 清过，也算）
+  function memoDue(cid, hist) {
+    var mo = memoOf(cid); if (!mo || !mo.k) return true;
+    var n = 0;
+    for (var i = (hist || []).length - 1; i >= 0; i--) {
+      var m = hist[i]; if (!m) continue;
+      if (histKey(m) === mo.k) return n >= MEMO_GAP;
+      if (m.sender === 'user' && !m.g && (i === 0 || !hist[i - 1] || hist[i - 1].sender !== 'user')) n++;
+    }
+    return true;
+  }
+  function memoPut(cid, text, k) {
+    if (!cid || !text) return Promise.resolve();
+    return updatePhone(function (p) {
+      if (!p.memo || typeof p.memo !== 'object' || Array.isArray(p.memo)) p.memo = {};
+      p.memo[cid] = { t: String(text).slice(0, 40), time: hhmm(), d: stampD(), at: Date.now(), k: k || '' };
+    }).then(function () { try { deskMemoSync(); } catch (e) {} });
+  }
+  // 📍 位置的小地图（手绘的样子）：几条路、几块房子、一块绿地 / 一段河，正中一颗定位针。按地名挑样子：同一个地方每次画得一样，不同地方不一样
+  function locMapSvg(name) {
+    var s = nameHash(name || '·') || 7, rnd = function () { s = (Math.imul(s, 1103515245) + 12345) >>> 0; return ((s >>> 8) & 0xffff) / 0x10000; };
+    var R = function (a, b) { return Math.round(a + (b - a) * rnd()); }, W = 208, H = 92, h = '';
+    var road = function (d, w) { return '<path d="' + d + '" fill="none" stroke="#DCCFB8" stroke-width="' + (w + 2.6) + '" stroke-linecap="round"/><path d="' + d + '" fill="none" stroke="#FFFCF4" stroke-width="' + w + '" stroke-linecap="round"/>'; };
+    h += '<rect width="' + W + '" height="' + H + '" fill="#F4EEE2"/>';
+    for (var i = 0; i < 7; i++) h += '<rect x="' + R(0, W - 24) + '" y="' + R(0, H - 16) + '" width="' + R(14, 30) + '" height="' + R(9, 18) + '" rx="3" fill="#EAE0CF"/>';   // 房子
+    if (rnd() < 0.45) { var wy = rnd() < 0.5 ? R(6, 14) : R(H - 14, H - 6); h += '<path d="M-10 ' + wy + ' C 50 ' + (wy + R(-9, 9)) + ', 140 ' + (wy + R(-9, 9)) + ', ' + (W + 10) + ' ' + (wy + R(-5, 5)) + '" fill="none" stroke="#CBE1EF" stroke-width="12" stroke-linecap="round"/>'; }   // 河
+    if (rnd() < 0.75) {                                                                                       // 绿地 + 几棵树
+      var px = rnd() < 0.5 ? R(22, 58) : R(150, 186), py = rnd() < 0.5 ? R(18, 30) : R(60, 74), a = R(15, 22), b = R(10, 14);
+      h += '<path d="M' + (px - a) + ' ' + py + ' C ' + (px - a) + ' ' + (py - b - 3) + ', ' + (px + a - 4) + ' ' + (py - b) + ', ' + (px + a) + ' ' + (py - 2) + ' S ' + (px - 2) + ' ' + (py + b + 3) + ', ' + (px - a) + ' ' + py + 'Z" fill="#D5E7C4"/>';
+      for (var t = 0; t < 3; t++) h += '<circle cx="' + (px + R(-a + 6, a - 6)) + '" cy="' + (py + R(-b + 5, b - 5)) + '" r="' + R(2, 3) + '" fill="#B9D7A1"/>';
+    }
+    var y0 = R(30, 60), x0 = R(56, 150);
+    h += road('M-10 ' + y0 + ' C 60 ' + (y0 + R(-8, 8)) + ', 140 ' + (y0 + R(-8, 8)) + ', ' + (W + 10) + ' ' + (y0 + R(-6, 6)), 6.4);                 // 大路（横）
+    h += road('M' + x0 + ' -10 C ' + (x0 + R(-10, 10)) + ' 30, ' + (x0 + R(-10, 10)) + ' 62, ' + (x0 + R(-8, 8)) + ' ' + (H + 10), 5.6);           // 大路（竖）
+    var x1 = x0 < 104 ? R(150, 196) : R(12, 56);
+    h += road('M' + x1 + ' -10 C ' + (x1 + R(-14, 14)) + ' 34, ' + (x1 + R(-14, 14)) + ' 58, ' + (x1 + R(-20, 20)) + ' ' + (H + 10), 3.8);         // 小路
+    h += '<path d="M' + R(0, 40) + ' ' + R(68, 88) + ' Q ' + R(60, 140) + ' ' + R(56, 90) + ' ' + R(160, 208) + ' ' + R(70, 92) + '" fill="none" stroke="#C9B99D" stroke-width="1.2" stroke-dasharray="2.5 3" stroke-linecap="round"/>';   // 小径
+    // 定位针：针尖在 (104,52)，地上一圈淡淡的光晕
+    h += '<ellipse cx="104" cy="52.5" rx="11" ry="3.6" fill="rgba(240,86,91,.18)"/><ellipse cx="104" cy="52.4" rx="3.6" ry="1.3" fill="rgba(60,20,20,.25)"/>' +
+      '<path d="M104 52 C 100.6 47.6, 97 44, 97 39.6 A7 7 0 1 1 111 39.6 C 111 44, 107.4 47.6, 104 52 Z" fill="#F0565B" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/><circle cx="104" cy="39.4" r="2.7" fill="#fff"/>';
+    return '<svg class="tk-loc-map" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="xMidYMid slice" aria-hidden="true">' + h + '</svg>';
+  }
+  // 正文里那段聊天记录（§10 buildBubs）：「[位置] 地点（离你 35m）」那一句也画成小地图卡；字还是原样留在 aria-label 里
+  function locFloorBub(bb, text, me) {
+    var m = String(text || '').trim().match(/^\[位置\]\s*(.{1,40}?)\s*(?:（离你\s*(.{1,20}?)）)?$/); if (!m) return;
+    var sub = m[2] ? '离你 ' + m[2] : me ? '我的位置' : '位置';
+    bb.classList.add('tk-flloc'); bb.setAttribute('role', 'img'); bb.setAttribute('aria-label', String(text).trim());
+    bb.innerHTML = '<div class="tk-loc-t"><b>' + esc(m[1]) + '</b><span>' + esc(sub) + '</span></div>' + locMapSvg(m[1]);
+  }
+  function locBubHtml(m, me) {
+    var sub = m.dist ? '离你 ' + m.dist : me ? '我的位置' : (m.senderName ? m.senderName + '的位置' : 'TA 的位置');
+    return '<div class="tk-bub tk-skd loc" role="img" aria-label="' + esc('位置：' + (m.text || '') + (m.dist ? '，离你 ' + m.dist : '')) + '"><div class="tk-loc-t"><b>' + esc(m.text || '') + '</b><span>' + esc(sub) + '</span></div>' + locMapSvg(m.text) + '</div>';
+  }
+  // 📝 桌面上那张「TA 的备忘录」小卡：所有人里最近记下的那一条（人还在通讯录里的）；点了进和 TA 的私聊
+  function memoLatest() {
+    var mm = phoneData().memo, best = null;
+    if (!mm || typeof mm !== 'object') return null;
+    Object.keys(mm).forEach(function (id) {
+      var o = mm[id], c = o && o.t ? findContact(id) : null; if (!c) return;
+      if (!best || (o.at || 0) > (best.o.at || 0)) best = { id: id, c: c, o: o };
+    });
+    return best;
+  }
+  function memoWhen(o) { var today = stampD(); return (o.d && o.d !== today ? String(o.d).replace(/^(\d+)月(\d+)日$/, '$1/$2') + ' ' : '') + (o.time || ''); }
+  var MEMO_IC = '<svg viewBox="0 0 12 12" aria-hidden="true"><rect x="1.6" y="1" width="8.8" height="10" rx="2" fill="#FFF8E2"/><path d="M1.6 3.2a2 2 0 0 1 2-2.2h4.8a2 2 0 0 1 2 2.2v.9H1.6z" fill="#FFC53D"/><path d="M3.6 6.4h4.8M3.6 8.4h3.2" stroke="#C99A2E" stroke-width=".95" stroke-linecap="round"/></svg>';
+  function deskMemoHtml() {
+    var b = memoLatest(); if (!b) return '';
+    var when = memoWhen(b.o);
+    return '<div class="tk-dmemo" id="' + NS + '-dmemo" role="button" tabindex="0" data-cid="' + esc(b.id) + '" aria-label="' + esc(b.c.name + '的备忘录：' + b.o.t + '。点开和 TA 的聊天') + '">' +
+      maHtml(b.c, false) + '<span class="tk-dmemo-m"><small><i>' + MEMO_IC + '</i>' + esc(b.c.name) + '的备忘录</small><b>' + esc(b.o.t) + '</b></span>' + (when ? '<em>' + esc(when) + '</em>' : '') + '</div>';
+  }
+  function deskMemoBind() {
+    var el = $('dmemo'); if (!el) return;
+    var go = function () {
+      if (_deskEdit || Date.now() < _deskTapEat) return;          // 排列模式里点它＝点空白处（桌面自己会退出排列）
+      var id = el.getAttribute('data-cid'); if (id && findContact(id)) showScreen('chat', id);
+    };
+    el.addEventListener('click', go);
+    el.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
+  }
+  // 桌面开着时有了新的一条（或者清掉了）：只换这一张，不重画整个桌面（排列模式、拖到一半都不打断）
+  function deskMemoSync() {
+    if (currentScreen !== 'desk') return;
+    var desk = $('desk'); if (!desk) return;
+    var old = $('dmemo'), html = deskMemoHtml();
+    if (old) old.parentNode.removeChild(old);
+    if (html) { var ck = desk.querySelector('.tk-dclock'); if (ck) { ck.insertAdjacentHTML('afterend', html); deskMemoBind(); } }
+  }
+  APP_CSS.push(
+    // 📍 位置卡（12-12）：白底小卡，上面地名 + 一行灰字（离你多远 / 谁的位置），下面小地图；不挂气泡皮肤（tk-skd），每套皮肤里都一个样子
+    P + ' .tk-bub.loc{width:208px;max-width:100%;box-sizing:border-box;padding:0!important;border-radius:10px!important;background:#fff!important;color:#191919!important;border:1px solid rgba(0,0,0,.07);box-shadow:0 1px 4px rgba(0,0,0,.06)!important;overflow:hidden;text-align:left}',
+    P + ' .tk-bub.loc::before,' + P + ' .tk-bub.loc::after{content:none!important}',
+    P + ' .tk-loc-t{display:flex;flex-direction:column;gap:2px;padding:8px 11px 7px}',
+    P + ' .tk-loc-t b{font-size:13.5px;line-height:1.35;font-weight:600;color:#191919;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    P + ' .tk-loc-t span{font-size:11px;line-height:1.3;color:#8a8a8a}',
+    P + ' .tk-loc-map{display:block;width:100%;height:84px;border-top:1px solid rgba(0,0,0,.05)}',
+    P + ' .tk-more .tk-go.lc{background:linear-gradient(135deg,#86D0AA,#41A77B)}',
+    // ＋ 里的页签多到六个（红包 / 语音 / 照片 / 位置 / 玩游戏 / 通话）：还是一行，字小一号、挨得紧一点
+    P + ' .tk-more .tk-tabs:has(>.tk-tab:nth-child(6)){gap:4px}',
+    P + ' .tk-more .tk-tabs:has(>.tk-tab:nth-child(6))>.tk-tab{flex:1 1 auto;gap:2px;padding:0 2px;font-size:11.5px;letter-spacing:-.02em}',   // 按字多少分宽度：「玩游戏」多一个字
+    // 📝 桌面上的「TA 的备忘录」：和日期那颗胶囊一样的珍珠毛玻璃，左边 TA 的头像，中间一行小字 + 那句话，右上角什么时候记的
+    P + ' .tk-dmemo{flex:none;display:flex;align-items:center;gap:10px;margin:-6px 4px 12px;padding:9px 12px 9px 9px;border-radius:18px;cursor:pointer;color:#fff;text-align:left;-webkit-tap-highlight-color:transparent;outline:none;user-select:none;' +
+      'background:linear-gradient(135deg,rgba(255,252,248,.30),rgba(255,226,236,.20));border:1px solid rgba(255,255,255,.5);box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 6px 18px rgba(50,20,50,.16);' +
+      'text-shadow:0 1px 2px rgba(60,24,60,.35);-webkit-backdrop-filter:blur(14px) saturate(1.4);backdrop-filter:blur(14px) saturate(1.4);transition:transform .16s}',
+    P + ' .tk-dmemo:active{transform:scale(.97)}', P + ' .tk-dmemo:focus-visible{outline:2px solid #fff;outline-offset:2px}',
+    P + ' .tk-dmemo>.tk-ma{width:36px;height:36px;border-radius:50%;flex:none;background-color:rgba(255,255,255,.28);background-size:cover;background-position:center;box-shadow:0 0 0 1.5px rgba(255,255,255,.75),0 2px 6px rgba(40,16,48,.25);text-shadow:none}',
+    P + ' .tk-dmemo>.tk-ma.ini{font-size:15px}',
+    P + ' .tk-dmemo-m{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}',
+    P + ' .tk-dmemo-m small{display:flex;align-items:center;gap:4px;font-size:10.5px;font-weight:500;letter-spacing:.04em;opacity:.9}',
+    P + ' .tk-dmemo-m small i{display:block;width:12px;height:12px;flex:none}', P + ' .tk-dmemo-m small svg{display:block;width:12px;height:12px}',
+    P + ' .tk-dmemo-m b{font-size:13px;font-weight:600;line-height:1.4;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;word-break:break-word}',
+    P + ' .tk-dmemo>em{flex:none;align-self:flex-start;margin-top:1px;font-style:normal;font-size:10.5px;opacity:.82;font-variant-numeric:tabular-nums}',
+    '@supports not ((-webkit-backdrop-filter:blur(1px)) or (backdrop-filter:blur(1px))){' + P + ' .tk-dmemo{background:rgba(70,40,70,.35)}}',
+    '@media (prefers-reduced-motion:reduce){' + P + ' .tk-dmemo{transition:none}}',
+    // ↻ 重新回的对比小卡：上「原来的」下「新的」，各是一小段聊天（带着这个聊天的皮肤，缩小一点）；按钮并排
+    P + ' .tk-rr .tk-xask-card{max-height:calc(100% - 24px);gap:7px}',
+    P + ' .tk-rr-lab{font-size:11px;font-weight:600;letter-spacing:.08em;color:var(--ink3);margin:2px 4px -3px}',
+    P + ' .tk-rr-lab.new{color:var(--sky)}',
+    P + ' .tk-rr .tk-chat.tk-rr-v{flex:0 1 auto;min-height:40px;max-height:200px;overflow-y:auto;border-radius:14px;border:1px solid var(--line);zoom:.86;padding:10px 12px}',
+    P + ' .tk-rr .tk-chat.tk-rr-v[data-v="new"]{border-color:var(--sky);box-shadow:0 0 0 2px var(--sky-soft)}',
+    P + ' .tk-rr-v .tk-redo{display:none}',
+    P + ' .tk-xask-b.tk-rr-b{flex-direction:row;gap:8px}', P + ' .tk-xask-b.tk-rr-b .tk-btn{flex:1;width:auto;min-width:0}'
+  );
   // 对方输出的一行 → 消息对象（识别红包/语音/领取，其余当文字）
   function parseNpcLine(line, c) {
     var m, q = rqTake(line, c);
     if (q) { var r = parseNpcLine(q.rest, c); if (r && !r.kind) r.qto = q.rq; return r; }   // 引用回复：TA 照着聊天记录也写了「（回复X的「…」）」开头
+    if (MEMO_RE.test(line)) { line = memoTake([line]).lines[0] || ''; if (!line) return null; }   // 📝 备忘（memoTake 没先拿走的，比如别的 app 收的回复）：剥掉，不成气泡
+    if ((m = locLine(line, c))) return m;   // 📍 位置
     if ((m = line.match(/^\(?\s*红包\s*\+?\s*(\d+(?:\.\d+)?)\s*(?:[|｜:：]\s*(.*?))?\s*\)?$/)) ||
         (m = line.match(/^\[\s*红包\s*[|｜]\s*(\d+(?:\.\d+)?)\s*(?:[|｜]\s*(.*?))?\s*\]$/))) {
       return { sender: c.id, senderName: c.name, avatar: msgAv(c.avatar), kind: 'redpacket', amount: Math.min(200, Math.max(0.01, Math.round(parseFloat(m[1]) * 100) / 100)), note: (m[2] || '恭喜发财').slice(0, 20), opened: false, text: '', time: hhmm(), d: stampD() };
@@ -30144,6 +30449,8 @@
       '- 想发表情包时单独一行写 <bqb>表情包名</bqb>，可选：' + stickerHint(30, ctx + '\n' + chatText) + '\n' +
       RICH_RULES + voiceNudge(c.name, '', c.id) + (typeof vcLangRule === 'function' ? vcLangRule(c.id, c.name, false) : '') +
       (avdWants(c) && _avd.st === 'ok' ? '- ' + c.name + '很少换头像。只有心情、处境或和{{user}}的关系有大变化时（在一起了、分手、吵架、换了工作、过节……），才可以另起一行写：(换头像|新头像是什么样，一句话，照' + c.name + '的性格、年龄、身份和此刻的心情想)\n' : '') +   // 12-11 TA 自己换头像（avdChange）
+      // 📝 TA 的备忘录（12-12，桌面小卡）：上一条记下以后又聊了 MEMO_GAP 轮才提一次，所以是隔几轮一条
+      (memoDue(c.id, hist) ? '- ' + c.name + '手机里有个备忘录，平时随手记点东西。这一轮' + c.name + '要是想记一笔，就在最后另起一行写 [备忘|一句话]：这是' + c.name + '记给自己看的，{{user}}在聊天里看不到；25 个字以内，用' + c.name + '自己的口气，俏皮一点，或者不经意露出一点心思，比如 [备忘|如何辨认某只狗的坏主意]、[备忘|她说想去的那家店，周五前订位]\n' : '') +
       '- 不要角色名前缀、不要时间戳、不要旁白动作、不要括号里的心理描写\n' +
       '【务必直接输出消息，严禁在开头输出"好的"等废话。】';
     return await phoneGenerate(p, { watch: true, watchFrom: '和' + c.name + '私聊', feature: '私聊（' + c.name + '）', chat: c.id, images: await freshPics(hist) });
@@ -30176,7 +30483,7 @@
       '- 不必人人都说话，谁会接这句谁说；可以互相接梗、互相拆台' + (g.open ? '；名单外的人用「昵称：消息」也行' : '') + '\n' +
       '- 每条不超过 35 字，像真人在群里打字\n' +
       '- 想发表情包写「角色名：<bqb>表情包名</bqb>」，可选：' + stickerHint(20, ctx + '\n' + chatText) + '\n' +
-      '- 红包写「角色名：(红包+金额|留言)」，语音写「角色名：(语音|内容)」，照片写「角色名：(照片|照片上的画面)」，领{{user}}的红包写「角色名：(领取红包)」；只在合适时用\n' +
+      '- 红包写「角色名：(红包+金额|留言)」，语音写「角色名：(语音|内容)」，照片写「角色名：(照片|照片上的画面)」，位置写「角色名：[位置|地点|离{{user}}多远]」（多远可以不写），领{{user}}的红包写「角色名：(领取红包)」；只在合适时用\n' +
       voiceNudge('群里的人', '「角色名：(语音|内容)」') + (typeof vcGroupLangRules === 'function' ? vcGroupLangRules(g.members) : '') +
       '- 不要生成{{user}}的消息，不要旁白，不要时间戳\n' +
       '【务必直接输出消息，严禁在开头输出"好的"等废话。】';
@@ -32232,7 +32539,7 @@
     INST.live = _live = true;
     phBtnShow(true);
     _story.id = -1; _storyMemo = {}; _wbCache = null; _author = null; _fp = fpFresh();   // 歇着的时候设置 / 卡都可能变了：按现在的重来
-    applyPeople(); currentScreen = homeScreen(); currentChatId = null;
+    applyPeople(); currentScreen = homeScreen(); currentChatId = null; _spotFresh = true; rrClose();   // 打开即聊（12-12）：醒来后第一次打开回到上次在的聊天；重新回的对比小卡不留
     mount(); applySkin(); applyOff(); startFloorObserver(); refreshInjection(); refreshSyncRule();
     setTimeout(syncOpening, 900);                                    // 开场白里写着的手机消息（§8b 正文穿插）：这一页没读过就读一遍
     try { if (typeof forumArm === 'function') forumArm(); } catch (e) {}   // 论坛重挂
@@ -32314,11 +32621,11 @@
       // 换聊天 / 换卡：全局脚本会一直活着跨卡，所以这张卡的设置、通讯录、世界书缓存都按新卡重来
       _story.id = -1; _storyMemo = {}; _wbCache = null; _author = null; _fp = fpFresh(); _wizTrip = null; _fenceRecs = []; _syncRetry = {};
       watchDisarm(); _wAd.gen = null; _wAd.loose = false;      // 采纳的那句是上一个聊天的：马上拿掉，等新聊天的存档读得到了再按它重挂
-      setOpen(false); currentChatId = null;
+      setOpen(false); currentChatId = null; rrClose();         // ↻ 重新回的对比小卡是上一个聊天的：留原来的
       clearTimeout(chatTimer);
       chatTimer = setTimeout(function () {
         if (!_live) return;
-        _author = null; applyPeople(); currentScreen = homeScreen();
+        _author = null; applyPeople(); currentScreen = homeScreen(); _spotFresh = true;   // 打开即聊（12-12）：换过来以后第一次打开，回到这张卡上次在的聊天
         ensureMounted(); placeBall(); applySkin(); applyOff(); refreshInjection(); refreshSyncRule(); watchArm();
         phElect('换了聊天');
         setTimeout(function () { if (_live) syncOpening(); }, 500);    // 开场白里写着的手机消息（§8b 正文穿插）：这一页没读过就读一遍
@@ -32557,7 +32864,14 @@
     '.tk-fl-quote .bd::before,.tk-fl-quote .bd::after{height:2px;background:none;border-top:1px solid rgba(168,134,90,.55);border-bottom:1px solid rgba(168,134,90,.55)}',
     '.tk-bubs-fold.tk-fl-quote>summary{border:3px double var(--fline);border-radius:14px;font-family:"Songti SC","STSong","Noto Serif SC","Source Han Serif SC","SimSun",serif}',
     /* 剪不掉的数据块（§8b）：原文不动，只在屏幕上藏起来 */
-    '.tk-inbox-hid{display:none!important}'
+    '.tk-inbox-hid{display:none!important}',
+    /* 📍 位置（12-12）：「[位置] 地点（离你 35m）」那一句画成和手机里一样的小地图卡（白底，不跟正文气泡的皮肤） */
+    '.tk-bubs .bb.tk-flloc,.tk-bubs .br.me .bb.tk-flloc{width:208px;max-width:100%;box-sizing:border-box;padding:0!important;border-radius:10px!important;background:#fff!important;color:#191919!important;border:1px solid rgba(0,0,0,.08)!important;border-image:none!important;box-shadow:0 1px 4px rgba(0,0,0,.06);overflow:hidden;text-align:left}',
+    '.tk-bubs .bb.tk-flloc::before,.tk-bubs .bb.tk-flloc::after{content:none!important}',
+    '.tk-bubs .tk-loc-t{display:flex;flex-direction:column;gap:2px;padding:8px 11px 7px}',
+    '.tk-bubs .tk-loc-t b{font-size:13.5px;line-height:1.35;font-weight:600;color:#191919;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    '.tk-bubs .tk-loc-t span{font-size:11px;line-height:1.3;color:#8a8a8a}',
+    '.tk-bubs .tk-loc-map{display:block;width:100%;height:84px;border-top:1px solid rgba(0,0,0,.05)}'
   ].join('\n');
 
   function parseBubs(text) {
@@ -32605,6 +32919,7 @@
         if (!isMe && row.who !== lastWho) { var nm = DOC.createElement('div'); nm.className = 'bn'; nm.textContent = row.who; if (ct && !fsk) nm.style.color = ct.theme; bw.appendChild(nm); }
         var bb = DOC.createElement('div'); bb.className = 'bb'; bb.textContent = row.text; if (typeof readFloorBub === 'function') { try { readFloorBub(bb, row.text); } catch (eR) {} }   // 阅读（§4o）：分享的那段书画成小卡
         if (typeof fdShareFloor === 'function') { try { fdShareFloor(bb, row.text); } catch (eF) {} }   // 信息流（12-11）：转发的帖子画成小卡
+        try { locFloorBub(bb, row.text, isMe); } catch (eL) {}   // 📍 位置（12-12）：小地图卡
         if (typeof albumFloorBub === 'function') { try { albumFloorBub(bb, row); } catch (eA) {} }   // 相册（§4a）：别人发来的照片能冲洗
         bw.appendChild(bb); line.appendChild(av); line.appendChild(bw); wrap.appendChild(line);
         lastWho = row.who;
@@ -34319,6 +34634,9 @@
       wizTrip: function () { return _wizTrip; }, deskLayout: function () { _author = null; return deskLayout(); }, deskLayoutFor: deskLayoutFor, orderCfgOf: orderCfgOf, playerOrder: playerOrder,
       deskEdit: function () { return _deskEdit; }, cardSnapshot: cardSnapshot, refusalReport: refusalReport, showRefusal: showRefusal, rfLogRead: rfLogRead, rfCopyText: rfCopyText,
       SCRIPT_REF: SCRIPT_REF, STICKER_REF: STICKER_REF, VERSION: VERSION,
+      // 12-12 一批：打开即聊 / 重新回新旧对比 / 位置 / TA 的备忘录
+      spotAll: spotAll, parseNpcLine: parseNpcLine, msgToText: msgToText, fenceRow: fenceRow, histText: histText, memoTake: memoTake, memoDue: memoDue, memoLatest: memoLatest,
+      privateLines: privateLines, groupLines: groupLines, rrState: function () { return _rr; }, rrClose: rrClose,
       // 只留一部手机
       inst: function () { return INST; }, phElect: phElect, phRank: phRank, phVerCmp: phVerCmp, isOpen: isOpen });
   } catch (e) {}
