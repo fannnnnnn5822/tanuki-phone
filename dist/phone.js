@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.22.30';
+  var VERSION = '1.22.31';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -2167,10 +2167,8 @@
   //   存过 appsOff 的卡不受影响（新 app 本来就会出现）。以后再加 app：老卡存 apps 的时候还没有它，就加进这张表
   // 12-04 加了 live（小狸Live，§8c：围观的角色搬出来单独做成 app）
   // 12-05 加了 fan（超话：粉丝待的地方，信息流那一套，apps_feed.fragment.js）
-  var APPS_ADDED_LATER = ['web', 'skit', 'tarot', 'peek', 'paw', 'boudoir', 'live', 'read', 'album', 'fan'];
-  // 默认不装的 app（12-12）：哪一层的 apps 单子里点亮过才有（设置里点亮、作者写进卡里）；没存过、只存过 appsOff 的都算关着。
-  //   link：好朋友 jackkang 的整台 LINK·OS（§4lk，成人向），Fan：默认藏着，设置里打开
-  var APPS_DEFAULT_OFF = ['link'];
+  // 12-12 加了 link（好朋友 jackkang 的整台 LINK·OS，§4lk；1.22.30 先是默认不装，Fan：「为什么默认不装啊 默认装上」）
+  var APPS_ADDED_LATER = ['web', 'skit', 'tarot', 'peek', 'paw', 'boudoir', 'live', 'read', 'album', 'fan', 'link'];
   // 12-02 拿掉了 SugarElite 购物（luxury，Fan：「不知道是什么不要了」）：不在这张表里，老设置里写着 luxury 的读进来时自己滤掉
   var APP_ORDER = ['chat', 'weibo', 'xhs', 'ins', 'forum', 'fan', 'swipe', 'food', 'news', 'web', 'paw', 'games', 'skins', 'toy', 'tarot', 'skit', 'peek', 'boudoir', 'read', 'live', 'album', 'link'];   // skins：小商城（气泡皮肤，apps_skins.fragment.js）；live：小狸Live（12-04，§8c）
   var APPS = {}, SCREENS = {}, APP_CSS = [];
@@ -2656,7 +2654,6 @@
     var offs = a.appsOff || [], had = a.apps || ['chat'];
     a.apps = APP_ORDER.filter(function (id) {
       if (id === 'chat') return true;
-      if (APPS_DEFAULT_OFF.indexOf(id) !== -1) return had.indexOf(id) !== -1 && offs.indexOf(id) === -1;
       if (hasOff) return offs.indexOf(id) === -1;
       if (hasApps) return had.indexOf(id) !== -1 || APPS_ADDED_LATER.indexOf(id) !== -1;
       return true;
@@ -27840,17 +27837,20 @@
   //  · 点开：第一次去他的公开仓库（github.com/fJForever/LINK-OS，main）拿整台手机的脚本 LINK-OS_全能小手机.js（约 6 MB，jsDelivr 三个域名轮着试），
   //    在这个脚本自己的页面里跑起来，然后合上狸猫机、打开他的手机。拿过一次，这次开着的页面里就一直在，再点图标直接打开；刷新 / 换页以后要再点才会再拿（浏览器有缓存，第二次快）。
   //    打开以后里面的一切都是他的：样子、设置、app、悬浮球、更新，我们不动。
-  //  · 只多做一件事：这台浏览器从没用过 LINK·OS（他存设置的 linkos_cfg_v1 不存在）时，先把他的主题设成「松石丝缎」，
+  //  · 只多做两件事：①这台浏览器从没用过 LINK·OS（他存设置的 linkos_cfg_v1 不存在）时，先把他的主题设成「松石丝缎」，
   //    开箱动画只在这套（和午夜丝绒）里放（Fan：「据说开箱动画绝美 一定要放进去」）。用过的人的设置不碰。
+  //    ②开箱只在这一页第一次打开时放、放 3 秒（Fan：「开箱动画太快了」「就第一次打开出现就可以了」「3秒很合适了」）：
+  //    载入前设 window.__LINK_OS_HOST_OPTS__（他 12-12 加的宿主开关，我们给他仓库加的；他那份没有这个开关时就照他原来的快档，不坏）。
   //  · 这个脚本卸载时（pagehide / unload，换卡、关页）把他的手机一起收掉（他的 __LINK_OS_HOST__.stop：拆面板、悬浮球、监听），不留没人管的界面。
   //  · 玩家自己另外装过 LINK·OS（页面上已经有他的手机、不是我们拿的）：不再拿第二份，提示点它自己的悬浮球。
-  //  · 默认不装（成人向）：宿主 APPS_DEFAULT_OFF 里有 'link'，设置 →「手机上装什么」点亮了才在桌面上。
+  //  · 和别的 app 一样默认装上（12-12 Fan：「为什么默认不装啊 默认装上」；1.22.30 那一版是默认不装）；老卡只存过 apps 单子的也补上（宿主 APPS_ADDED_LATER）。
   // ══════════════════════════════════════
   var LK_APP = 'LINK';                                   // 桌面上叫什么只改这一行
   var LK_REPO = 'fJForever/LINK-OS', LK_REF = 'main', LK_FILE = 'LINK-OS_全能小手机.js';
   var LK_HOSTS = ['testingcf.jsdelivr.net', 'fastly.jsdelivr.net', 'cdn.jsdelivr.net'];   // 和在线版加载器同一个顺序
   var LK_WAIT_MS = 90000;                                // 一个域名最多等多久（6 MB，慢网也够）
   var LK_CFG_KEY = 'linkos_cfg_v1';                      // 他存设置的那一项（只在不存在时写一次主题）
+  var LK_UNBOX_MS = 3000;                                // 第一次打开的开箱放多久
   var _lk = { st: '' };                                  // '' 没拿 / 'loading' 正在拿 / 'ok' 拿到了
   if (APP_ORDER.indexOf('link') === -1) APP_ORDER.push('link');
 
@@ -27913,6 +27913,7 @@
     _lk.st = 'loading';
     phoneToast('info', '正在打开 LINK，第一次要下载一会儿', LK_APP);
     lkFirstTheme();
+    try { window.__LINK_OS_HOST_OPTS__ = { unbox: 'first', unboxMs: LK_UNBOX_MS }; } catch (e) {}
     for (var h = 0; h < LK_HOSTS.length; h++) {
       var r = await lkLoad(h);
       if (r === 'ok') { _lk.st = 'ok'; lkShow(); return; }
