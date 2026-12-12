@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.22.36';
+  var VERSION = '1.22.37';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -1406,6 +1406,7 @@
     try { var vl = typeof voiceInjectionText === 'function' ? voiceInjectionText() : ''; if (vl) out += vl + '\n\n'; } catch (e) {}
     try { var tal = typeof tarotInjectionText === 'function' ? tarotInjectionText() : ''; if (tal) out += tal + '\n\n'; } catch (e) {}   // 塔罗（§4t）
     try { var bdl = typeof boudoirInjectionText === 'function' ? boudoirInjectionText() : ''; if (bdl) out += bdl + '\n\n'; } catch (e) {}   // 情趣衣橱（§4d）：穿着的那身，每轮都在，脱下就没有
+    try { var ptl = typeof petInjectionText === 'function' ? petInjectionText() : ''; if (ptl) out += ptl + '\n\n'; } catch (e) {}   // 一起养三花（§4pt）：有猫才有这一行背景
     try { uninjectPrompts([INJ_ID]); } catch (e) {}
     var alt = altInjText();   // 小号（1.21.11）：另起一段放在「{{user}}手机里的聊天记录」外面，不说是{{user}}
     if ((!out && !alt) || cfg.inject === false || phoneOff()) return;
@@ -2199,9 +2200,9 @@
   // 12-05 加了 fan（超话：粉丝待的地方，信息流那一套，apps_feed.fragment.js）
   // 12-12 加了 link（好朋友 jackkang 的整台 LINK·OS，§4lk；1.22.30 先是默认不装，Fan：「为什么默认不装啊 默认装上」）
   // 12-12 第二批加了 capsule（时光胶囊，§4cp）
-  var APPS_ADDED_LATER = ['web', 'skit', 'tarot', 'peek', 'paw', 'boudoir', 'live', 'read', 'album', 'fan', 'link', 'capsule'];
+  var APPS_ADDED_LATER = ['web', 'skit', 'tarot', 'peek', 'paw', 'boudoir', 'live', 'read', 'album', 'fan', 'link', 'capsule', 'pet'];
   // 12-02 拿掉了 SugarElite 购物（luxury，Fan：「不知道是什么不要了」）：不在这张表里，老设置里写着 luxury 的读进来时自己滤掉
-  var APP_ORDER = ['chat', 'weibo', 'xhs', 'ins', 'forum', 'fan', 'swipe', 'food', 'news', 'web', 'paw', 'games', 'skins', 'toy', 'tarot', 'capsule', 'skit', 'peek', 'boudoir', 'read', 'live', 'album', 'link'];   // capsule：时光胶囊（12-12 第二批，apps_capsule.fragment.js）；skins：小商城（气泡皮肤，apps_skins.fragment.js）；live：小狸Live（12-04，§8c）
+  var APP_ORDER = ['chat', 'weibo', 'xhs', 'ins', 'forum', 'fan', 'swipe', 'food', 'news', 'web', 'paw', 'games', 'skins', 'toy', 'tarot', 'capsule', 'pet', 'skit', 'peek', 'boudoir', 'read', 'live', 'album', 'link'];   // pet：一起养三花（12-12 第三批，apps_pet.fragment.js）；capsule：时光胶囊（12-12 第二批，apps_capsule.fragment.js）；skins：小商城（气泡皮肤，apps_skins.fragment.js）；live：小狸Live（12-04，§8c）
   var APPS = {}, SCREENS = {}, APP_CSS = [];
   function registerApp(def) { APPS[def.id] = def; }                 // {id, name|fn, color, icon(svg), open(), badge()?}
   function registerScreen(name, fn) { SCREENS[name] = fn; }          // showScreen(name, id) → fn(id)
@@ -3648,6 +3649,7 @@
     body().innerHTML = h;
     bindWizOffer();
     deskMemoBind();
+    if (typeof ptDeskMount === 'function') { try { ptDeskMount(); } catch (eP) { console.log('[狸猫机] 桌面上的猫没画上', eP); } }   // 一起养三花（§4pt）：坐在钟的右下角
     var desk = $('desk');
     desk.querySelectorAll('.tk-app').forEach(function (el) {
       var go = function () {
@@ -8971,6 +8973,7 @@
       '【这里会碰到的】' + a.crowd + '（这些只是举几个例子，不用从里面挑；照名单上每个人自己的生活、处境和最近发生的事来写）\n' +
       (cmOnly ? '' : '【' + a.postWord + '怎么写】' + w.post + '\n') +
       '【' + a.cmWord + '怎么写】' + w.comment + '\n' +
+      (typeof ptFeedHint === 'function' ? ptFeedHint(pid) : '') +   // 一起养三花（§4pt）：有猫才有这一行，TA 偶尔会发条晒猫的动态
       '【现在】剧情里的' + storyDateStr() + ' ' + hhmm() + '\n\n' +
       '【通讯录里的人（只有这些人会出现；各用各的口吻，名字照写）】\n' + (people.length ? people.join('\n') : '（通讯录是空的）') + '\n\n' +
       OMNI_RULES('每个人') + mmShutLine() +
@@ -8987,6 +8990,7 @@
       (cmOnly ? '' : '【' + a.postWord + '怎么写】' + w.post + '\n') +
       '【' + a.cmWord + '怎么写】' + w.comment + '\n' +
       fdMeLine(pid) +                                    // 12-03：她起了网名才有这一行
+      (typeof ptFeedHint === 'function' ? ptFeedHint(pid) : '') +   // 一起养三花（§4pt）：有猫才有这一行，TA 偶尔会发条晒猫的动态
       '【现在】剧情里的' + storyDateStr() + ' ' + hhmm() + '\n\n' +
       (people.length ? '【熟人（各用各的口吻；用本名发的，名字照写）】\n' + people.join('\n') + '\n' : '') +
       '【路人】' + a.name + '上的其他网友由你来起昵称，像这个平台上的人。\n\n' +
@@ -28901,6 +28905,940 @@
   );
   // <<< fragment:capsule
 
+  // >>> fragment:pet（源文件 apps_pet.fragment.js，改那边再合进来）
+  // ══════════════════════════════════════
+  //  §4pt  一起养三花（id: pet）——12-12 第三批（Fan：「我敲键盘他就敲键盘，我睡了它也打瞌睡，宠物成长也会解锁更多能力，比如刚开始还不会讲话」；只要一只三花，要很可爱）
+  //  · 领养：第一次打开＝纸箱里探出头的小三花 → 起个名字（8 个字以内，不填就叫团子）、「和谁一起养」（通讯录里挑；默认最近聊过的人）→「带它回家」。小黑板一行。
+  //  · 住在哪：桌面上（钟的右下角，坐在日期那一排）；私聊 / 群聊的输入框上沿（约 40px，坐在左边，表情包 / ＋ / 引用条开着时躲起来，聊天最底下多留一截空，不挡字和 ➤）。
+  //    打字时它也敲键盘（typing），两分钟没动静就打瞌睡（sleep），来了回复喵一声（meow → happy）。app 里一个开关「在聊天里陪我」（默认开，存 pet.chat＝0 是关）。
+  //  · 照顾：饿和心情按现实时间慢慢掉（12 小时没吃就饿：hungry 那张、图标上一个角标）。app 里「喂它」、点猫＝摸摸它；照顾记录「你 21:03 喂了团子」。
+  //  · 一起养的那个人也会喂（不多找 AI）：猫饿了的时候，TA 的私聊规矩里第 3、6、9…轮多一行，TA 可以在最后另起一行写 [喂猫]（宿主 privateLines → ptTake 拿出来，
+  //    不成气泡、不进记录、不写进正文；replyPrivate → ptReplyPut 收下）：喂上、记一笔「周言 18:20 喂了团子」、一句小提示。
+  //  · 长大：按「有人喂过的日子」数（现实的日子；剧情一下跳了 30 天以上也算进去）。0–6 天小奶猫：不会说话，只会「喵」「喵？」和表情；
+  //    满 7 天：第一句话是「猫嘴里的秘密」——一起养的人下一次私聊的请求里多一行，请 TA 另起一行写 [猫说|…]（小猫天真地说漏一件 TA 想{{user}}时偷偷做的事），
+  //    两轮没写、或者过了 36 小时，就用本地的句子；那一句带着「它第一次开口说话」冒出来。之后会说话：大多是本地的句子（时间、饿不饿、TA 的名字、小黑板上最近的事），
+  //    TA 那一行（猫饿了时）也可以顺手写 [猫说|…] 当它下一句。满 30 天：长大一点（图大一号、铃铛会闪），每天叼一件小东西——
+  //    一天一次，TA 的私聊请求里多一行请 TA 写 [猫礼物|东西|一句话来历]（从你们最近一起经历的事里来）；没来就用本地的（也尽量从小黑板长出来），收在「它叼来的东西」。
+  //  · 久别重逢：现实里 48 小时以上没打开手机，回来时猫不饿——这几天是 TA 在喂（照顾记录补一行「这 5 天周言喂了团子 10 次」，点开看每一次），会说话的猫跳出来说一句。
+  //  · 剧情一下跳了 30 天以上（剧情时钟）：记一行「在你离开的 1095 天里，周言一共喂了团子 2190 次。」，会说话的猫说一句。
+  //  · 深夜（现实 01:00–05:00）：桌面上的猫盖着 TA 的小毯子睡，一盏小夜灯，钟下面一行小字「团子睡得很香。周言睡前给它掖了掖小毯子……」（不劝人去睡）。
+  //  · 晒猫：有猫时，信息流刷新的请求里多一行背景（fdPromptHead 调 ptFeedHint）：TA 偶尔会发条晒猫的动态，提到{{user}}可以叫「它妈 / 它爸」（照{{persona}}看得出来才叫）。
+  //  · 正文：refreshInjection 调 petInjectionText——有猫才有一行背景（家里养着这只猫，聊到家里、喂食、日常时角色会顺口提到），正文每 4 轮带一次（ir＝数到第几轮）；
+  //    刚饿了、刚会说话、刚长大、剧情跳了这几件事，等到下一次轮到它时后面跟一句「这会儿：…」，那一轮写完就拿掉。
+  //  · 小黑板：一行 key 'pet'（猫的名字、和谁养、这会儿怎么样），只在变了的时候写。
+  //  存档：聊天变量 phoneData().pet = { v, n: 名字, cid, cn: 一起养的人（领养时的名字）, at, fed: 上次吃的时候, fw: 'u' | 'c' 谁喂的, mood, mt,
+  //    dn: 有人喂过的日子数, dl: 最后一个那天（YYYY-MM-DD）, bd: 剧情跳过去算进来的天数, sg: 记过的成长阶段, s2at: 满 7 天那一刻,
+  //    first: { t, at, src: 'ai' | 'local' } 第一句话, fq: 第一句那一行带过几轮, say: { t, k, at } 下一次冒的那句, log: [{ k, w, t, x, n, d, ts }…],
+  //    gifts: [{ x, y, e, d, at, src, nw }…], gd: 最后叼礼物那天, gq: 这一天请过 TA 了, seen: 上次打开手机的时候, sn: 上次认到的剧情日,
+  //    hg: 1＝饿了已经说过, nt: 深夜那句记过的那天, chat: 0＝聊天里不陪, inj: { x, mid, k } 正文里多说的那一句, ir: 正文数到第几轮, il: 数到的最后一楼 }
+  //  宿主接的几行（apps_pet.hooks.md）：APP_ORDER / APPS_ADDED_LATER、tick 调 ptTick、renderDesk 调 ptDeskMount、renderChatUI 调 ptChatMount、noteArrival 调 ptArrive、
+  //    privateLines / replyPrivate / generatePrivate / parseNpcLine、refreshInjection、清空本聊天的手机记录；apps_feed 的 fdPromptHead 调 ptFeedHint。
+  // ══════════════════════════════════════
+  var PT_APP = '养猫';                 // app 没领养时叫什么只改这一行（领养以后桌面上写猫的名字）
+  var PT_HOSTS = ['testingcf.jsdelivr.net', 'fastly.jsdelivr.net', 'cdn.jsdelivr.net'];   // 和塔罗、头像、在线版加载器同一个顺序
+  var PT_POSES = ['idle', 'happy', 'hungry', 'sleep', 'typing', 'meow'];
+  var PT_H = 3600000, PT_DAY = 86400000;
+  var PT_HUNGRY_H = 12, PT_PECKISH_H = 6, PT_FULL_H = 1.5;   // 几个小时没吃算饿 / 有点饿；刚吃过多久内喂不下
+  var PT_S2 = 7, PT_S3 = 30;            // 喂满几天会说话 / 长大
+  var PT_AWAY_H = 48;                   // 多久没打开手机算久别
+  var PT_JUMP = 30;                     // 剧情一下跳了几天以上算「跳过去」
+  var PT_EVERY = 3;                     // 猫饿了那一行：第 3、6、9…轮才提
+  var PT_FIRST_TRIES = 2, PT_FIRST_WAIT = 36 * 3600000;   // 第一句话：TA 两轮没写、或者满 7 天以后过了这么久 → 本地的句子
+  var PT_IDLE_MS = 120000, PT_TYPE_MS = 3500;              // 多久没动静打瞌睡；最后一下按键以后还敲多久
+  var PT_SEEN_MS = 20 * 60000;          // 手机开着时隔多久记一次「打开过」
+  var PT_PET_LOG_MS = 30 * 60000;       // 摸摸它：多久记一笔
+  var PT_LOG_MAX = 40, PT_GIFT_MAX = 30, PT_NAME_MAX = 8;
+  var PT_INJ_EVERY = 4;                 // 正文那一行：正文每 4 轮（AI 写的楼）带一次（Fan：「宠物四轮插一次就可以了」）
+  var PT_EMO = { sleep: '💤', hungry: '🍚', typing: '⌨️', happy: '💕', meow: '💬' };
+  var PT_BELL = { happy: [48.4, 65.2], hungry: [54.7, 60.5], idle: [59, 62.5], meow: [53.9, 62.5], typing: [60.5, 64.5] };   // 铃铛在图上的位置（%），长大以后它会闪
+  if (typeof APP_ORDER !== 'undefined' && APP_ORDER.indexOf('pet') === -1) APP_ORDER.push('pet');   // 宿主 APP_ORDER 没写上也能装
+
+  // 界面状态（只在内存里）：img＝图拿到没有（'' / 'load' / 'ok' / 'bad'）；host＝哪个域名拿得到；bad＝哪几张没拿到；skew＝测试台拨钟；
+  // tmp / tmpT＝一会儿的样子（摸了 happy、来消息 meow）；act＝手机里最后一次有动静；typeAt＝最后一下按键；draft＝领养那一页填的；
+  // shown＝这一页冒过的那句（say.at）；bb / inj＝上次写进小黑板 / 正文的字；loop＝看猫的计时器；gen＝换聊天 +1
+  var _pt = { img: '', host: 0, bad: {}, skew: 0, tmp: '', tmpT: 0, tmpN: '', act: Date.now(), typeAt: 0, draft: { name: '', cid: '' }, shown: {}, bb: '', inj: null,
+    loop: 0, gen: 0, busy: false, seenBusy: false, toast: [], typeT: 0, tmpTm: 0, bubT: {}, open: {}, bound: false, ticking: false };
+
+  // ─── 时间（都是现实时间；测试台可以拨钟）───
+  function ptNow() { return Date.now() + (_pt.skew || 0); }
+  function ptDate(t) { var d = new Date(t == null ? ptNow() : t); return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); }
+  function ptHm(t) { var d = new Date(t); return pad2(d.getHours()) + ':' + pad2(d.getMinutes()); }
+  function ptWhen(t) {
+    var d = new Date(t), now = ptNow(), dd = ptDate(t);
+    if (dd === ptDate(now)) return ptHm(t);
+    if (dd === ptDate(now - PT_DAY)) return '昨天 ' + ptHm(t);
+    return (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + ptHm(t);
+  }
+  function ptHour() { return new Date(ptNow()).getHours(); }
+  function ptNight() { var h = ptHour(); return h >= 1 && h < 5; }
+  function ptRng(seed) { var x = (seed >>> 0) || 7; return function () { x = (Math.imul(x, 1103515245) + 12345) >>> 0; return ((x >>> 8) & 0xffff) / 0x10000; }; }
+  function ptPick(a, seed) { return a.length ? a[Math.abs(seed | 0) % a.length] : ''; }
+  // 剧情里的今天（第几天）：剧情写了年份就照写的；只有月日就照上次认到的那天往后猜（比那天早 45 天以上算明年）；认不出日期 → null
+  function ptDayN(y, m, d) { return Math.floor(Date.UTC(y, m - 1, d) / PT_DAY); }
+  function ptStoryN(s) {
+    var k = {}; try { k = storyClock() || {}; } catch (e) {}
+    if (!(k.m && k.d)) return null;
+    if (k.y) return ptDayN(k.y, k.m, k.d);
+    var ref = s && isFinite(s.sn) ? s.sn : 0, y0 = ref ? new Date(ref * PT_DAY).getUTCFullYear() : new Date(ptNow()).getFullYear();
+    if (!ref) return ptDayN(y0, k.m, k.d);
+    var best = null;
+    for (var y = y0 - 1; y <= y0 + 1; y++) { var n = ptDayN(y, k.m, k.d); if (n >= ref - 45 && (best === null || n < best)) best = n; }
+    return best === null ? ptDayN(y0, k.m, k.d) : best;
+  }
+  function ptLastId() { try { var n = getLastMessageId(); return n == null ? -1 : +n; } catch (e) { return -1; } }
+
+  // ─── 存档 ───
+  function ptState() { var s = phoneData().pet; return s && typeof s === 'object' && !Array.isArray(s) && s.n && s.cid ? s : null; }
+  function ptWrite(fn) { return updatePhone(function (p) { var s = p.pet; if (!s || typeof s !== 'object' || Array.isArray(s) || !s.n) return; fn(s); }); }
+  function ptWho(s) { var c = findContact(s.cid); return { c: c, nm: c ? c.name : (s.cn || 'TA') }; }
+  function ptHungerH(s, now) { return Math.max(0, ((now || ptNow()) - (s.fed || s.at || 0)) / PT_H); }
+  function ptBand(s, now) { var h = ptHungerH(s, now); return h >= PT_HUNGRY_H ? 2 : h >= PT_PECKISH_H ? 1 : 0; }
+  function ptHungry(s, now) { return ptBand(s, now) === 2; }
+  function ptMood(s, now) {
+    var t = now || ptNow(), m0 = isFinite(s.mood) ? +s.mood : 75, h = Math.max(0, (t - (s.mt || s.at || t)) / PT_H);
+    var hh = Math.max(0, Math.min(h, ptHungerH(s, t) - PT_HUNGRY_H));          // 饿着的那几个小时掉得快一倍
+    return Math.max(0, Math.min(100, Math.round(m0 - h * 1.5 - hh * 1.5)));
+  }
+  function ptMoodSet(s, v, t) { s.mood = Math.max(0, Math.min(100, Math.round(v))); s.mt = t; }
+  function ptDays(s) { return (+s.dn || 0) + (+s.bd || 0); }
+  function ptStage(s) { var d = ptDays(s); return d >= PT_S3 ? 3 : d >= PT_S2 ? 2 : 1; }
+  function ptTalks(s) { return ptStage(s) >= 2 && !!(s.first && s.first.t); }
+  function ptFirstDue(s) { return ptStage(s) >= 2 && !(s.first && s.first.t); }
+  function ptGiftDue(s, now) { var d = ptDate(now); return ptStage(s) >= 3 && s.gd !== d && s.gq !== d; }
+  function ptGiftNew(s) { return (s.gifts || []).filter(function (g) { return g && g.nw; })[0] || null; }
+  function ptLog(s, e) { if (!Array.isArray(s.log)) s.log = []; s.log.push(e); if (s.log.length > PT_LOG_MAX) s.log = s.log.slice(-PT_LOG_MAX); }
+  function ptDayMark(s, t) { var d = ptDate(t); if (s.dl !== d) { s.dn = (+s.dn || 0) + 1; s.dl = d; } }
+  function ptFeedIn(s, who, t) { s.fed = t; s.fw = who; ptMoodSet(s, ptMood(s, t) + 12, t); ptDayMark(s, t); s.hg = 0; if (s.inj && s.inj.k === 'hg') delete s.inj; ptLog(s, { k: 'feed', w: who, t: t }); }
+  // 写完以后要说的话（提示、换图…）攒在 _pt.toast，写完一起说
+  function ptAfter(s, t) {
+    var g = ptStage(s), old = +s.sg || 1;
+    if (g > old) {
+      if (old < 2) { s.s2at = t; ptLog(s, { k: 'stage', t: t, g: 2 }); _pt.toast.push(['info', s.n + '喂满 ' + PT_S2 + ' 天了，好像有话想跟你说']); }
+      if (g >= 3) { ptLog(s, { k: 'stage', t: t, g: 3 }); s.inj = { x: s.n + '最近长大了一点，脖子上的铃铛亮亮的。', mid: ptLastId() }; _pt.toast.push(['success', s.n + '长大了一点，以后每天会叼小东西给你']); }
+      s.sg = g;
+    }
+  }
+  function ptStageWord(s) { var g = ptStage(s); return g === 1 ? '还是只小奶猫，只会喵喵叫' : g === 2 ? (ptTalks(s) ? '会说话了' : '快会说话了') : '长大了一点'; }
+
+  // ─── 图：仓库 pet/（jsDelivr 三个域名轮着试，跟着脚本的提交号；离线版用 @main），拿不到就是 🐱 ───
+  function ptImgUrl(pose, h) { return 'https://' + PT_HOSTS[h == null ? _pt.host : h] + '/gh/' + SCRIPT_REPO + '@' + (SCRIPT_REF || 'main') + '/pet/calico_' + pose + '.webp'; }
+  function ptLoad() {
+    if (_pt.img) return;
+    _pt.img = 'load';
+    var IM = VIEW.Image || (typeof Image !== 'undefined' ? Image : null);
+    if (!IM) { _pt.img = 'bad'; return; }
+    var tryHost = function (h) {
+      if (h >= PT_HOSTS.length) { _pt.img = 'bad'; ptPaintCats(true); return; }
+      var im = new IM(), done = false, tm = setTimeout(function () { if (done) return; done = true; tryHost(h + 1); }, 9000);
+      im.onload = function () {
+        if (done) return; done = true; clearTimeout(tm);
+        _pt.host = h; _pt.img = 'ok';
+        PT_POSES.forEach(function (p) { if (p === 'idle') return; var q = new IM(); q.onerror = function () { _pt.bad[p] = 1; ptPaintCats(true); }; q.src = ptImgUrl(p, h); });
+        ptPaintCats(true);
+      };
+      im.onerror = function () { if (done) return; done = true; clearTimeout(tm); tryHost(h + 1); };
+      im.src = ptImgUrl('idle', h);
+    };
+    tryHost(0);
+  }
+  function ptFigure(pose) {
+    if (_pt.img === 'ok' && !_pt.bad[pose]) return '<img class="pt-im" alt="" draggable="false" src="' + esc(ptImgUrl(pose)) + '">';
+    if (_pt.img !== 'bad' && !_pt.bad[pose]) return '<div class="pt-wait"></div>';
+    return '<div class="pt-emo">🐱' + (PT_EMO[pose] ? '<i>' + PT_EMO[pose] + '</i>' : '') + '</div>';
+  }
+
+  // ─── 它现在是什么样子：一会儿的样子（摸了 / 来消息）> 在打字 > 桌面上的深夜 > 两分钟没动静 > 饿了 > 坐着 ───
+  function ptPose(s, where) {
+    var now = Date.now();
+    var typing = where === 'chat' && now - _pt.typeAt < PT_TYPE_MS;
+    if (_pt.tmp && now < _pt.tmpT && !(typing && _pt.typeAt > _pt.tmpAt)) return _pt.tmp;   // 摸了 / 来消息的那一下；之后又开始打字就先打字
+    if (typing) return 'typing';
+    if (where !== 'chat' && ptNight()) return 'sleep';
+    if (now - _pt.act > PT_IDLE_MS) return 'sleep';
+    if (ptHungry(s)) return 'hungry';
+    return 'idle';
+  }
+  function ptTmp(pose, ms, then) {
+    _pt.tmp = pose; _pt.tmpT = Date.now() + ms; _pt.tmpAt = Date.now(); _pt.tmpN = then || '';
+    clearTimeout(_pt.tmpTm);
+    _pt.tmpTm = setTimeout(function () {
+      if (_pt.tmpN) { var n = _pt.tmpN; _pt.tmpN = ''; ptTmp(n, 1600); }
+      else { _pt.tmp = ''; ptPaintCats(); }
+    }, ms + 30);
+    ptPaintCats();
+  }
+  // TA 的小毯子（深夜）：TA 的颜色，一角盖在猫身上；旁边一盏小夜灯
+  function ptBlanket(s) {
+    var c = findContact(s.cid), col = c && /^#[0-9a-f]{6}$/i.test(String(c.theme || '')) ? c.theme : '#7E9BC8';
+    return '<svg class="pt-blanket" viewBox="0 0 100 100" aria-hidden="true"><defs><pattern id="' + NS + '-ptck" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(-18)">' +
+      '<rect width="8" height="8" fill="' + col + '"/><path d="M0 4h8M4 0v8" stroke="#fff" stroke-opacity=".16" stroke-width=".9"/></pattern>' +
+      '<linearGradient id="' + NS + '-ptbs" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".22"/><stop offset="1" stop-color="#000" stop-opacity=".12"/></linearGradient></defs>' +
+      '<path d="M48 97C45 86 50 76 59 71c10-6 25-6 35-1 4 2 5 6 4 10l-2 13c-1 4-3 5-7 5H52c-2 0-3-.4-4-1Z" fill="url(#' + NS + '-ptck)" opacity=".94"/>' +
+      '<path d="M48 97C45 86 50 76 59 71c10-6 25-6 35-1 4 2 5 6 4 10l-2 13c-1 4-3 5-7 5H52c-2 0-3-.4-4-1Z" fill="url(#' + NS + '-ptbs)"/>' +
+      '<path d="M50 94C49 85 53 77 60 73c9-5 22-5 32-1" fill="none" stroke="#fff" stroke-opacity=".6" stroke-width="1.1" stroke-dasharray="2.2 1.8" stroke-linecap="round"/>' +
+      '<path d="M66 74c3 6 3 13 0 20M80 72c2 6 2 14-1 22" fill="none" stroke="#000" stroke-opacity=".1" stroke-width="1.1" stroke-linecap="round"/></svg><i class="pt-lamp"></i>';
+  }
+  function ptCatInner(s, where, pose) {
+    var g = ptStage(s), b = g >= 3 && PT_BELL[pose] && _pt.img === 'ok' ? PT_BELL[pose] : null, gift = where !== 'chat' ? ptGiftNew(s) : null;
+    return ptFigure(pose) +
+      (b ? '<i class="pt-glint" style="left:' + b[0] + '%;top:' + b[1] + '%"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 0l2 8 8 2-8 2-2 8-2-8-8-2 8-2z" fill="#FFF7D6"/></svg></i>' : '') +
+      (pose === 'sleep' && where !== 'chat' && ptNight() ? ptBlanket(s) : '') +
+      (gift ? '<i class="pt-gift" title="' + esc(gift.x) + '">' + esc(gift.e || '🎁') + '</i>' : '');
+  }
+  function ptCatLabel(s) { return s.n + (ptHungry(s) ? '（饿了）' : '') + '，点一下摸摸它'; }
+  // 某一处的猫（w：desk / chat / app）
+  function ptSig(s, pose) { return pose + '|' + ptStage(s) + '|' + (ptGiftNew(s) ? 1 : 0) + '|' + (ptNight() ? 1 : 0) + '|' + _pt.img + '|' + Object.keys(_pt.bad).length; }
+  function ptCatHtml(s, where) {
+    var pose = ptPose(s, where);
+    return '<div class="pt-cat" data-w="' + where + '" data-pose="' + pose + '" data-sig="' + esc(ptSig(s, pose)) + '" role="button" tabindex="0" aria-label="' + esc(ptCatLabel(s)) + '">' + ptCatInner(s, where, pose) + '</div><div class="pt-bub" hidden></div>';
+  }
+  // 换样子：只换样子变了的那几只（不重画整页；样子＝姿势、长到第几段、有没有新叼来的、深夜、图拿到没有）；force＝顺手把领养页纸箱里那只也换上
+  function ptPaintCats(force) {
+    var s = ptState(), pn = $('panel'); if (!pn) return;
+    pn.querySelectorAll('.pt-cat[data-w]').forEach(function (el) {
+      if (!s) return;
+      var w = el.getAttribute('data-w'), pose = ptPose(s, w), sig = ptSig(s, pose);
+      el.setAttribute('aria-label', ptCatLabel(s));
+      if (el.getAttribute('data-sig') === sig) return;                        // 样子没变：不重画（图会重新淡入）
+      el.setAttribute('data-sig', sig); el.setAttribute('data-pose', pose);
+      el.innerHTML = ptCatInner(s, w, pose);
+      var wr = el.parentNode; if (wr && wr.classList) wr.classList.toggle('s3', ptStage(s) >= 3);
+    });
+    if (force) pn.querySelectorAll('.pt-peek').forEach(function (el) { el.innerHTML = ptFigure('idle'); });   // 领养那一页纸箱里的那只
+  }
+  // 看猫的计时器：有猫在屏幕上时每 4 秒看一眼（两分钟没动静 → 打瞌睡、过了 1 点 → 盖毯子、饿了）；屏幕上没猫了自己停
+  function ptLoopOn() {
+    if (_pt.loop) return;
+    _pt.loop = setInterval(function () {
+      var pn = $('panel');
+      if (!pn || !pn.querySelector('.pt-cat') || !isOpen()) { clearInterval(_pt.loop); _pt.loop = 0; return; }
+      ptPaintCats();
+    }, 4000);
+  }
+  // 手机里有动静（点、按键）：醒着；在打瞌睡的醒过来
+  function ptBindActivity() {
+    if (_pt.bound) return;
+    var pn = $('panel'); if (!pn) return;
+    _pt.bound = true;
+    var wake = function () { var was = Date.now() - _pt.act > PT_IDLE_MS; _pt.act = Date.now(); if (was) ptPaintCats(); };
+    pn.addEventListener('pointerdown', wake, true);
+    pn.addEventListener('keydown', wake, true);
+  }
+  function ptStill() { try { return !!(VIEW.matchMedia && VIEW.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return false; } }
+
+  // ─── 冒一句话 / 冒一颗心 ───
+  function ptSay(where, text, ms, kind) {
+    var wr = ptWrap(where); if (!wr || !text) return;
+    var b = wr.querySelector('.pt-bub'); if (!b) return;
+    b.className = 'pt-bub' + (kind ? ' ' + kind : '') + (!kind && String(text).length > 14 ? ' wide' : '');
+    b.innerHTML = (kind === 'first' ? '<em>它第一次开口说话</em>' : '') + '<div class="pt-bt">' + esc(text) + '</div>';   // 不用 span / b：桌面上它在钟里面，钟给 span、b 另有样子
+    b.hidden = false;
+    clearTimeout(_pt.bubT[where]);
+    _pt.bubT[where] = setTimeout(function () { b.hidden = true; }, ms || 3200);
+  }
+  function ptWrap(where) { var pn = $('panel'); return pn ? pn.querySelector('.pt-w[data-w="' + where + '"]') : null; }
+  function ptHeart(where) {
+    var wr = ptWrap(where); if (!wr) return;
+    var n = ptStill() ? 1 : 3;
+    for (var i = 0; i < n; i++) (function (i) {
+      var h = DOC.createElement('i'); h.className = 'pt-heart'; h.textContent = '♥';
+      h.style.left = (38 + i * 12) + '%'; h.style.animationDelay = (i * 0.12) + 's';
+      wr.appendChild(h); setTimeout(function () { if (h.parentNode) h.parentNode.removeChild(h); }, 1300);
+    })(i);
+  }
+  // 存着的那一句（TA 写的 [猫说|…]、久别重逢、剧情跳过去、第一句话）：第一个看到猫的地方冒出来，冒过就收
+  function ptPending(where) {
+    var s = ptState(); if (!s || !s.say || !s.say.t) return false;
+    var k = s.say, at = k.at || 0;
+    if (_pt.shown[at]) return false;
+    _pt.shown[at] = 1;
+    if (k.k === 'happy' || k.k === 'first' || k.k === 'away') ptTmp('happy', 2200);
+    ptSay(where, k.t, k.k === 'first' ? 14000 : k.k === 'away' || k.k === 'jump' ? 11000 : 6000, k.k === 'first' ? 'first' : k.k === 'away' || k.k === 'jump' ? 'long' : '');
+    setTimeout(function () { ptWrite(function (x) { if (x.say && x.say.at === at) delete x.say; }).then(ptBadgeSync); }, 1500);
+    return true;
+  }
+
+  // ─── 它说什么（不找 AI）：小奶猫只会喵；会说话以后照时间、饿不饿、TA 的名字、小黑板上最近的事挑一句 ───
+  var PT_MEOW = ['喵', '喵？', '喵～', '喵呜', '🐾', '喵！'];
+  function ptBoardLine(s, nm) {
+    var b = []; try { b = (phoneData().board || []).slice(-5).reverse(); } catch (e) {}
+    for (var i = 0; i < b.length; i++) {
+      var e = b[i]; if (!e || e.k === 'pet') continue;
+      if (e.k === 'chat' && e.c === s.cid) return '你俩又在说悄悄话喵，我都听见了';
+      if (e.k === 'capsule') return '你们往胶囊里塞了什么喵？我也想看';
+      if (e.k === 'pay') return '发红包了喵？给我买小鱼干';
+      if (e.k === 'food') return '点外卖了喵，有我的份吗';
+      if (e.k === 'game') return '你们又在玩游戏喵，带我一个';
+      if (e.k === 'call') return '刚才的电话我都听见了喵';
+      if (e.k === 'feed') return '又在刷手机喵，也看看我嘛';
+    }
+    return '';
+  }
+  function ptLine(s, seed) {
+    var nm = ptWho(s).nm, band = ptBand(s), h = ptHour(), pool = [];
+    if (!ptTalks(s)) return band === 2 ? '喵…🍚' : ptMood(s) >= 80 ? ptPick(['喵～💕', '喵！', '呼噜呼噜'], seed) : ptPick(PT_MEOW, seed);
+    if (band === 2) pool.push('肚子咕咕叫了喵', '碗空了喵……', nm + '今天还没来喂我喵');
+    else if (band === 1) pool.push('有点饿了喵，就一点点');
+    else pool.push('吃饱了，好幸福喵');
+    if (h >= 6 && h < 10) pool.push('早喵～', '早上的太阳晒得我好暖喵');
+    else if (h >= 11 && h < 14) pool.push('午饭吃什么喵？分我一口');
+    else if (h >= 22 || h < 1) pool.push('这么晚还在看手机喵？那我陪你', '夜里好安静喵');
+    pool.push('再摸摸喵', '最喜欢你了喵', nm + '说我又胖了，哼', '想' + nm + '了喵', nm + '刚才偷偷看了你的头像喵');
+    if (ptMood(s) < 40) pool.push('你都不怎么理我了喵……');
+    var ev = ptBoardLine(s, nm); if (ev) pool.push(ev, ev);
+    return ptPick(pool, seed);
+  }
+  var PT_FIRST_LOCAL = ['喵……终于会说话了！跟你讲个秘密：你不在的时候，{c}老抱着我看你的照片。',
+    '跟你说个秘密喵：你没回消息那会儿，{c}戳了我脑门好多下，小声问我你是不是生气了。',
+    '喵！我会说话啦！偷偷告诉你，{c}给我起了好几个小名，每个都和你有关。'];
+  function ptFirstLocal(s, t) {
+    var nm = ptWho(s).nm, line = ptPick(PT_FIRST_LOCAL, nameHash(s.n + s.cid)).replace('{c}', nm);
+    s.first = { t: line, at: t, src: 'local' };
+    ptLog(s, { k: 'first', t: t, x: line });
+    s.say = { t: line, k: 'first', at: t };
+    s.inj = { x: s.n + '这几天刚学会说话。', mid: ptLastId() };
+  }
+  function ptAwayLine(s, nm, d) {
+    return ptPick(['喵呜！你终于回来啦！这几天都是' + nm + '在喂我，' + nm + '说要把我养得白白胖胖的，不然你回来要自责了。',
+      '你回来啦喵！这 ' + d + ' 天' + nm + '一次都没让我饿着，还天天问我你什么时候回来。'], nameHash(s.n + d));
+  }
+  var PT_NIGHT = ['{n}睡得很香。{c}睡前给它掖了掖小毯子，给你留了一盏小夜灯。',
+    '{n}缩在{c}的旧衬衫里打小呼噜。{c}走前把小夜灯调暗了一格。',
+    '夜深了，{n}团成一团睡着了，尾巴搭在{c}给它铺的小毯子上。'];
+  function ptNightText(s) { return ptPick(PT_NIGHT, nameHash(ptDate() + s.n)).replace(/\{n\}/g, s.n).replace(/\{c\}/g, ptWho(s).nm); }
+
+  // ─── 叼来的东西：TA 写的 [猫礼物|东西|来历]；没来就本地挑一件（尽量从小黑板上最近的事长出来）───
+  var PT_GIFT_EMO = [[/票/, '🎟️'], [/花/, '🌸'], [/叶/, '🍂'], [/纽扣|扣子/, '🔘'], [/糖/, '🍬'], [/照片|拍立得|相片/, '📷'], [/信|纸|便利贴|便签/, '📝'], [/钥匙/, '🔑'],
+    [/皮筋|发圈|发夹|丝带|蝴蝶结/, '🎀'], [/衬衫|衣|袜|围巾|手套|毛巾/, '🧦'], [/耳机/, '🎧'], [/笔/, '🖊️'], [/戒指|项链|耳环|手链/, '💍'], [/鱼/, '🐟'], [/羽毛/, '🪶'],
+    [/毛线|线团/, '🧶'], [/杯|瓶/, '🥤'], [/书签|书/, '🔖'], [/贝壳/, '🐚'], [/石/, '🪨'], [/硬币|钱|币/, '🪙'], [/棋/, '♟️'], [/伞/, '☂️'], [/蜡烛|灯/, '🕯️']];
+  function ptGiftEmo(x) { for (var i = 0; i < PT_GIFT_EMO.length; i++) if (PT_GIFT_EMO[i][0].test(x)) return PT_GIFT_EMO[i][1]; return '🎁'; }
+  function ptGiftLocal(s, t) {
+    var nm = ptWho(s).nm, seed = nameHash(ptDate(t) + s.n), r = ptRng(seed), b = [];
+    try { b = (phoneData().board || []).slice(-6).reverse().filter(function (e) { return e && e.k !== 'pet'; }); } catch (e) {}
+    var MEM = { food: ['外卖袋上的一根橡皮筋', '你们点外卖那天从袋子里滚出来的，它一直当宝贝'], capsule: ['一小截缠胶囊的丝带', '你们封时光胶囊那天掉在桌角的'],
+      pay: ['红包撕下来的一角', '那个红包拆开以后，它一直叼着玩'], game: ['一颗棋子', '你们玩游戏那天滚到沙发底下的'],
+      call: ['一根耳机线上的小夹子', '你们打电话那天，' + nm + '随手放在桌上的'], chat: ['一张揉皱的便利贴', nm + '写了一半又揉掉的，上面只有你的名字'] };
+    var hit = null; for (var i = 0; i < b.length && !hit; i++) if (MEM[b[i].k] && (b[i].k !== 'chat' || b[i].c === s.cid)) hit = MEM[b[i].k];
+    var GEN = [['一片银杏叶', '从窗台上叼下来的，黄得刚刚好'], ['一颗毛线球', nm + '买给它的，它舍得拿出来给你'], ['半块小鱼干', '它自己都没舍得吃完'], ['一根羽毛', '在阳台上追了一下午才抓到'],
+      ['一颗纽扣', '从' + nm + '的外套上啃下来的'], ['一朵小花', '楼下花坛里的，有点蔫了'], ['一只袜子', nm + '的，找了半天原来在这儿']];
+    var pk = hit && r() < 0.7 ? hit : GEN[Math.floor(r() * GEN.length)];
+    var used = (s.gifts || []).map(function (g) { return g.x; });
+    if (used.indexOf(pk[0]) !== -1) for (var k = 0; k < GEN.length; k++) { var q = GEN[(seed + k) % GEN.length]; if (used.indexOf(q[0]) === -1) { pk = q; break; } }
+    return { x: pk[0], y: pk[1], e: ptGiftEmo(pk[0]), d: ptDate(t), at: t, src: 'local', nw: 1 };
+  }
+  function ptGiftPut(s, g) {
+    if (!Array.isArray(s.gifts)) s.gifts = [];
+    s.gifts.forEach(function (x) { if (x) delete x.nw; });
+    s.gifts.push(g); if (s.gifts.length > PT_GIFT_MAX) s.gifts = s.gifts.slice(-PT_GIFT_MAX);
+    s.gd = g.d;
+    ptLog(s, { k: 'gift', t: g.at, x: g.x, e: g.e });
+  }
+  // 看猫的时候：长大了、今天还没叼、TA 那边也请过了（或者已经过了中午）→ 本地挑一件
+  function ptGiftMaybe() {
+    var s = ptState(), t = ptNow(), d = ptDate(t); if (!s || ptStage(s) < 3 || s.gd === d || _pt.busy) return;
+    if (s.gq !== d && ptHour() < 12) return;
+    _pt.busy = true;
+    ptWrite(function (x) { if (x.gd === d || ptStage(x) < 3) return; ptGiftPut(x, ptGiftLocal(x, t)); }).then(function () { _pt.busy = false; ptAfterWrite(); });
+  }
+
+  // ─── 小黑板一行（key 'pet'）、正文那一行 ───
+  function ptStateWord(s, now) {
+    var nm = ptWho(s).nm, b = ptBand(s, now), h = ptHungerH(s, now);
+    if (b === 2) return '饿了，在等人喂';
+    if (b === 1) return '有点饿了';
+    return h < 3 ? (s.fw === 'c' ? nm + '刚喂过' : '{{user}}刚喂过') : '吃饱了';
+  }
+  function ptBoardText(s) {
+    if (!(+s.dn) && !(+s.bd) && (s.log || []).length <= 1) return '{{user}}刚领养了一只三花小奶猫「' + s.n + '」，和' + ptWho(s).nm + '一起养';
+    return '{{user}}和' + ptWho(s).nm + '一起养的三花猫「' + s.n + '」：' + ptStateWord(s);
+  }
+  function ptBoardSync() {
+    var s = ptState(); if (!s) return;
+    var x = ptBoardText(s); if (x === _pt.bb) return;
+    _pt.bb = x;
+    var cur = null; try { cur = (phoneData().board || []).filter(function (e) { return e && e.key === 'pet'; })[0]; } catch (e) {}
+    if (cur && cur.x === bbClip(x, BB_LINE)) return;
+    try { bbAdd('pet', x, { c: s.cid, key: 'pet' }); } catch (e) {}
+  }
+  // 宿主 refreshInjection 调：有猫才有一行背景，正文每 PT_INJ_EVERY 轮带一次（别的几轮没有）；刚饿了 / 刚会说话 / 刚长大 / 剧情跳过去，
+  //   等下一次轮到它时多一句「这会儿：…」，那一轮写完就拿掉（ptTick 数轮）
+  function petInjectionText() {
+    var s = ptState(); if (!s) return '';
+    if ((+s.ir || 0) % PT_INJ_EVERY !== 0) return '';
+    var nm = ptWho(s).nm;
+    return '【家里的猫·背景】{{user}}和' + nm + '一起养了一只三花小猫「' + s.n + '」。剧情自然走到家里、喂食、聊起日常时，角色会顺口提到它；别的时候它安静待在背景里。' +
+      (s.inj && s.inj.x ? '这会儿：' + s.inj.x : '');
+  }
+  function ptInjSync() {
+    var t = ''; try { t = petInjectionText(); } catch (e) {}
+    if (t === _pt.inj) return;
+    _pt.inj = t;
+    try { refreshInjection(); } catch (e) {}
+  }
+  // 正文又来了一楼 AI 写的（新的一轮；翻页、重写同一楼不算）：返回那一楼的编号，不是就 -1
+  function ptNewRound(s) {
+    var id = ptLastId(); if (!isFinite(s.il) || !(id > s.il)) return -1;
+    try { var m = getChatMessages(String(id)); return m && m[0] && m[0].role === 'assistant' ? id : -1; } catch (e) { return -1; }
+  }
+
+  // ─── 每次认剧情时间（宿主 tick：新楼、翻页、删楼、改楼、每 30 秒）：久别、剧情跳过去、饿了、第一句话等太久、正文那一句该拿掉了 ───
+  function ptTick() {
+    if (typeof _live !== 'undefined' && !_live) return;
+    var s = ptState(); if (!s || _pt.busy || _pt.ticking) return;
+    var now = ptNow();
+    if (isOpen() && ptSeenCheck()) return;
+    var n = ptStoryN(s), jump = 0, sn = null;
+    if (n != null) { if (!isFinite(s.sn)) sn = n; else if (n - s.sn >= PT_JUMP) { jump = n - s.sn; sn = n; } else if (n > s.sn) sn = n; }
+    var hungry = ptHungry(s, now), toHg = hungry && !s.hg && !jump, offHg = !hungry && s.hg;
+    var first = ptFirstDue(s) && s.s2at && now - s.s2at > PT_FIRST_WAIT;
+    var lid = ptLastId(), rd = ptNewRound(s), il = !isFinite(s.il) || lid < s.il ? lid : null;   // 数正文的轮：第一次只记下楼号；删了楼往回记
+    if (sn === null && !toHg && !offHg && !first && rd < 0 && il === null) { ptBoardSync(); ptInjSync(); ptBadgeSync(); return; }
+    _pt.ticking = true;
+    var gen = _pt.gen;
+    ptWrite(function (x) {
+      if (rd >= 0 && rd > (isFinite(x.il) ? x.il : -1)) {
+        if ((+x.ir || 0) % PT_INJ_EVERY === 0 && x.inj && !(x.inj.mid >= rd)) delete x.inj;   // 刚写完的那一轮带着「这会儿」那一句：拿掉
+        x.ir = (+x.ir || 0) + 1; x.il = rd;
+      } else if (il !== null) x.il = il;
+      if (sn !== null) x.sn = sn;
+      if (jump) ptJumpIn(x, jump, now);
+      if (toHg && !x.hg) { x.hg = 1; x.inj = { x: x.n + '饿了，在等人喂。', mid: ptLastId(), k: 'hg' }; }
+      if (offHg) x.hg = 0;
+      if (first && ptFirstDue(x)) ptFirstLocal(x, now);
+      ptAfter(x, now);
+    }).then(function () { _pt.ticking = false; if (gen === _pt.gen) ptAfterWrite(); }, function () { _pt.ticking = false; });
+  }
+  // 剧情一下跳了 d 天：TA 一直在喂（一天两次）；这些天算进成长
+  function ptJumpIn(s, d, t) {
+    var nm = ptWho(s).nm;
+    ptLog(s, { k: 'jump', w: 'c', t: t, n: d * 2, d: d });
+    s.bd = (+s.bd || 0) + d; s.fed = t; s.fw = 'c'; s.hg = 0; ptMoodSet(s, 92, t);
+    s.say = ptTalks(s) ? { t: '你回来啦喵。' + nm + '每次来都摸摸我的头，说再等等，你快回来了。', k: 'jump', at: t } : { t: '喵！', k: 'happy', at: t };
+    s.inj = { x: '{{user}}不在的这 ' + d + ' 天里，' + nm + '一直在喂' + s.n + '。', mid: ptLastId() };
+    _pt.toast.push(['info', '在你离开的 ' + d + ' 天里，' + nm + '一直在喂' + s.n]);
+  }
+  // 手机开着：48 小时以上没打开过 → 久别重逢；不然隔一阵子记一次「打开过」。返回 true＝这一下在补久别那一笔
+  function ptSeenCheck() {
+    var s = ptState(); if (!s || _pt.seenBusy || _pt.busy) return false;
+    var now = ptNow();
+    if (isFinite(s.seen) && now - s.seen >= PT_AWAY_H * PT_H) { ptAway(now); return true; }
+    if (!isFinite(s.seen) || now - s.seen > PT_SEEN_MS) { _pt.seenBusy = true; ptWrite(function (x) { x.seen = now; }).then(function () { _pt.seenBusy = false; }, function () { _pt.seenBusy = false; }); }
+    return false;
+  }
+  // 久别重逢：不在的这几天 TA 一直在喂（看着像人喂的钟点，一天两次上下），回来时刚吃过
+  function ptAwayFeeds(from, to, seed) {
+    var r = ptRng(seed), out = [], t = from + (9 + r() * 2.5) * PT_H;
+    for (var k = 0; k < 600 && t < to - 0.4 * PT_H; k++) {
+      var d = new Date(t), h = d.getHours();
+      if (h < 7) { d.setHours(7, Math.floor(r() * 50), 0, 0); t = d.getTime(); if (t >= to - 0.4 * PT_H) break; }
+      else if (h >= 23) { d.setHours(22, 5 + Math.floor(r() * 40), 0, 0); t = d.getTime(); }
+      if (out.length && t - out[out.length - 1] < 5 * PT_H) { t = out[out.length - 1] + 9.5 * PT_H; continue; }
+      out.push(t); t += (9.5 + r() * 3.5) * PT_H;
+    }
+    var last = out.length ? out[out.length - 1] : from;
+    if (to - last > 3 * PT_H) out.push(Math.round(to - (0.5 + r() * 2) * PT_H));
+    return out;
+  }
+  function ptAway(now) {
+    var s0 = ptState(); if (!s0) return;
+    _pt.busy = true;
+    var gen = _pt.gen;
+    ptWrite(function (s) {
+      if (!(isFinite(s.seen) && now - s.seen >= PT_AWAY_H * PT_H)) return;
+      var from = Math.max(s.fed || 0, s.seen), ts = ptAwayFeeds(from, now, nameHash(s.n) + Math.floor(from / 1000)), days = Math.max(2, Math.round((now - s.seen) / PT_DAY));
+      var nm = ptWho(s).nm, talk = ptTalks(s);
+      ts.forEach(function (t) { ptDayMark(s, t); });
+      s.fed = ts[ts.length - 1]; s.fw = 'c'; s.hg = 0; ptMoodSet(s, 92, now);
+      ptLog(s, { k: 'away', w: 'c', t: now, n: ts.length, d: days, ts: ts.slice(-60), x: talk ? '' : '你不在的这几天，' + nm + '天天来喂' + s.n + '，它圆了一圈' });
+      s.say = talk ? { t: ptAwayLine(s, nm, days), k: 'away', at: now } : { t: '喵！', k: 'happy', at: now };
+      s.seen = now;
+      ptAfter(s, now);
+    }).then(function () { _pt.busy = false; if (gen === _pt.gen) { ptAfterWrite(); ptPendingAny(); } }, function () { _pt.busy = false; });
+  }
+  function ptPendingAny() { ['desk', 'chat', 'app'].some(function (w) { return ptWrap(w) && ptPending(w); }); }
+  // 写完以后：提示、角标、小黑板、正文、屏幕上的猫 / 这一页
+  function ptAfterWrite() {
+    var q = _pt.toast; _pt.toast = [];
+    q.forEach(function (t) { try { phoneToast(t[0], t[1], PT_APP); } catch (e) {} });
+    ptBadgeSync(); ptBoardSync(); ptInjSync(); ptPaintCats(true);
+    if (isOpen() && currentScreen === 'pet' && !pickOpen()) { if (ptState()) ptRefreshBits(); else ptRenderKeep(); }
+  }
+  function ptBadge() {
+    var s = ptState(); if (!s) return 0;
+    return ptHungry(s) || ptGiftNew(s) || (s.say && s.say.k === 'first') ? 1 : 0;
+  }
+  // 桌面开着：只换这个图标上的角标和名字（不重画桌面）
+  function ptBadgeSync() {
+    try {
+      var el = DOC.querySelector('#' + NS + '-desk .tk-app[data-app="pet"]'); if (!el) return;
+      var n = ptBadge(), b = el.querySelector(':scope>b'), sp = el.querySelector(':scope>span'), s = ptState();
+      if (sp && s && sp.textContent !== s.n) { sp.textContent = s.n; el.setAttribute('aria-label', s.n); el.setAttribute('title', s.n); }
+      if (!n) { if (b) b.parentNode.removeChild(b); return; }
+      if (!b) { b = DOC.createElement('b'); el.insertBefore(b, sp || null); }
+      b.textContent = '1';
+    } catch (e) {}
+  }
+
+  // ─── 桌面上（宿主 renderDesk 画完调）：猫坐在钟的右下角；深夜钟下面一行小字 ───
+  function ptDeskMount() {
+    var s = ptState(), desk = $('desk'); if (!s || !desk) return;
+    var ck = desk.querySelector('.tk-dclock'); if (!ck) return;
+    ptLoad(); ptBindActivity();
+    desk.classList.add('pt-on');
+    var wr = DOC.createElement('div');
+    wr.className = 'pt-w pt-dk' + (ptStage(s) >= 3 ? ' s3' : ''); wr.setAttribute('data-w', 'desk'); wr.id = NS + '-ptdk';
+    wr.innerHTML = ptCatHtml(s, 'desk');
+    ck.appendChild(wr);
+    if (ptNight()) {
+      var cap = DOC.createElement('p'); cap.className = 'pt-ncap'; cap.id = NS + '-ptncap'; cap.textContent = ptNightText(s);
+      ck.parentNode.insertBefore(cap, ck.nextSibling);
+      if (s.nt !== ptDate()) { var tx = cap.textContent, d = ptDate(), t = ptNow(); ptWrite(function (x) { if (x.nt === d) return; x.nt = d; ptLog(x, { k: 'night', t: t, x: tx }); }); }
+    }
+    ptBindCat(wr, 'desk');
+    ptLoopOn();
+    ptSeenCheck();
+    ptGiftMaybe();
+    ptPending('desk');
+  }
+  // ─── 聊天页（宿主 renderChatUI 画完调）：坐在输入框上沿；打字时敲键盘 ───
+  function ptChatMount(chatId) {
+    var s = ptState(); if (!s || s.chat === 0) return;
+    var ib = body() && body().querySelector('.tk-inbar'), area = $('chat'); if (!ib) return;
+    ptLoad(); ptBindActivity();
+    ib.classList.add('pt-in'); if (area) area.classList.add('pt-sp');
+    var wr = DOC.createElement('div');
+    wr.className = 'pt-w pt-perch' + (ptStage(s) >= 3 ? ' s3' : ''); wr.setAttribute('data-w', 'chat'); wr.id = NS + '-ptp';
+    wr.innerHTML = ptCatHtml(s, 'chat');
+    ib.appendChild(wr);
+    var inp = $('in');
+    if (inp) {
+      var typing = function () {
+        var was = Date.now() - _pt.typeAt < PT_TYPE_MS;
+        _pt.typeAt = Date.now(); _pt.act = Date.now();
+        if (!was) ptPaintCats();
+        clearTimeout(_pt.typeT); _pt.typeT = setTimeout(function () { ptPaintCats(); }, PT_TYPE_MS + 60);
+      };
+      inp.addEventListener('input', typing);
+      inp.addEventListener('keydown', function (e) { if (e.key && e.key.length === 1 || e.key === 'Backspace') typing(); });
+    }
+    ptBindCat(wr, 'chat');
+    ptLoopOn();
+    ptSeenCheck();
+    ptPending('chat');
+  }
+  // 来消息了（宿主 noteArrival）：正看着那个聊天 / 桌面，猫喵一声
+  function ptArrive(chatId) {
+    var s = ptState(); if (!s || !isOpen()) return;
+    if ((currentScreen === 'chat' || currentScreen === 'group') && ptWrap('chat')) ptTmp('meow', 2200, 'happy');
+    else if (currentScreen === 'desk' && ptWrap('desk')) ptTmp('meow', 1800);
+  }
+  // 点猫＝摸摸它（桌面、聊天、app 都一样）
+  function ptBindCat(wr, where) {
+    var cat = wr.querySelector('.pt-cat'); if (!cat) return;
+    var go = function (e) {
+      if (e) e.stopPropagation();
+      if (where === 'desk' && (typeof _deskEdit !== 'undefined' && _deskEdit)) return;
+      ptPetting(where);
+    };
+    cat.addEventListener('click', go);
+    cat.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(e); } });
+    var b = wr.querySelector('.pt-bub'); if (b) b.addEventListener('click', function (e) { e.stopPropagation(); b.hidden = true; });
+  }
+  function ptPetting(where) {
+    var s = ptState(); if (!s) return;
+    if (ptPending(where)) return;
+    var now = ptNow(), sleepy = ptPose(s, where) === 'sleep' && where !== 'chat' && ptNight();
+    if (sleepy) { ptSay(where, ptTalks(s) ? '呼……呼……（睡得正香）' : '💤', 2600, 'soft'); return; }
+    var g = ptGiftNew(s);
+    ptTmp('happy', 2400); ptHeart(where);
+    ptSay(where, g && where === 'desk' ? (ptTalks(s) ? '给你叼来了' + g.x + '喵！去看看嘛' : g.e + '！') : ptLine(s, Math.floor(now / 1000)), 3200);
+    var logIt = !(s.log || []).some(function (e) { return e && e.k === 'pet' && now - e.t < PT_PET_LOG_MS; });
+    ptWrite(function (x) { ptMoodSet(x, ptMood(x, now) + 6, now); if (logIt) ptLog(x, { k: 'pet', w: 'u', t: now }); }).then(function () { if (where === 'app') ptRefreshBits(); });
+  }
+
+  // ─── 宿主 privateLines：[喂猫]、[猫说|…]、[猫礼物|东西|来历] 先拿出来（不成气泡、不进记录、不写进正文）───
+  var PT_FEED_RE = /[\[【［(（]\s*喂(?:了)?猫\s*[\]】］)）]/;
+  var PT_SAY_RE = /[\[【［]\s*猫说\s*[|｜:：]\s*([^\]】］\n]{1,80}?)\s*[\]】］]/;
+  var PT_GIFT_RE = /[\[【［]\s*猫礼物\s*[|｜:：]\s*([^|｜\]】］\n]{1,30}?)\s*(?:[|｜]\s*([^\]】］\n]{1,80}?))?\s*[\]】］]/;
+  function ptTake(lines) {
+    var feed = false, say = '', gift = null, out = [], n = 0;
+    (lines || []).forEach(function (l) {
+      var s = String(l || ''), m, k = 0;
+      while (k++ < 6) {
+        if ((m = s.match(PT_GIFT_RE))) { var gx = cleanText(m[1], 30), gy = cleanText(m[2] || '', 80); if (gx) gift = { x: gx, y: gy }; }
+        else if ((m = s.match(PT_SAY_RE))) { var t = cleanText(m[1], 80).replace(/^[「『“"]+|[」』”"]+$/g, ''); if (t) say = t; }
+        else if ((m = s.match(PT_FEED_RE))) feed = true;
+        else break;
+        n++;
+        s = (s.slice(0, m.index) + s.slice(m.index + m[0].length)).trim();
+      }
+      if (s) out.push(s);
+    });
+    return { lines: out, feed: feed, say: say, gift: gift, n: n };
+  }
+  // 数{{user}}开口了几轮（和备忘录、时光胶囊一个数法）
+  function ptRounds(hist) {
+    var n = 0; (hist || []).forEach(function (m, i) { if (m && m.sender === 'user' && !m.g && (i === 0 || !hist[i - 1] || hist[i - 1].sender !== 'user')) n++; });
+    return n;
+  }
+  // 宿主 generatePrivate：只给一起养的那个人；猫饿了（隔几轮）/ 第一句话还没说 / 今天的礼物还没叼，各一行；都不沾是 ''（请求一个字不变）
+  function ptChatRule(c, hist) {
+    try {
+      var s = ptState(); if (!s || !c || c.id !== s.cid) return '';
+      var nm = c.name, cat = s.n, L = '', n = ptRounds(hist);
+      if (ptFirstDue(s)) L += '- ' + cat + '（{{user}}和' + nm + '一起养的三花猫）这几天刚学会说话。' + nm + '在最后另起一行写 [猫说|' + cat + '说的第一句话]：用小猫天真的口气，说漏一件' + nm +
+        '想{{user}}的时候偷偷做过的小事，30 个字以内，比如 [猫说|跟你讲个秘密，你没回消息那会儿，有人戳了我脑门八百次]\n';
+      if (ptHungry(s) && n >= 1 && n % PT_EVERY === 0) L += '- ' + cat + '（{{user}}和' + nm + '一起养的三花猫，住在{{user}}的手机里）已经 ' + Math.floor(ptHungerH(s)) + ' 个小时没吃东西了。' + nm +
+        '要是这一轮顺手喂了它，就在最后另起一行写 [喂猫]' + (ptTalks(s) ? '；也可以替' + cat + '说一句，另起一行写 [猫说|一句' + cat + '会说的话]，小猫的口气，20 个字以内' : '') + '\n';
+      if (ptGiftDue(s)) L += '- ' + cat + '长大了一点，每天会从' + nm + '那儿叼一件小东西给{{user}}。' + nm + '可以在最后另起一行写 [猫礼物|东西|一句话来历]：东西从你们最近一起经历的事里来（剧情和「手机里最近发生的事」），比如 [猫礼物|咬出两个牙印的游乐园票根|上周你们去游乐园，' + nm + '偷偷留着的]\n';
+      return L;
+    } catch (e) { return ''; }
+  }
+  // 宿主 replyPrivate：这一轮回复里 TA 写的几处收下；第一句话那一行带过两轮还没写 → 本地的句子；礼物那一行这一天请过了 → 今天不再请
+  async function ptReplyPut(c, x) {
+    var s = ptState(); if (!s || !c || c.id !== s.cid || !x) return;
+    var now = ptNow(), today = ptDate(now), firstDue = ptFirstDue(s), giftDue = ptGiftDue(s, now), nm = c.name, said = { feed: 0, gift: '' };
+    if (!x.n && !firstDue && !giftDue) return;
+    await ptWrite(function (p) {
+      if (x.feed) { ptFeedIn(p, 'c', now); said.feed = 1; }
+      if (x.say) {
+        if (ptFirstDue(p)) { p.first = { t: x.say, at: now, src: 'ai' }; ptLog(p, { k: 'first', t: now, x: x.say }); p.say = { t: x.say, k: 'first', at: now }; p.inj = { x: p.n + '这几天刚学会说话。', mid: ptLastId() }; }
+        else if (ptTalks(p)) p.say = { t: x.say, k: 'ai', at: now };
+      } else if (firstDue && ptFirstDue(p)) { p.fq = (+p.fq || 0) + 1; if (p.fq >= PT_FIRST_TRIES) ptFirstLocal(p, now); }
+      if (x.gift && ptStage(p) >= 3 && p.gd !== today) { ptGiftPut(p, { x: x.gift.x, y: x.gift.y, e: ptGiftEmo(x.gift.x), d: today, at: now, src: 'ai', nw: 1 }); said.gift = x.gift.x; }
+      else if (giftDue && p.gd !== today) p.gq = today;
+      ptAfter(p, now);
+    });
+    if (said.feed) _pt.toast.push(['info', nm + '喂了' + s.n]);
+    if (said.gift) _pt.toast.push(['success', s.n + '从' + nm + '那儿叼来了' + said.gift]);
+    ptAfterWrite();
+    if (said.feed) ptTmp('happy', 2000);
+    ptPendingAny();
+  }
+
+  // ─── 信息流（apps_feed 的 fdPromptHead 调）：有猫时一行背景，TA 偶尔会发条晒猫的动态 ───
+  function ptParentWord() {
+    var p = ''; try { p = String(substitudeMacros('{{persona}}') || ''); if (p.indexOf('{{') !== -1) p = ''; } catch (e) {}
+    var f = /女|她/.test(p), m = /男|他/.test(p);
+    return f && !m ? '它妈' : m && !f ? '它爸' : '';
+  }
+  function ptFeedHint(pid) {
+    try {
+      var s = ptState(); if (!s) return '';
+      var nm = ptWho(s).nm, call = ptParentWord();
+      return '【' + nm + '和{{user}}一起养的猫】一只三花猫，叫「' + s.n + '」（' + ptStageWord(s) + '）。' + nm + '偶尔会发条动态晒猫，嘴上嫌弃，字里行间把{{user}}当成一家人' +
+        (call ? '，提到{{user}}时会叫「' + call + '」' : '') + '；发不发照' + nm + '平时的性子来。\n';
+    } catch (e) { return ''; }
+  }
+
+  // ─── 最近和谁聊过（领养时默认和 TA 一起养）：小黑板上最近一条私聊 → 记录里最后一条消息最新的 → 通讯录第一个人 ───
+  function ptLastPartner() {
+    var b = []; try { b = phoneData().board || []; } catch (e) {}
+    for (var i = b.length - 1; i >= 0; i--) { var e = b[i]; if (e && e.k === 'chat' && e.c && String(e.c).indexOf('g_') !== 0 && findContact(e.c)) return e.c; }
+    var best = '', bt = -1;
+    allContacts().forEach(function (c) {
+      var h = getHistory(c.id), m = h[h.length - 1]; if (!m) return;
+      var t = +((String(m.id || '').match(/(\d{13})/) || [])[1] || 0);
+      if (t > bt) { bt = t; best = c.id; }
+    });
+    if (best) return best;
+    var a = allContacts(); return a.length ? a[0].id : '';
+  }
+
+  // ─── app：没领养＝纸箱；领养了＝它的小房间 ───
+  function ptRender() { if (ptState()) ptRenderHome(); else ptRenderAdopt(); }
+  var PT_BOX_BACK = '<svg class="pt-box-b" viewBox="0 0 190 86" aria-hidden="true"><path d="M30 20 44 7h102l14 13Z" fill="#A8723E"/><path d="M44 7h102l14 13H30Z" fill="#000" opacity=".12"/></svg>';
+  var PT_BOX_FRONT = '<svg class="pt-box-f" viewBox="0 0 190 86" aria-hidden="true"><defs><linearGradient id="' + NS + '-ptbx" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#E4AE70"/><stop offset="1" stop-color="#C88A4E"/></linearGradient></defs>' +
+    '<path d="M20 20 3 6l27-4 16 18Z" fill="#EDBE84"/><path d="M170 20l17-14-27-4-16 18Z" fill="#EDBE84"/>' +
+    '<path d="M20 20h150v58a6 6 0 0 1-6 6H26a6 6 0 0 1-6-6Z" fill="url(#' + NS + '-ptbx)"/><path d="M20 20h150" stroke="#B47A42" stroke-width="2.4" stroke-linecap="round"/>' +
+    '<rect x="84" y="20" width="22" height="64" fill="#F3D6A6" opacity=".55"/><path d="M95 50c-3.6-4.4-9-1.4-6.6 2.8L95 59l6.6-6.2c2.4-4.2-3-7.2-6.6-2.8Z" fill="#E9707E" opacity=".8"/>' +
+    '<path d="M32 70h22M32 75h14" stroke="#9E6A38" stroke-opacity=".5" stroke-width="1.6" stroke-linecap="round"/></svg>';
+  function ptRenderAdopt() {
+    var all = allContacts(), D = _pt.draft;
+    if (!D.cid || !findContact(D.cid)) D.cid = ptLastPartner();
+    var who = findContact(D.cid);
+    ptLoad();
+    var h = navHtml(PT_APP, '') + '<div class="tk-list pt-page">' +
+      '<div class="tk-card pt-adopt"><div class="pt-box">' + PT_BOX_BACK + '<div class="pt-peek">' + ptFigure('idle') + '</div>' + PT_BOX_FRONT + '</div>' +
+        '<b>纸箱里有一只小三花</b><p>它探出头看着你。给它起个名字，带它回家吧。</p>' +
+        '<p class="pt-quiet">它会饿、会犯困，你们俩都能喂。喂满 ' + PT_S2 + ' 天，它会开口说话。</p></div>' +
+      '<div class="tk-card"><h3>它叫什么</h3><div class="tk-f"><input id="' + NS + '-pt-name" maxlength="' + PT_NAME_MAX + '" placeholder="团子" value="' + esc(D.name) + '" autocomplete="off" name="tk-pt-name"></div></div>' +
+      '<div class="tk-card"><h3>和谁一起养</h3>' +
+        (who ? '<button type="button" class="pt-who" data-a="who">' + avBox(who) + '<span><b>' + esc(who.name) + '</b><small>TA 也会喂它，猫饿了 TA 会知道</small></span><em>换一个 ›</em></button>'
+          : '<button type="button" class="tk-btn" data-a="who">' + (all.length ? '选一个人' : '通讯录里还没有人') + '</button>') + '</div>' +
+      '<div class="tk-btns"><button type="button" class="tk-btn pri pt-go" data-a="adopt"' + (who ? '' : ' disabled') + '>带它回家</button></div></div>';
+    body().innerHTML = h;
+    $('back').addEventListener('click', function () { showScreen(homeScreen()); });
+    var ni = $('pt-name'); ni.addEventListener('input', function () { D.name = ni.value.slice(0, PT_NAME_MAX); });
+    body().querySelectorAll('[data-a="who"]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var ok = pickContact(function (c) { D.cid = c.id; ptRenderAdopt(); }, { title: '和谁一起养？TA 也会喂它', app: PT_APP });
+        if (!ok) phoneToast('info', '通讯录里还没有人，先去加个联系人', PT_APP);
+      });
+    });
+    var go = body().querySelector('[data-a="adopt"]'); if (go) go.addEventListener('click', ptAdopt);
+  }
+  async function ptAdopt() {
+    var D = _pt.draft, who = findContact(D.cid); if (!who || ptState() || _pt.busy) return;
+    var nm = cleanText(D.name, PT_NAME_MAX) || '团子', now = ptNow();
+    _pt.busy = true;
+    await updatePhone(function (p) {
+      if (p.pet && p.pet.n) return;
+      p.pet = { v: 1, n: nm, cid: who.id, cn: who.name, at: now, fed: now - 7 * PT_H, fw: 'u', mood: 80, mt: now, dn: 0, bd: 0, sg: 1, seen: now, log: [{ k: 'adopt', w: 'u', t: now }],
+        say: { t: '喵！', k: 'happy', at: now } };
+      var sn = ptStoryN(null); if (sn != null) p.pet.sn = sn;
+      p.pet.ir = 0; p.pet.il = ptLastId();   // 正文从下一轮起数：领养以后的第一轮就带上那一行
+    });
+    _pt.busy = false; _pt.draft = { name: '', cid: '' };
+    ptBoardSync(); ptInjSync(); ptBadgeSync();
+    showScreen('pet');
+  }
+  function ptRenderKeep() { var L = body() && body().querySelector('.pt-page'), top = L ? L.scrollTop : 0; ptRenderHome(true); var L2 = body() && body().querySelector('.pt-page'); if (L2) L2.scrollTop = top; }
+  function ptLogLine(s, e, i) {
+    var nm = ptWho(s).nm, who = e.w === 'c' ? nm : '你', cat = s.n, tm = ptWhen(e.t);
+    if (e.k === 'feed') return esc(who + ' ' + tm + ' 喂了' + cat);
+    if (e.k === 'pet') return esc(who + ' ' + tm + ' 摸了摸' + cat);
+    if (e.k === 'adopt') return esc(tm + ' 你和' + nm + '把' + cat + '带回了家');
+    if (e.k === 'stage') return esc(tm + ' ' + (e.g === 2 ? cat + '喂满 ' + PT_S2 + ' 天，好像有话想说' : cat + '长大了一点'));
+    if (e.k === 'first') return esc(tm + ' ' + cat + '第一次开口说话：「' + (e.x || '') + '」');
+    if (e.k === 'gift') return esc(tm + ' ' + cat + '叼来了 ' + (e.e || '🎁') + ' ' + (e.x || ''));
+    if (e.k === 'night') return esc(tm + ' ' + (e.x || ''));
+    if (e.k === 'jump') return esc('在你离开的 ' + e.d + ' 天里，' + nm + '一共喂了' + cat + ' ' + e.n + ' 次。' + nm + '每次来，都会摸摸' + cat + '的头，说再等等，你快回来了。');
+    if (e.k === 'away') {
+      var open = !!_pt.open[e.t];
+      return '<button type="button" class="pt-away" data-a="away" data-t="' + e.t + '" aria-expanded="' + open + '">' + esc('这 ' + e.d + ' 天' + nm + '喂了' + cat + ' ' + e.n + ' 次') + '<i>' + (open ? '收起' : '看看') + '</i></button>' +
+        (e.x ? '<small>' + esc(e.x) + '</small>' : '') +
+        (open ? '<div class="pt-awayl">' + (e.ts || []).map(function (t) { return '<span>' + esc(ptWhen(t)) + '</span>'; }).join('') + '</div>' : '');
+    }
+    return '';
+  }
+  function ptGrowText(s) {
+    var g = ptStage(s), d = ptDays(s);
+    if (g === 1) return '小奶猫 · 喂过 ' + d + ' 天 · 再喂 ' + (PT_S2 - d) + ' 天，它就会开口说话';
+    if (!ptTalks(s)) return '喂满 ' + PT_S2 + ' 天了 · 它好像有话想跟你说';
+    if (g === 2) return '会说话了 · 喂过 ' + d + ' 天 · 再喂 ' + (PT_S3 - d) + ' 天，它会长大一点，每天叼小东西给你';
+    return '长大了一点 · 喂过 ' + d + ' 天 · 每天会叼一件小东西给你';
+  }
+  var PT_BOWL = function (full) {
+    return '<svg class="pt-bowl" viewBox="0 0 44 24" aria-hidden="true">' + (full ? '<ellipse cx="22" cy="9" rx="14" ry="4.4" fill="#C98A52"/><circle cx="15" cy="8" r="2" fill="#B5743D"/><circle cx="21" cy="7" r="2.2" fill="#D9A066"/><circle cx="27" cy="8.4" r="2" fill="#B5743D"/><circle cx="24" cy="6" r="1.8" fill="#C98A52"/>' : '') +
+      '<path d="M5 9h34l-3.4 10.6a4 4 0 0 1-3.8 2.8H12.2a4 4 0 0 1-3.8-2.8Z" fill="#F7A6B4"/><path d="M5 9h34" stroke="#E98898" stroke-width="2" stroke-linecap="round"/><path d="M15 16h14" stroke="#fff" stroke-opacity=".6" stroke-width="1.6" stroke-linecap="round"/></svg>';
+  };
+  // 小房间右上角那两条（饱不饱、心情）
+  function ptMetersHtml(s, now) {
+    var band = ptBand(s, now), mood = ptMood(s, now), full = Math.max(0.04, 1 - ptHungerH(s, now) / 16);
+    var bar = function (ico, lab, v, cls) { return '<span class="pt-m ' + (cls || '') + '"><i>' + ico + '</i><b>' + esc(lab) + '</b><em><u style="width:' + Math.round(v * 100) + '%"></u></em></span>'; };
+    return '<div class="pt-meters">' + bar('🍚', band === 2 ? '饿了' : band === 1 ? '有点饿' : '吃饱了', full, band === 2 ? 'low' : '') + bar('💗', mood >= 70 ? '开心' : mood >= 40 ? '还行' : '有点闷', mood / 100, mood < 40 ? 'low' : '') + '</div>';
+  }
+  function ptLogHtml(s) {
+    var log = (s.log || []).slice(-14).reverse();
+    return log.length ? log.map(function (e, i) { var x = ptLogLine(s, e, i); return x ? '<div class="pt-li k-' + esc(e.k) + (e.w === 'c' ? ' them' : '') + '">' + x + '</div>' : ''; }).join('') : '<div class="pt-li">还没有记录</div>';
+  }
+  // 这一页的骨架（有没有礼物卡、第一句话、几件东西、长到第几段、深夜）：变了才整页重画，不然只换几小块（不打断猫正在冒的那句话）
+  function ptHomeSig(s) { return [!!ptGiftNew(s), s.first && s.first.t ? 1 : 0, (s.gifts || []).length, ptStage(s), ptTalks(s) ? 1 : 0, ptNight() ? 1 : 0, s.chat === 0 ? 0 : 1].join('|'); }
+  function ptRefreshBits() {
+    var s = ptState(), bd = body(); if (!s || !bd || currentScreen !== 'pet') return;
+    if (bd.getAttribute('data-ptsig') !== ptHomeSig(s)) { ptRenderKeep(); return; }
+    var now = ptNow(), band = ptBand(s, now), m = bd.querySelector('.pt-meters'), bw = bd.querySelector('.pt-bowl'), gr = bd.querySelector('.pt-grow'), lg = bd.querySelector('.pt-log'), fb = bd.querySelector('[data-a="feed"]');
+    if (m) m.outerHTML = ptMetersHtml(s, now);
+    if (bw) bw.outerHTML = PT_BOWL(band === 0);
+    if (gr) gr.textContent = ptGrowText(s);
+    if (lg) { lg.innerHTML = ptLogHtml(s); ptBindLog(); }
+    if (fb) fb.classList.toggle('want', band === 2);
+  }
+  function ptBindLog() { body().querySelectorAll('[data-a="away"]').forEach(function (b) { b.addEventListener('click', function () { var t = b.getAttribute('data-t'); _pt.open[t] = !_pt.open[t]; ptRenderKeep(); }); }); }
+  function ptRenderHome(keep) {
+    var s = ptState(); if (!s) { ptRenderAdopt(); return; }
+    ptLoad(); ptBindActivity();
+    var w = ptWho(s), now = ptNow(), band = ptBand(s, now), night = ptNight(), g = ptStage(s), gift = ptGiftNew(s);
+    var h = navHtml(s.n, g === 1 ? '小奶猫' : g === 2 ? (ptTalks(s) ? '会说话了' : '快会说话了') : '长大了') + '<div class="tk-list pt-page">' +
+      '<div class="pt-room' + (night ? ' night' : '') + '">' +
+        '<div class="pt-co">' + avBox(w.c || { name: w.nm }) + '<span>和 ' + esc(w.nm) + ' 一起养</span></div>' +
+        ptMetersHtml(s, now) +
+        PT_BOWL(band === 0) +
+        '<div class="pt-w pt-big' + (g >= 3 ? ' s3' : '') + '" data-w="app">' + ptCatHtml(s, 'app') + '</div>' +
+        (night ? '<p class="pt-rcap">' + esc(ptNightText(s)) + '</p>' : '') +
+      '</div>' +
+      '<div class="tk-btns"><button type="button" class="tk-btn pri pt-go' + (band === 2 ? ' want' : '') + '" data-a="feed">喂它</button></div>' +
+      '<p class="pt-grow">' + esc(ptGrowText(s)) + '</p>';
+    if (gift) h += '<div class="tk-card pt-gcard"><i>' + esc(gift.e || '🎁') + '</i><div><b>' + esc(s.n) + '叼来了' + esc(gift.x) + '</b>' + (gift.y ? '<p>' + esc(gift.y) + '</p>' : '') + '</div></div>';
+    if (s.first && s.first.t) h += '<div class="tk-card pt-first"><small>它说的第一句话 · ' + esc(ptWhen(s.first.at)) + '</small><p>「' + esc(s.first.t) + '」</p></div>';
+    h += '<div class="tk-card pt-row"><span>在聊天里陪我<small>坐在输入框上，你打字它也打字</small></span><button type="button" class="pt-sw' + (s.chat === 0 ? '' : ' on') + '" data-a="sw" role="switch" aria-checked="' + (s.chat === 0 ? 'false' : 'true') + '" aria-label="在聊天里陪我"><i></i></button></div>';
+    var gifts = (s.gifts || []).slice().reverse();
+    if (gifts.length) h += '<div class="tk-sec">它叼来的东西</div><div class="tk-card pt-shelf">' + gifts.map(function (x, i) {
+      return '<button type="button" class="pt-gi" data-a="gi" data-i="' + i + '" title="' + esc(x.x) + '"><i>' + esc(x.e || '🎁') + '</i><span>' + esc(x.x) + '</span></button>';
+    }).join('') + '<p class="pt-gy" id="' + NS + '-pt-gy" hidden></p></div>';
+    h += '<div class="tk-sec">照顾记录</div><div class="tk-card pt-log">' + ptLogHtml(s) + '</div>';
+    h += '</div>';
+    body().innerHTML = h;
+    body().setAttribute('data-ptsig', ptHomeSig(s));
+    $('back').addEventListener('click', function () { showScreen(homeScreen()); });
+    var wr = ptWrap('app'); if (wr) ptBindCat(wr, 'app');
+    body().querySelector('[data-a="feed"]').addEventListener('click', ptFeedTap);
+    var sw = body().querySelector('[data-a="sw"]');
+    sw.addEventListener('click', function () {
+      var on = !sw.classList.contains('on'); sw.classList.toggle('on', on); sw.setAttribute('aria-checked', on ? 'true' : 'false');
+      ptWrite(function (x) { if (on) delete x.chat; else x.chat = 0; });
+    });
+    ptBindLog();
+    var gy = $('pt-gy');
+    body().querySelectorAll('[data-a="gi"]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var x = gifts[+b.getAttribute('data-i')]; if (!x || !gy) return;
+        var on = b.classList.contains('on');
+        body().querySelectorAll('.pt-gi.on').forEach(function (q) { q.classList.remove('on'); });
+        if (on) { gy.hidden = true; return; }
+        b.classList.add('on'); gy.textContent = x.x + (x.y ? '：' + x.y : '') + '（' + String(x.d || '').replace(/^\d+-0?(\d+)-0?(\d+)$/, '$1月$2日') + '）'; gy.hidden = false;
+      });
+    });
+    ptLoopOn();
+    if (!keep) {
+      ptSeenCheck(); ptGiftMaybe();
+      if (!ptPending('app') && gift) setTimeout(function () { ptWrite(function (x) { (x.gifts || []).forEach(function (y) { if (y) delete y.nw; }); }).then(function () { ptBadgeSync(); ptPaintCats(true); }); }, 1200);
+    }
+  }
+  function ptFeedTap() {
+    var s = ptState(); if (!s || _pt.busy) return;
+    var now = ptNow();
+    if (ptHungerH(s, now) < PT_FULL_H) { ptTmp('happy', 1600); ptSay('app', ptTalks(s) ? '吃不下啦，肚子圆滚滚的喵' : '喵～（摇摇头）', 2600); return; }
+    _pt.busy = true;
+    ptWrite(function (x) { ptFeedIn(x, 'u', now); ptAfter(x, now); }).then(function () {
+      _pt.busy = false;
+      ptAfterWrite();
+      ptTmp('happy', 2400); ptHeart('app');
+      var t = ptState(); ptSay('app', t && ptTalks(t) ? ptPick(['好吃喵！', '还是你喂的最香喵', '吧唧吧唧……'], Math.floor(now / 1000)) : '喵！🐟', 2600);
+    }, function () { _pt.busy = false; });
+  }
+
+  // 桌面图标（珍珠果冻那一套：奶油到杏色的底，一张三花猫的脸——左耳黑、右耳橘，浅蓝项圈挂一颗金铃铛；@ 是 id 占位，宿主 iconHtml 换成唯一前缀）
+  var PT_ICON = '<svg class="tk-ic" viewBox="0 0 60 60" aria-hidden="true"><defs>' +
+    '<linearGradient id="@b" x1="0" y1="0" x2=".3" y2="1"><stop offset="0" stop-color="#FFF4E2"/><stop offset=".55" stop-color="#FFDDB8"/><stop offset="1" stop-color="#F6B07E"/></linearGradient>' +
+    '<radialGradient id="@g" cx=".26" cy=".02" r=".95"><stop offset="0" stop-color="#fff" stop-opacity=".62"/><stop offset=".48" stop-color="#fff" stop-opacity=".08"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>' +
+    '<clipPath id="@f"><ellipse cx="30" cy="32.5" rx="15.6" ry="13.2"/></clipPath>' +
+    '</defs>' +
+    '<path d="M19 .5h22C53.4.5 59.5 6.6 59.5 19v22c0 12.4-6.1 18.5-18.5 18.5H19C6.6 59.5.5 53.4.5 41V19C.5 6.6 6.6.5 19 .5Z" fill="url(#@b)"/>' +
+    '<path d="M19 .5h22C53.4.5 59.5 6.6 59.5 19v22c0 12.4-6.1 18.5-18.5 18.5H19C6.6 59.5.5 53.4.5 41V19C.5 6.6 6.6.5 19 .5Z" fill="url(#@g)"/>' +
+    '<ellipse cx="30" cy="51.4" rx="14" ry="2.3" fill="#8A4A2E" opacity=".18"/>' +
+    '<path d="M16.4 28.5 17.6 13.2l10.2 8.6Z" fill="#3D312D" stroke="#3D312D" stroke-width="1.6" stroke-linejoin="round"/><path d="M18.9 24.6l.7-7.4 5 4.3Z" fill="#E8A0A8"/>' +
+    '<path d="M43.6 28.5 42.4 13.2l-10.2 8.6Z" fill="#F0A04E" stroke="#F0A04E" stroke-width="1.6" stroke-linejoin="round"/><path d="M41.1 24.6l-.7-7.4-5 4.3Z" fill="#F7C1B4"/>' +
+    '<ellipse cx="30" cy="32.5" rx="15.6" ry="13.2" fill="#FFFCF6"/>' +
+    '<g clip-path="url(#@f)"><ellipse cx="18.6" cy="23.6" rx="9.4" ry="8.2" fill="#3D312D"/><ellipse cx="42.2" cy="24.4" rx="9.6" ry="9" fill="#F0A04E"/><ellipse cx="46" cy="34" rx="4.6" ry="5" fill="#F0A04E" opacity=".9"/></g>' +
+    '<ellipse cx="24.4" cy="33.2" rx="2.3" ry="2.8" fill="#3A2A26"/><ellipse cx="35.6" cy="33.2" rx="2.3" ry="2.8" fill="#3A2A26"/>' +
+    '<circle cx="25.2" cy="32.1" r=".9" fill="#fff"/><circle cx="36.4" cy="32.1" r=".9" fill="#fff"/>' +
+    '<ellipse cx="20.6" cy="38" rx="2.6" ry="1.5" fill="#FF9DAA" opacity=".42"/><ellipse cx="39.4" cy="38" rx="2.6" ry="1.5" fill="#FF9DAA" opacity=".42"/>' +
+    '<path d="M28.6 37.1h2.8L30 38.8Z" fill="#F2848F" stroke="#F2848F" stroke-width=".8" stroke-linejoin="round"/>' +
+    '<path d="M30 38.8q-.9 1.7-2.6 1.2M30 38.8q.9 1.7 2.6 1.2" fill="none" stroke="#8A5A50" stroke-width=".9" stroke-linecap="round"/>' +
+    '<path d="M14.2 36.4l5.6.9M14.4 39.6l5.4-.4M45.8 36.4l-5.6.9M45.6 39.6l-5.4-.4" stroke="#B9A79E" stroke-width=".7" stroke-linecap="round"/>' +
+    '<path d="M18.6 45.2q11.4 5 22.8 0" fill="none" stroke="#8DB8E0" stroke-width="3" stroke-linecap="round"/>' +
+    '<circle cx="30" cy="48.6" r="2.6" fill="#F4C14C" stroke="#C99630" stroke-width=".6"/><path d="M28.8 48.8h2.4" stroke="#A97A22" stroke-width=".6" stroke-linecap="round"/>' +
+    '<path class="d" transform="translate(49 13) scale(1.1)" d="M0-4.2Q.6-.6 4.2 0Q.6.6 0 4.2Q-.6.6-4.2 0Q-.6-.6 0-4.2Z" fill="#fff"/>' +
+    '<circle class="d" cx="10.5" cy="17" r="1.3" fill="#fff" opacity=".9"/><circle class="d" cx="50" cy="42" r="1" fill="#fff" opacity=".8"/>' +
+    '<path d="M19 1.7h22c11.6 0 17.3 5.7 17.3 17.3v22c0 11.6-5.7 17.3-17.3 17.3H19C7.4 58.3 1.7 52.6 1.7 41V19C1.7 7.4 7.4 1.7 19 1.7Z" fill="none" stroke="#fff" stroke-opacity=".4" stroke-width="1.1"/></svg>';
+
+  // ─── 注册 ───
+  registerApp({
+    id: 'pet', name: function () { var s = ptState(); return s ? s.n : PT_APP; }, color: 'linear-gradient(135deg,#FFDDB8,#F6B07E)',
+    icon: PT_ICON,
+    badge: ptBadge,
+    open: function () { ptLoad(); showScreen('pet'); }
+  });
+  registerScreen('pet', ptRender);
+  // 换聊天：界面状态全清（存档跟着聊天走）
+  try { eventOn(tavern_events.CHAT_CHANGED, function () { _pt.gen++; _pt.tmp = ''; _pt.tmpN = ''; _pt.typeAt = 0; _pt.act = Date.now(); _pt.draft = { name: '', cid: '' }; _pt.shown = {}; _pt.bb = ''; _pt.inj = null; _pt.busy = false; _pt.seenBusy = false; _pt.ticking = false; _pt.toast = []; _pt.open = {}; }); } catch (e) {}
+  // 测试台用：页面上事先放了 __petTestHook 才把几个内部函数递出去（真酒馆里没有，这一行什么都不做）
+  try { if (typeof VIEW.__petTestHook === 'function') VIEW.__petTestHook({ state: ptState, skew: function (ms) { _pt.skew = ms || 0; }, tick: ptTick, take: ptTake, rule: ptChatRule, replyPut: ptReplyPut,
+    feedHint: ptFeedHint, inj: petInjectionText, stage: ptStage, days: ptDays, pose: ptPose, line: ptLine, band: ptBand, awayFeeds: ptAwayFeeds, giftLocal: ptGiftLocal, nightText: ptNightText,
+    boardText: ptBoardText, lastPartner: ptLastPartner, mood: ptMood, act: function (ms) { _pt.act = Date.now() - (ms || 0); }, paint: ptPaintCats, mem: function () { return _pt; } }); } catch (e) {}
+
+  APP_CSS.push(
+    // 每一处的猫：图（没拿到是 🐱 + 一个小表情）、一会儿冒的一句话、一颗颗心；长大了铃铛会闪
+    P + ' .pt-w{position:relative}', P + ' .pt-cat{position:relative;width:100%;height:100%;cursor:pointer;-webkit-tap-highlight-color:transparent;outline:none;user-select:none}',
+    P + ' .pt-cat:focus-visible{outline:2px solid rgba(255,255,255,.9);outline-offset:2px;border-radius:12px}',
+    P + ' .pt-im{display:block;width:100%;height:100%;object-fit:contain;pointer-events:none;-webkit-user-drag:none;filter:drop-shadow(0 2px 3px rgba(60,30,30,.22));animation:ptIn .25s ease-out}',
+    P + ' .pt-wait{display:block;width:100%;height:100%}',
+    P + ' .pt-emo{display:flex;align-items:center;justify-content:center;width:100%;height:100%;font-size:calc(var(--pt-s,56px)*.62);line-height:1;position:relative}',
+    P + ' .pt-emo i{position:absolute;right:-2%;top:-2%;font-style:normal;font-size:.42em}',
+    P + ' .pt-glint{position:absolute;width:20%;height:20%;transform:translate(-50%,-50%);pointer-events:none;animation:ptGlint 2.8s ease-in-out infinite}', P + ' .pt-glint svg{display:block;width:100%;height:100%;filter:drop-shadow(0 0 2px #FFE7A0)}',
+    P + ' .pt-gift{position:absolute;left:-6%;bottom:4%;font-style:normal;font-size:min(calc(var(--pt-s,56px)*.3),34px);line-height:1;filter:drop-shadow(0 1px 2px rgba(0,0,0,.25));animation:ptBob 1.8s ease-in-out infinite}',
+    P + ' .pt-blanket{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}',
+    P + ' .pt-lamp{position:absolute;left:-10%;bottom:6%;width:16%;height:16%;border-radius:50%;background:radial-gradient(circle,#FFF3C4 0,#FFD77A 45%,rgba(255,200,90,0) 72%);box-shadow:0 0 14px 6px rgba(255,214,120,.45);pointer-events:none}',
+    P + ' .pt-bub{position:absolute;z-index:6;bottom:96%;right:40%;width:max-content;max-width:150px;padding:6px 10px;border-radius:14px 14px 4px 14px;background:rgba(255,255,255,.96);color:#5A4038;' +
+      'font-size:12px;line-height:1.45;font-weight:500;text-align:left;white-space:normal;overflow-wrap:anywhere;box-shadow:0 4px 14px rgba(60,30,40,.2);text-shadow:none;cursor:pointer;animation:ptPop .22s ease-out;transform-origin:100% 100%}',
+    P + ' .pt-bub[hidden]{display:none}', P + ' .pt-bub.long{max-width:200px}', P + ' .pt-bub.soft{background:rgba(40,44,74,.86);color:#E9ECFF}',
+    P + ' .pt-bub.first{max-width:210px;background:#FFFBEF;box-shadow:0 0 0 1.5px #F2C14E,0 6px 18px rgba(120,80,10,.25)}',
+    P + ' .pt-bub.first em{display:block;width:max-content;margin:-2px 0 4px;padding:1px 8px;border-radius:999px;background:linear-gradient(135deg,#FFD978,#F2B13C);color:#6B4300;font-style:normal;font-size:10px;font-weight:700;letter-spacing:.06em}',
+    P + ' .pt-heart{position:absolute;z-index:5;top:18%;color:#FF6F8E;font-style:normal;font-size:14px;line-height:1;pointer-events:none;text-shadow:0 1px 2px rgba(0,0,0,.15);animation:ptHeart 1.1s ease-out forwards}',
+    '@keyframes ptIn{from{opacity:0}to{opacity:1}}',
+    '@keyframes ptPop{from{opacity:0;transform:scale(.8)}to{opacity:1;transform:scale(1)}}',
+    '@keyframes ptHeart{0%{opacity:0;transform:translate(-50%,6px) scale(.6)}25%{opacity:1}100%{opacity:0;transform:translate(-50%,-34px) scale(1.15)}}',
+    '@keyframes ptGlint{0%,62%,100%{opacity:0;transform:translate(-50%,-50%) scale(.3) rotate(0)}76%{opacity:1;transform:translate(-50%,-50%) scale(1) rotate(45deg)}}',
+    '@keyframes ptBob{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}',
+    // 桌面：钟的右下角，和日期那一排齐
+    P + ' .tk-desk2.pt-on .tk-dclock{position:relative}',
+    P + ' .pt-dk{position:absolute;right:0;bottom:6px;width:58px;height:58px;--pt-s:58px;z-index:2}', P + ' .pt-dk.s3{width:66px;height:66px;--pt-s:66px}',
+    P + ' .tk-edit .pt-dk{pointer-events:none;opacity:.55}',
+    P + ' .pt-dk .pt-bub.long,' + P + ' .pt-dk .pt-bub.first,' + P + ' .pt-dk .pt-bub.wide{bottom:auto;top:92%;right:18%;max-width:230px;border-radius:14px 4px 14px 14px;transform-origin:100% 0}',   // 长的一句往下开（上面是钟）
+    P + ' .pt-ncap{flex:none;margin:-4px 40px 12px;text-align:center;font-size:11px;line-height:1.55;color:rgba(255,255,255,.92);text-shadow:0 1px 3px rgba(30,16,48,.55);letter-spacing:.02em}',
+    // 聊天：输入框上沿左边；表情包 / ＋ / 引用条开着时躲起来；聊天最底下多留一截，不挡最后一句
+    P + ' .tk-inbar.pt-in{position:relative}',
+    P + ' .pt-perch{position:absolute;left:12px;bottom:calc(100% - 5px);width:40px;height:40px;--pt-s:40px;z-index:4}', P + ' .pt-perch.s3{width:46px;height:46px;--pt-s:46px}',
+    P + ' .pt-perch .pt-bub{left:86%;right:auto;bottom:48%;border-radius:14px 14px 14px 4px;transform-origin:0 100%;max-width:170px}',
+    P + ' .tk-stk.open~.tk-inbar .pt-perch,' + P + ' .tk-more.open~.tk-inbar .pt-perch,' + P + ' .tk-rqbar~.tk-inbar .pt-perch{display:none}',
+    P + ' .tk-chat.pt-sp::after{content:"";display:block;flex:none;height:26px}',
+    // app：它的小房间（墙、地板、小碗、两条小进度），下面「喂它」、一行成长、开关、礼物、第一句话、照顾记录
+    P + ' .pt-page{gap:8px}',
+    P + ' .pt-room{position:relative;flex:none;height:286px;border-radius:20px;overflow:hidden;background:linear-gradient(180deg,#FFF7EC 0%,#FFEBDA 63%,#F4CDAE 63.3%,#EDC09D 100%);box-shadow:0 8px 22px rgba(90,50,30,.16),inset 0 0 0 1px rgba(255,255,255,.6)}',
+    P + ' .pt-room::before{content:"";position:absolute;left:50%;bottom:16px;width:190px;height:34px;transform:translateX(-50%);border-radius:50%;background:radial-gradient(ellipse at center,#FBE3E6 0,#F6CBD2 60%,rgba(246,203,210,0) 72%)}',
+    P + ' .pt-room.night{background:linear-gradient(180deg,#2E3358 0%,#424873 63%,#3A3D63 63.3%,#33365A 100%)}', P + ' .pt-room.night::before{background:radial-gradient(ellipse at center,rgba(255,220,140,.35) 0,rgba(255,220,140,0) 70%)}',
+    P + ' .pt-big{position:absolute;left:50%;bottom:22px;width:168px;height:168px;--pt-s:168px;transform:translateX(-50%)}', P + ' .pt-big.s3{width:190px;height:190px;--pt-s:190px}',
+    P + ' .pt-big .pt-bub{right:66%;bottom:60%;border-radius:14px 14px 4px 14px;transform-origin:100% 100%;font-size:12.5px;max-width:150px}',   // 短的一句：头的左上方（右上角是两条小进度）
+    P + ' .pt-big .pt-bub.long,' + P + ' .pt-big .pt-bub.first,' + P + ' .pt-big .pt-bub.wide{right:auto;left:50%;translate:-50% 0;bottom:calc(100% - 16px);width:max-content;max-width:300px;border-radius:14px;transform-origin:50% 100%}',   // 长的一句：头顶上，居中
+    P + ' .pt-big .pt-heart{font-size:20px}',
+    P + ' .pt-co{position:absolute;left:10px;top:10px;z-index:3;display:flex;align-items:center;gap:6px;padding:3px 10px 3px 3px;border-radius:999px;background:rgba(255,255,255,.72);font-size:11px;color:#7A5546}',
+    P + ' .pt-co .tk-av{width:22px;height:22px;border-radius:50%;font-size:11px;color:#fff;flex:none}',
+    P + ' .pt-meters{position:absolute;right:10px;top:10px;z-index:3;display:flex;flex-direction:column;gap:4px;align-items:stretch}',
+    P + ' .pt-m{display:flex;align-items:center;gap:5px;padding:3px 8px;border-radius:999px;background:rgba(255,255,255,.72);font-size:10.5px;color:#7A5546}',
+    P + ' .pt-m i{font-style:normal;font-size:11px}', P + ' .pt-m b{font-weight:600;min-width:3em}',
+    P + ' .pt-m em{display:block;width:40px;height:5px;border-radius:999px;background:rgba(122,85,70,.15);overflow:hidden}', P + ' .pt-m u{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#FFC37A,#F08F6A)}',
+    P + ' .pt-m.low u{background:linear-gradient(90deg,#F7A0A0,#E5677A)}',
+    P + ' .pt-room.night .pt-co,' + P + ' .pt-room.night .pt-m{background:rgba(255,255,255,.16);color:#E8EAFF}',
+    P + ' .pt-bowl{position:absolute;right:46px;bottom:26px;width:44px;height:24px;z-index:1}',
+    P + ' .pt-rcap{position:absolute;left:18px;right:18px;top:50px;margin:0;text-align:center;font-size:11.5px;line-height:1.55;color:rgba(235,238,255,.9)}',
+    P + ' .tk-btn.pt-go{background:linear-gradient(135deg,#FFB36B,#F07B64);color:#fff;border-color:transparent;font-weight:600;height:38px;border-radius:12px}',
+    P + ' .tk-btn.pt-go.want{box-shadow:0 0 0 3px rgba(255,179,107,.35)}', P + ' .tk-btn.pt-go:disabled{opacity:.5}',
+    P + ' .pt-grow{align-self:center;max-width:100%;box-sizing:border-box;margin:-2px 0 2px;padding:4px 12px;border-radius:999px;background:rgba(255,252,246,.86);text-align:center;font-size:11.5px;line-height:1.5;color:#7A5546;box-shadow:0 2px 8px rgba(60,30,20,.08)}',
+    P + ' .pt-quiet{margin:4px 0 0;text-align:center;font-size:11px;line-height:1.6;color:var(--ink3)}',
+    P + ' .pt-row{flex-direction:row;align-items:center;justify-content:space-between;gap:10px}', P + ' .pt-row>span{display:flex;flex-direction:column;gap:1px;font-size:13px;color:var(--ink)}', P + ' .pt-row small{font-size:10.5px;color:var(--ink3)}',
+    P + ' .pt-sw{flex:none;position:relative;width:44px;height:26px;padding:0;border:0;border-radius:999px;background:#D8CDBF;cursor:pointer;transition:background .2s}',
+    P + ' .pt-sw i{position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:transform .2s}',
+    P + ' .pt-sw.on{background:linear-gradient(135deg,#FFB36B,#F07B64)}', P + ' .pt-sw.on i{transform:translateX(18px)}',
+    P + ' .pt-gcard{flex-direction:row;align-items:center;gap:12px;background:#FFFBEF;border-color:rgba(242,193,78,.45)}', P + ' .pt-gcard>i{font-style:normal;font-size:28px;line-height:1}',
+    P + ' .pt-gcard b{font-size:13px;color:var(--ink)}', P + ' .pt-gcard p{margin:2px 0 0;font-size:11.5px;line-height:1.5;color:var(--ink2)}',
+    P + ' .pt-first small{font-size:10.5px;color:#B0833A;letter-spacing:.04em}', P + ' .pt-first p{margin:0;font-size:13px;line-height:1.6;color:var(--ink)}',
+    P + ' .pt-shelf{flex-direction:row;flex-wrap:wrap;gap:6px}',
+    P + ' .pt-gi{display:flex;align-items:center;gap:4px;max-width:100%;padding:4px 10px 4px 6px;border-radius:999px;border:1px solid var(--line);background:#fff;font-family:inherit;font-size:11.5px;color:var(--ink2);cursor:pointer}',
+    P + ' .pt-gi i{font-style:normal;font-size:15px}', P + ' .pt-gi span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:140px}', P + ' .pt-gi.on{border-color:#F2B13C;background:#FFF6DF;color:var(--ink)}',
+    P + ' .pt-gy{flex-basis:100%;margin:2px 2px 0;font-size:11.5px;line-height:1.55;color:var(--ink2)}',
+    P + ' .pt-log{gap:0;padding:4px 12px}', P + ' .pt-li{padding:7px 0;font-size:12px;line-height:1.55;color:var(--ink2);border-bottom:1px solid var(--line)}', P + ' .pt-li:last-child{border-bottom:0}',
+    P + ' .pt-li.them{color:var(--ink)}', P + ' .pt-li.k-jump,' + P + ' .pt-li.k-first{color:var(--ink)}', P + ' .pt-li.k-night{color:#6A6F9A}',
+    P + ' .pt-li small{display:block;margin-top:2px;font-size:11px;color:var(--ink3)}',
+    P + ' .pt-away{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:0;border:0;background:none;font-family:inherit;font-size:12px;color:var(--ink);text-align:left;cursor:pointer}',
+    P + ' .pt-away i{flex:none;font-style:normal;font-size:11px;color:var(--ink3)}',
+    P + ' .pt-awayl{display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:5px;font-size:11px;color:var(--ink3);font-variant-numeric:tabular-nums}',
+    // 领养：纸箱里探出头
+    P + ' .pt-adopt{align-items:center;text-align:center;gap:6px;padding-top:16px}', P + ' .pt-adopt>b{font-size:14.5px;color:var(--ink)}', P + ' .pt-adopt>p{margin:0;font-size:12px;line-height:1.6;color:var(--ink2)}',
+    P + ' .pt-box{position:relative;width:190px;height:168px}',
+    P + ' .pt-box-b,' + P + ' .pt-box-f{position:absolute;left:0;bottom:0;width:190px;height:86px}', P + ' .pt-box-f{z-index:2}',
+    P + ' .pt-peek{position:absolute;z-index:1;left:50%;bottom:40px;width:118px;height:118px;--pt-s:118px;margin-left:-59px;animation:ptPeek 3.6s ease-in-out infinite}',
+    '@keyframes ptPeek{0%,100%{transform:translateY(22px)}30%,70%{transform:translateY(0)}48%{transform:translateY(0) rotate(-4deg)}}',
+    P + ' .pt-who{display:flex;align-items:center;gap:10px;width:100%;padding:4px;border:0;background:none;cursor:pointer;font-family:inherit;text-align:left;color:var(--ink);border-radius:10px}',
+    P + ' .pt-who:hover{background:rgba(0,0,0,.04)}', P + ' .pt-who .tk-av{width:36px;height:36px;border-radius:50%;font-size:15px;color:#fff;flex:none}',
+    P + ' .pt-who span{flex:1;min-width:0;display:flex;flex-direction:column}', P + ' .pt-who b{font-size:13.5px}', P + ' .pt-who small{font-size:11px;color:var(--ink3)}',
+    P + ' .pt-who em{font-style:normal;font-size:11px;color:var(--ink3);flex:none}',
+    '@media (prefers-reduced-motion:reduce){' + P + ' .pt-im,' + P + ' .pt-bub,' + P + ' .pt-gift,' + P + ' .pt-peek{animation:none}' + P + ' .pt-peek{transform:none}' +
+      P + ' .pt-glint{animation:none;opacity:.75}' + P + ' .pt-heart{animation:none;opacity:.9;transform:translate(-50%,-14px)}' + P + ' .pt-sw,' + P + ' .pt-sw i{transition:none}}'
+  );
+  // <<< fragment:pet
+
   // ══════════════════════════════════════
   //  §5  SVG：悬浮球 = 往左歪 7° 的小手机（设计稿 悬浮球预览-通用版.html，Fan 定稿）
   //  屏幕里放这张卡的封面（和手机壁纸同一个来源 wallSources()）；顶上两只很小的狸猫耳朵；左上角挂一颗小心心。
@@ -29039,6 +29977,7 @@
     var dt = $('dtime'); if (dt) dt.textContent = hhmm();
     var dd = $('ddate'); if (dd) dd.textContent = storyDateStr();
     try { if (typeof cpTick === 'function') cpTick(); } catch (e) {}   // 时光胶囊（§4cp）：剧情走到那天了，能开的那几颗提示一句
+    try { if (typeof ptTick === 'function') ptTick(); } catch (e) {}   // 一起养三花（§4pt）：饿了、久别重逢、剧情跳过去、正文那一句该拿掉了
   }
 
   // ══════════════════════════════════════
@@ -29388,10 +30327,11 @@
     $('b-export').addEventListener('click', moveExport);       // 搬家（12-11）
     $('b-import').addEventListener('click', moveImportPick);
     $('b-clear').addEventListener('click', async function () {
-      if (!phoneConfirm('清空这个聊天里的全部手机记录？\n聊天记录、通话记录、动态，连同钱包（余额和收支）、翻糖、外卖订单、小游戏（没散的局和战绩）、小狸Live 里的话、同城、狸猫魔爪、情趣衣橱穿着的衣服、带着的玩具和收藏、时光胶囊、人物小卡、浏览器的记录、开放权限和查岗记录、卡里的 app 存的东西都会清掉。')) return;
+      if (!phoneConfirm('清空这个聊天里的全部手机记录？\n聊天记录、通话记录、动态，连同钱包（余额和收支）、翻糖、外卖订单、小游戏（没散的局和战绩）、小狸Live 里的话、同城、狸猫魔爪、情趣衣橱穿着的衣服、带着的玩具和收藏、时光胶囊、养的猫、人物小卡、浏览器的记录、开放权限和查岗记录、卡里的 app 存的东西都会清掉。')) return;
       await updatePhone(function (p) { Object.keys(p).forEach(function (k) { if (/^(h_|q_|f_|u_|feed_)/.test(k) || /^(wallet|shop|swipe|food|games|watch|cards|cardFail|toy|calls|board|news|paw|boudoir|xd|xh|xhl|xok|alt|web|perm|permLog|permNext|memo)$/.test(k)) delete p[k]; }); });   // memo：TA 们的备忘录（12-12，桌面小卡）   // xd / xh / xhl / xok：卡里的 app（§11）；alt：小号（1.21.11）   // calls：通话记录（§4v）；board：小黑板（§8k）；shop：拿掉的购物 app 在老存档里留的，顺手清掉
       await updatePhone(function (p) { delete p.tarot; });   // 塔罗（§4t）的抽牌记录
       await updatePhone(function (p) { delete p.capsule; });   // 时光胶囊（§4cp）
+      await updatePhone(function (p) { delete p.pet; });   // 一起养三花（§4pt）
       _walPend = [];
       watchCancelAdopt();
       if (typeof forumDisarm === 'function') forumDisarm();   // 论坛待用帖
@@ -29603,6 +30543,7 @@
     input.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); queueFn(); } });
     input.addEventListener('input', function () { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 96) + 'px'; });
     syncSendBtn(chatId);
+    if (typeof ptChatMount === 'function') { try { ptChatMount(chatId); } catch (eP) { console.log('[狸猫机] 聊天里的猫没画上', eP); } }   // 一起养三花（§4pt）：坐在输入框上沿，打字时它也打字
   }
   function renderChat(cid) {
     if (altOf(cid)) return altChat(cid);                  // 小号的聊天（1.21.11）
@@ -29870,6 +30811,7 @@
   }
   // 未读：每个会话各记各的（u_<chatId>），进了那个会话就清；球上的角标 = 总和
   function noteArrival(chatId) {
+    try { if (typeof ptArrive === 'function') ptArrive(chatId); } catch (eP) {}   // 一起养三花（§4pt）：来消息了，猫喵一声
     try { if (navigator.vibrate) navigator.vibrate(viewing(chatId) ? 12 : [30, 40, 30]); } catch (e) {}
     if (viewing(chatId)) return;
     updatePhone(function (p) { p['u_' + chatId] = (p['u_' + chatId] || 0) + 1; }).then(function () {
@@ -30084,7 +31026,8 @@
       return l.replace(new RegExp('^\\s*' + reEsc(c.name) + '\\s*[:：]\\s*'), '').replace(/^\s*[-•·]\s*/, '').trim();
     }).filter(Boolean), mt = memoTake(raw);
     var wc = typeof cpWildTake === 'function' ? cpWildTake(mt.lines) : { lines: mt.lines, n: 0 };   // 时光胶囊（§4cp）：TA 偷埋的 [胶囊|…|…]、破封 [胶囊开|编号]、烧掉 [烧胶囊|编号] 也先拿出来
-    return { lines: wc.lines.slice(0, 5), memo: mt.memo, cpx: wc };
+    var px = typeof ptTake === 'function' ? ptTake(wc.lines) : { lines: wc.lines, n: 0 };   // 一起养三花（§4pt）：[喂猫]、[猫说|…]、[猫礼物|…|…] 也先拿出来
+    return { lines: px.lines.slice(0, 5), memo: mt.memo, cpx: wc, ptx: px };
   }
   // ro.text：这一轮的回复已经拿到了（↻ 重新回里点了「用新的」）——不再找 AI，照这段写进去
   async function replyPrivate(cid, ro) {
@@ -30115,6 +31058,7 @@
       replyDone(cid, mg, adds.length);
       if (pl.memo && !al) await memoPut(cid, pl.memo, histKey(adds.length ? adds[adds.length - 1] : snap[snap.length - 1]));   // 📝 TA 的备忘录（桌面小卡）
       if (pl.cpx && pl.cpx.n && !al && typeof cpReplyPut === 'function') { try { await cpReplyPut(c, pl.cpx); } catch (eW) { console.log('[狸猫机] 时光胶囊那几行没收下', eW); } }   // 时光胶囊（§4cp）：TA 偷埋 / 破封 / 烧掉
+      if (pl.ptx && !al && typeof ptReplyPut === 'function') { try { await ptReplyPut(c, pl.ptx); } catch (eP) { console.log('[狸猫机] 养猫那几行没收下', eP); } }   // 一起养三花（§4pt）：TA 喂了猫 / 替猫说一句 / 猫叼来的东西
       if (!al) await bbRound(cid, snap, adds);          // 手机里的小黑板（§8k）：这个聊天最近的一来一回
       refreshInjection();
       if (!al) await appendFloorBubbles(cid, '与 ' + c.name + ' 的私聊', mg.end);
@@ -30830,6 +31774,7 @@
     if (q) { var r = parseNpcLine(q.rest, c); if (r && !r.kind) r.qto = q.rq; return r; }   // 引用回复：TA 照着聊天记录也写了「（回复X的「…」）」开头
     if (MEMO_RE.test(line)) { line = memoTake([line]).lines[0] || ''; if (!line) return null; }   // 📝 备忘（memoTake 没先拿走的，比如别的 app 收的回复）：剥掉，不成气泡
     if (typeof cpWildTake === 'function' && /胶囊开?\s*[|｜:：]/.test(line)) { var wk = cpWildTake([line]); if (wk.n) { line = wk.lines[0] || ''; if (!line) return null; } }   // 时光胶囊（§4cp）：[胶囊|…|…] / [胶囊开|…] / [烧胶囊|…] 不成气泡
+    if (typeof ptTake === 'function' && /喂了?猫|猫说|猫礼物/.test(line)) { var pk0 = ptTake([line]); if (pk0.n) { line = pk0.lines[0] || ''; if (!line) return null; } }   // 一起养三花（§4pt）：[喂猫] / [猫说|…] / [猫礼物|…] 不成气泡
     if ((m = locLine(line, c))) return m;   // 📍 位置
     if ((m = line.match(/^\(?\s*红包\s*\+?\s*(\d+(?:\.\d+)?)\s*(?:[|｜:：]\s*(.*?))?\s*\)?$/)) ||
         (m = line.match(/^\[\s*红包\s*[|｜]\s*(\d+(?:\.\d+)?)\s*(?:[|｜]\s*(.*?))?\s*\]$/))) {
@@ -31368,6 +32313,7 @@
       (avdWants(c) && _avd.st === 'ok' ? '- ' + c.name + '很少换头像。只有心情、处境或和{{user}}的关系有大变化时（在一起了、分手、吵架、换了工作、过节……），才可以另起一行写：(换头像|新头像是什么样，一句话，照' + c.name + '的性格、年龄、身份和此刻的心情想)\n' : '') +   // 12-11 TA 自己换头像（avdChange）
       // 📝 TA 的备忘录（12-12，桌面小卡）：上一条记下以后又聊了 MEMO_GAP 轮才提一次，所以是隔几轮一条
       (typeof cpChatRules === 'function' ? cpChatRules(c, hist) : '') +   // 时光胶囊（§4cp）：偷埋（隔一阵子）、破封（有「等某件事」的才有）、焚毁（TA 有封着的信、隔几轮）；都不沾就是空
+      (typeof ptChatRule === 'function' ? ptChatRule(c, hist) : '') +   // 一起养三花（§4pt）：只给一起养的那个人——猫饿了（隔几轮）、第一句话、今天的礼物；都不沾就是空
       (memoDue(c.id, hist) ? '- ' + c.name + '手机里有个备忘录，平时随手记点东西。这一轮' + c.name + '要是想记一笔，就在最后另起一行写 [备忘|一句话]：这是' + c.name + '记给自己看的，{{user}}在聊天里看不到；25 个字以内，用' + c.name + '自己的口气，俏皮一点，或者不经意露出一点心思，比如 [备忘|如何辨认某只狗的坏主意]、[备忘|她说想去的那家店，周五前订位]\n' : '') +
       '- 不要角色名前缀、不要时间戳、不要旁白动作、不要括号里的心理描写\n' +
       '【务必直接输出消息，严禁在开头输出"好的"等废话。】';

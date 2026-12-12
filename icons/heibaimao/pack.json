@@ -29,6 +29,8 @@
     "album": "album.webp",
     "fan": "fan.webp",
     "web": "web.webp",
-    "link": "link.webp"
+    "link": "link.webp",
+    "capsule": "capsule.webp",
+    "pet": "pet.webp"
   }
 }

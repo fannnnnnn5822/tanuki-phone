@@ -29,6 +29,8 @@
     "settings": "settings.webp",
     "ball": "ball.webp",
     "web": "web.webp",
-    "link": "link.webp"
+    "link": "link.webp",
+    "capsule": "capsule.webp",
+    "pet": "pet.webp"
   }
 }
