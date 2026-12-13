@@ -53,6 +53,8 @@ var app = {
 
 - `screen.el`：你的页面（一个 div），往里放 HTML、挂事件。它在一个隔开的 Shadow DOM 里：你的样式不会漏到酒馆，酒馆的样式也进不来。找自己的元素用 `screen.el.querySelector(...)`（你脚本里的 `document` 是你自己那个 iframe，找不到它们）。
 - `screen.setTitle('标题')`：改顶栏的标题。
+- `screen.setChrome({ headerBg, headerColor, bodyBg })`：手机的顶栏和页面外框换成你 app 的配色。`headerBg` 顶栏背景，`headerColor` 标题和返回键的颜色，`bodyBg` 页面外框的背景。背景可以是颜色或渐变；每项最多 200 字，带 `url(` 的不收。没给的那项用手机皮肤的，`setChrome(null)` 全部还原。app 里翻页一直保留，离开 app 自动恢复。至少用上一项时返回 `true`。1.24.0 起才有，老版本的狸猫机没有这个方法，调之前先看 `if (screen.setChrome)`。
+- `screen.setChrome({ header: false })`：把手机那一行顶栏（‹ 和标题）藏起来，你的 app 从状态栏下面就开始画（可以和上面几项一起给）。**藏了就要自己做退出键**：给一个按钮加上 `data-tp="back"`，比如 `<button data-tp="back">‹</button>`，手机替你接：子页面点了回上一页，第一页点了退出 app 回桌面。每一页都要有这个键，放在你自己那排顶栏的**最左边**。右上角别放按钮，手机关掉的 × 就在它正上方，挨着容易点错；最底下中间那条横杠是手机回桌面用的，那里也别放东西。
 - `screen.push('标题', function (sub) { ... })`：打开一页子页面，`sub` 和 `screen` 一样用；玩家点左上角 ‹ 回上一页。也返回 `sub`。
 - `screen.back()`：回上一页（已经在第一页就回桌面）。`screen.close()`：回桌面。
 - `screen.isOpen()`：这一页还开着吗。等 AI、等存档这种晚一点才回来的，先看一眼再改界面。

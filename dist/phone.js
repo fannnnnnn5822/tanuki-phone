@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.23.0';
+  var VERSION = '1.24.0';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -140,7 +140,7 @@
     { id: 'calico', name: '三花猫', match: function (f) { return f.indexOf('tp:cat') === 0; } }
   ];
   var STK_MINE_KEY = 'tanuki_phone_stickers_mine';
-  var STK_MINE_MAX = 200;
+  var STK_MINE_MAX = 1000;
   var _stkW = Promise.resolve();
   var _stkGroup = '';
 
@@ -408,6 +408,41 @@
   //   并进 STICKERS（值是 'url:' + 链接），聊天、正文、给 AI 的清单都照名字认；STICKER_NAMES 别处直接引用，所以原地改
   function stkCleanName(s) { return String(s == null ? '' : s).replace(/[\x00-\x1F\x7F<>|\[\]{}]/g, '').trim().slice(0, 12); }
   function stkCleanUrl(u) { u = safeUrl(u); return /^https:\/\//i.test(u) ? u : ''; }
+  // 12-13 一份清单常有几百张，只认名字和 https，不逐张载图。名字截短以后再查重，跟存进去的一样。
+  function stkParseBulk(text) {
+    var r = { ok: [], dup: 0, bad: [] }, seen = {}, json;
+    function add(n, u, raw) {
+      n = typeof n === 'string' ? stkCleanName(n) : '';
+      u = typeof u === 'string' ? stkCleanUrl(u) : '';
+      if (!n || !u) r.bad.push(raw);
+      else if (STICKERS[n] || seen[n]) r.dup++;
+      else { seen[n] = 1; r.ok.push({ n: n, u: u }); }
+    }
+    if (/^\s*[\[{]/.test(text)) {
+      try { json = JSON.parse(text.trim()); } catch (e) {}   // [名字](链接) 也是方括号开头，接着按行认
+    }
+    if (Array.isArray(json)) {
+      json.forEach(function (x) { add(x && (x.name || x.n), x && (x.url || x.u), JSON.stringify(x)); });
+    } else if (json) {
+      Object.keys(json).forEach(function (n) { add(n, json[n], JSON.stringify(n) + ': ' + JSON.stringify(json[n])); });
+    } else if (text) {
+      text.split(/\r\n?|\n/).forEach(function (line) {
+        if (!line.trim()) return;   // 清单里常有空行隔开，不算没认出
+        if (/<img\s/i.test(line)) {   // 只读属性，别把玩家贴的 HTML 放进页面
+          var src = line.match(/\ssrc\s*=\s*(["'])(.*?)\1/i), alt = line.match(/\salt\s*=\s*(["'])(.*?)\1/i);
+          add(alt && alt[2], src && src[2], line); return;
+        }
+        var m = line.match(/https:\/\/[^\s"'<>]+/i);
+        if (!m) { r.bad.push(line); return; }
+        var u = m[0], n = line.replace(u, '').trim();
+        if (/\($/.test(line.slice(0, m.index))) u = u.replace(/\)$/, '');
+        n = n.replace(/^(?:(?:\d+[.、]|\(\d+\)|[-*·•])\s*)+/, '').replace(/^!\[/, '[')
+          .replace(/^[\s:：,，|｜、="'“”‘’()（）\[\]【】「」『』-]+|[\s:：,，|｜、="'“”‘’()（）\[\]【】「」『』-]+$/g, '');
+        add(n, u, line);
+      });
+    }
+    return r;
+  }
   function stkMine() {
     var o = null, out = [], seen = {};
     try { o = (getVariables({ type: 'global' }) || {})[STK_MINE_KEY]; } catch (e) {}
@@ -2192,7 +2227,7 @@
   // bubble：气泡皮肤 { mine: 代号, them: { 联系人id: 代号 } }（apps_skins.fragment.js；代号只查格式，认不认得出在画气泡时查）
   // notes：作者给每个 app 写的一两句 { app id: 这张卡里它是什么样 }（1.10.0，下面 appNoteBlock；空 = 什么都不加）
   // iconPack：用哪套图标包（'' = 自带的）；icons：单独换的图 { app id / settings / ball: 图 }（1.14.0，下面「图标包 + 自己换的图标」）
-  var CFG_FIELDS = ['apps', 'appsOff', 'chat', 'color', 'wall', 'wallet', 'contacts', 'extras', 'groups', 'watch', 'swipe', 'bubble', 'tts', 'notes', 'iconPack', 'icons', 'floorSkin', 'shell', 'ballSkin'];
+  var CFG_FIELDS = ['apps', 'appsOff', 'chat', 'color', 'wall', 'wallet', 'contacts', 'extras', 'groups', 'watch', 'swipe', 'bubble', 'tts', 'notes', 'iconPack', 'icons', 'floorSkin', 'shell', 'ballSkin', 'faceLock'];
   // 装哪些 app（12-03 Fan：新手机默认全部都有）：
   //   哪一层都没存过 → 全部都在；存过 appsOff（设置里点灭过）→ 全部减去点灭的；
   //   老卡只存过 apps、没有 appsOff → 照作者当时存的那张单子，再加上那张单子存下以后才做出来的每一个 app（APPS_ADDED_LATER）。
@@ -2321,6 +2356,19 @@
     ['otter', '像素水獭', 10, '雾蓝像素手机壳，小白水獭趴在壳顶，扒着边偷看你聊天', '新款']   // 12-10 wzqyyy 投稿（样子在 OT_* 后面）
   ];
   var SHELL_BY = {}; SHELL_SKINS.forEach(function (x) { SHELL_BY[x[0]] = x; });
+  // 12-13 锁脸按名字跟卡走，和相册里 AI 写的长相用同样的长度。玩家分行填的标签接回一串。
+  var FACE_MAX = 40;
+  function faceTags(s) { return typeof s === 'string' ? cleanText(s.trim().replace(/[\s,，]*[\r\n]+[\s,，]*/g, ', '), 400) : ''; }
+  function faceLockCfgOf(f) {
+    var o = {}, count = 0;
+    Object.keys(f).some(function (k) {
+      var n = cleanText(k, 20), t = faceTags(f[k]);
+      if (!n || n === '__proto__' || !t) return false;
+      if (!Object.prototype.hasOwnProperty.call(o, n)) count++;
+      o[n] = t; return count >= FACE_MAX;
+    });
+    return o;
+  }
   function pickCfg(a, withName) {
     var o = {}; if (!a || typeof a !== 'object') return o;
     if (Array.isArray(a.apps)) { var on = a.apps.map(String); o.apps = APP_ORDER.filter(function (id) { return id === 'chat' || on.indexOf(id) !== -1; }); }   // 聊天是手机的本体，永远在
@@ -2343,6 +2391,7 @@
     if (typeof a.shell === 'string') { var shk = SHELL_BY[a.shell] ? a.shell : ''; if (shk || !a.shell.trim()) o.shell = shk; }   // 手机外壳（12-07）
     if (typeof a.ballSkin === 'string') o.ballSkin = a.ballSkin === 'phone' || ballPackBy(a.ballSkin) ? a.ballSkin : '';
     if (a.icons && typeof a.icons === 'object' && !Array.isArray(a.icons)) o.icons = iconsCfgOf(a.icons);
+    if (a.faceLock && typeof a.faceLock === 'object' && !Array.isArray(a.faceLock)) o.faceLock = faceLockCfgOf(a.faceLock);
     if (withName && typeof a.name === 'string') { var n = cleanName(a.name); if (n) o.name = n; }
     if (withName && a.order) { var od = orderCfgOf(a.order); if (od) o.order = od; }   // 桌面的默认排列：只有作者那几层有（玩家自己排的存在全局变量 ORDER_KEY，每张卡都用）
     return o;
@@ -2700,6 +2749,8 @@
   function ovAgainst(base, want) {
     var ov = {};
     CFG_FIELDS.forEach(function (k) { if (k in want && JSON.stringify(want[k]) !== JSON.stringify(base[k])) ov[k] = jclone(want[k]); });
+    // 12-13 只有卡里本来锁了人，才要用空表盖住它；平常不多存一项。
+    if (!base.faceLock && ov.faceLock && !Object.keys(ov.faceLock).length) delete ov.faceLock;
     return ov;
   }
   function playerOverrides() { return pickCfg(playerEntry().ov, false); }
@@ -2720,6 +2771,7 @@
     var a = cardViewCfg(), out = { v: 1 };
     var n = cleanName(name); if (n) out.name = n;
     CFG_FIELDS.forEach(function (k) { out[k] = jclone(a[k]); });
+    if (!out.faceLock || !Object.keys(out.faceLock).length) delete out.faceLock;
     if (out.tts && typeof ttsBake === 'function') out.tts = ttsBake(out.tts);   // 每个人的声音配的是音色库里的（lib:…，§4v 12-08）：写成真的音色 ID，别人导入没有这个库也能出声
     out.order = deskLayout();         // 桌面排列：写的是现在看到的样子（玩家没排过的话就是这张卡的默认）
     return out;
@@ -26024,7 +26076,7 @@
   //  画图的请求和 NovelAI 返回的 zip 解包搬自我们自己的 SB 实验室 lab_imagegen.js（写卡/角色卡/Sugar Baby Simulator NYC/v4/src/）。
   //  存哪：画图设置 → 酒馆全局变量 + 浏览器本地 tanuki_phone_img（不进卡、不进聊天）；
   //        照片 → 酒馆文件 /user/files/tanuki-album-….webp（传不上去才放这台设备的 IndexedDB）；
-  //        相册记录 / 人物长相 → 聊天变量 tanuki_phone.album / .looks（跟着这个故事走）。
+  //        相册记录 / AI 定的长相 → 聊天变量 tanuki_phone.album / .looks；12-13 玩家锁住的长相跟卡走。
   //  不自动画：只有玩家点了 📷 / 重画才发画图请求；同一时间只画一张（公益站一个账号一次只许一张）。
   //  （12-08 例外：翻糖的照片选了「AI 现画」，是玩家自己选的——翻糖排着队一张张交给 albumPortrait，见 apps_swipe 的 swAutoRun）
   //  画风串（12-06）：一页管所有画风串，每一串一张样图（自带五套的样图在公开仓库 album/，自己的可以试画一张），见下面「画风串」一节。
@@ -26237,7 +26289,12 @@
 
   // ─── 存档（聊天变量）───
   function alList() { var a = phoneData().album; return Array.isArray(a) ? a : []; }
-  function alLooks() { var l = phoneData().looks; return l && typeof l === 'object' && !Array.isArray(l) ? l : {}; }
+  function alLocked() { return authorCfg().faceLock || {}; }
+  // 12-13 这一张新写的长相照旧盖过聊天里的，锁住的放最后，整串和按人分开的都照这一份画。
+  function alLooks(fresh) {
+    var l = phoneData().looks;
+    return Object.assign({}, l && typeof l === 'object' && !Array.isArray(l) ? l : {}, fresh, alLocked());
+  }
   function alFind(id) { var a = alList(); for (var i = 0; i < a.length; i++) if (a[i] && a[i].id === id) return a[i]; return null; }
   function alEdit(id, fn) { return updatePhone(function (p) { var a = Array.isArray(p.album) ? p.album : []; for (var i = 0; i < a.length; i++) if (a[i] && a[i].id === id) { fn(a[i]); break; } p.album = a; }); }
 
@@ -26424,13 +26481,14 @@
       var bq = { prompt: prompt, size: w > h ? 'landscape' : 'portrait', save: false };
       if (askSeed) bq.seed = askSeed;                          // 画风样图要同一个种子；平时不给，照玩家在柏宝绘里的设置
       if (!(bbs && bbs.backend === 'nai') && neg) bq.negative = neg;   // 不想要的只对 ComfyUI 有用；NAI 用玩家在柏宝绘里自己那套
-      // 照片里的人：先在柏宝绘的角色库里找（按名字，大小写 / 全半角放宽；通讯录里这个人的别名也算），找到了长相用它的 tag（玩家在柏宝绘里认真定过的，比手机存的优先）；
+      // 12-13 锁住的人不用角色库的 tag 和描述；没锁的照旧先找角色库（也认别名），找不到才用 AI 定的。
       //   它支持多人物（supportsCharacters）→ 一人一条交过去、prompt 里只放画风 + 画面；不支持 → 照旧把长相接在后面
       var bbp = [];
       if (split && split.base && split.people && split.people.length) {
-        var lib = {};
+        var lib = {}, locked = alLocked();
         try { var cl = alBBOk().getCharacters(); ((cl && cl.characters) || []).forEach(function (x) { if (x && x.name && x.tag) { var k = alNameKey(x.name); if (!lib[k]) lib[k] = x; } }); } catch (e) {}
         bbp = split.people.map(function (p) {
+          if (typeof locked[p.name] === 'string') return { name: p.name, tag: alAgeTags(locked[p.name]), nl: '', lib: false };
           var names = [p.name]; try { var ct = contactLoose(p.name); if (ct) names = names.concat(personNames(ct)); } catch (e) {}
           var hit = null; names.some(function (n) { hit = lib[alNameKey(n)] || null; return !!hit; });
           return { name: p.name, tag: String(hit ? hit.tag : p.looks || '').trim(), nl: hit ? String(hit.nl || '') : '', lib: !!hit };
@@ -26643,7 +26701,7 @@
 
   // ─── 拍一张 ───
   function alNote(msg, kind) { phoneToast(kind || 'info', msg, AL_APP); }
-  function alRerender() { if (isOpen() && /^album/.test(currentScreen)) showScreen(currentScreen, currentChatId); alRefreshPics(); }
+  function alRerender() { if (isOpen() && /^album/.test(currentScreen) && currentScreen !== 'albumfaces') showScreen(currentScreen, currentChatId); alRefreshPics(); }   // 12-13 后台冲洗别冲掉正在改的长相
   async function alShoot(sel, fl, recv) {
     var c = alCfg();
     if (!c) { alNeedCfg(recv ? '点一次「冲洗」' : '选中那段字点一次「📷 拍下来」'); return; }
@@ -26673,7 +26731,7 @@
         return;
       }
     } else _al.err = '';
-    var looks = Object.assign({}, alLooks(), o.looks);
+    var looks = alLooks(o.looks);
     var prompt = alFullPrompt(c, o.tags, o.who, looks), neg = alNegOf(c);
     var hasFl = fl != null && fl !== '' && !isNaN(Number(fl));
     var rec = { id: 'p' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36), at: Date.now(), fl: hasFl ? Number(fl) : null, sel: sel, note: o.note, who: o.who, fmt: o.fmt,
@@ -26688,7 +26746,7 @@
     _al.busy = { fl: rec.fl, sel: rec.sel, step: '画图', id: rec.id, key: rec.key || '' }; alRerender();
     if (!quiet) alNote('📷 在画…（公益站一般十来秒，官方 NovelAI 也差不多）');
     var got = null, err = '';
-    var split = rec.tags ? alSplitOf(c, rec.tags, rec.who || [], Object.assign({}, alLooks(), newLooks || {})) : null;   // 按人分开的那份（和 rec.prompt 同一套长相）
+    var split = rec.tags ? alSplitOf(c, rec.tags, rec.who || [], alLooks(newLooks)) : null;   // 按人分开的那份（和 rec.prompt 同一套长相）
     try { got = await alDraw(c, rec.prompt, neg, AL_SIZE[rec.fmt] || AL_SIZE['竖'], 0, split); } catch (e) { err = (e && e.message) || String(e); }
     if (gen !== _al.gen) { _al.busy = null; return '换了聊天，这张没画完'; }
     if (!got) { _al.busy = null; alRerender(); alNote(err || '画图失败', 'error'); return err || '画图失败'; }
@@ -26704,7 +26762,15 @@
       if (i >= 0) a[i] = Object.assign({}, a[i], { src: rec.src, idb: rec.idb, seed: rec.seed, v: rec.v || 0, prompt: rec.prompt, tags: rec.tags || a[i].tags || '', style: rec.style }); else a.push(rec);
       if (a.length > AL_MAX) a.splice(0, a.length - AL_MAX);
       p.album = a;
-      if (newLooks && Object.keys(newLooks).length) { var l = p.looks && typeof p.looks === 'object' ? p.looks : {}; Object.keys(newLooks).forEach(function (n) { if (!l[n]) l[n] = newLooks[n]; }); p.looks = l; }
+      // 12-13 锁住的这次不记，解锁还能用回原来的；全锁住时也不往聊天里加空表。
+      if (newLooks) {
+        var locked = alLocked();
+        Object.keys(newLooks).forEach(function (n) {
+          if (typeof locked[n] === 'string') return;
+          if (!p.looks || typeof p.looks !== 'object') p.looks = {};
+          if (!p.looks[n]) p.looks[n] = newLooks[n];
+        });
+      }
     });
     if (old && old.src && old.src !== src) alUnfile(old.src);
     _al.busy = null; alRerender();
@@ -27159,6 +27225,8 @@
       '<div class="tk-f al-modf"' + (c.backend === 'stcomfy' || c.backend === 'baibai' || c.backend === 'chatu8' ? ' hidden' : '') + '><label>模型 <small class="al-h" data-h="model">' + esc(AL_MH[c.backend]) + '</small></label><input id="' + NS + '-' + scope + '-model" value="' + esc(c.model) + '" autocomplete="off" name="tk-img-model" list="' + NS + '-' + scope + '-mlist"><datalist id="' + NS + '-' + scope + '-mlist"></datalist>' +
         '<div class="tk-btns al-cmbtn"' + (c.backend === 'comfy' ? '' : ' hidden') + '><button class="tk-btn" id="' + NS + '-' + scope + '-cmread">读模型（顺便试试连不连得上）</button></div></div>' +
       alStyleFld(scope, c) +
+      '<div class="tk-f"><label>照片里的人 <small>锁住长相，每张都照这个画</small></label>' +
+        '<div class="tk-btns"><button class="tk-btn" id="' + NS + '-' + scope + '-faces">看看每个人的长相</button></div></div>' +
       // 12-11 玩家青空「翻糖可以一键冲洗了，许愿 ins 和小红书也可以…生图额度有限就可以选择手动冲洗」：点一下就换，马上存（和画风一样）
       '<div class="tk-f"><label>帖子配图 <small>微博、小红书、INS、超话、朋友圈里的配图</small></label><div class="tk-pills" id="' + NS + '-' + scope + '-fda">' +
         '<span class="tk-pill' + (c.fdAuto ? '' : ' on') + '" data-v="0">点了才冲</span><span class="tk-pill' + (c.fdAuto ? ' on' : '') + '" data-v="1">刷出来自己冲</span></div>' +
@@ -27225,6 +27293,7 @@
     var cl = g('clear');
     if (cl) cl.addEventListener('click', function () { if (!phoneConfirm('清掉画图的地址、密钥和存的画风？（相册里的照片不动）')) return; alForget(); alCamHide(); if (after) after(); });
     alBindStyles(scope, g, note);
+    g('faces').addEventListener('click', function () { _al.stBack = currentScreen; showScreen('albumfaces'); });
     var fda = g('fda');
     if (fda) fda.querySelectorAll('.tk-pill').forEach(function (pl) {
       pl.addEventListener('click', function () {
@@ -27297,6 +27366,56 @@
     else if (act === 'stsave') alStyleSave();
     else if (act === 'stdel') alStyleDel();
     else if (act === 'stcancel') { _al.stDraft = null; showScreen('albumstyles'); }
+  }
+
+  // 12-13 换了聊天，临时拍到过的人可能只剩锁住的那串，也得能找到 TA 解锁。
+  function alFaces() {
+    var me = cleanText(userName(), 20), names = [], looks = alLooks(), locked = alLocked(), open = null, saving = false;
+    function add(n) { if (n && n !== '__proto__' && names.indexOf(n) < 0) names.push(n); }
+    add(me);
+    allContacts().forEach(function (c) { add(c.name); });
+    Object.keys(looks).forEach(add);
+    function row(n, edit) {
+      var on = typeof locked[n] === 'string', t = typeof looks[n] === 'string' ? alStr(looks[n], 400) : '';
+      var h = '<div class="al-frow"><div class="al-stm"><div class="al-stn"><b>' + esc(n) + '</b>' + (on ? '🔒' : '') + (n === me ? '<small>我</small>' : '') + '</div>' +
+        '<div class="al-stg">' + (t ? esc(t) : '还没定：第一次拍到 TA 时，AI 照人设写一串') + '</div></div>' +
+        '<button class="al-btn ghost sm" data-face="edit">改</button></div>';
+      if (!edit) return h;
+      return h + '<div class="tk-f al-sted"><textarea rows="4" maxlength="400" aria-label="' + esc(n) + '的长相">' + esc(t) + '</textarea>' +
+        '<p class="tk-hint">英文标签，用逗号隔开：发型发色、眼睛、身材、看着多大、常穿的衣服。</p>' +
+        '<div class="al-stacts"><button class="al-btn sm" data-face="lock">锁住</button>' +
+        (on ? '<button class="al-btn ghost sm" data-face="unlock">不锁了</button>' : t ? '<button class="al-btn ghost sm" data-face="reset">让 AI 重新定</button>' : '') +
+        '<button class="al-btn ghost sm" data-face="cancel">算了</button></div></div>';
+    }
+    var h = '<p class="al-sthint">这里是画照片时用的长相（英文标签）。锁住的存在这张卡上，换了聊天也照这个画；作者把设置写进卡里时会一起带上。</p>' +
+      names.map(function (n) { return '<div class="al-face" data-n="' + esc(n) + '">' + row(n, false) + '</div>'; }).join('');
+    var root = alMount(alNav('照片里的人', ''), h, function () { showScreen(_al.stBack || 'albumset'); });
+    root.addEventListener('click', async function (e) {
+      var b = e.target.closest('[data-face]'); if (!b || saving) return;
+      var act = b.getAttribute('data-face'), el = b.closest('.al-face'), n = el.getAttribute('data-n');
+      if (act === 'edit' || act === 'cancel') {
+        if (open) open.innerHTML = row(open.getAttribute('data-n'), false);
+        open = act === 'edit' && open !== el ? el : null;
+        if (open) open.innerHTML = row(n, true);
+        return;
+      }
+      var next = Object.assign({}, alLocked());   // 别直接改 authorCfg 缓存，存好再刷新这一行
+      if (act === 'lock') {
+        var t = faceTags(el.querySelector('textarea').value);
+        if (!t) { alNote('先写上长相再锁住', 'warning'); return; }
+        if (typeof next[n] !== 'string' && Object.keys(next).length >= FACE_MAX) { alNote('最多锁住 ' + FACE_MAX + ' 个人，先解锁一位', 'warning'); return; }
+        next[n] = t;
+      } else if (act === 'unlock') delete next[n];
+      else if (!phoneConfirm('让 AI 下次拍到「' + n + '」时重新定长相？这次聊天里原来那串会清掉。')) return;
+      saving = true;
+      try {
+        if (act === 'reset') await updatePhone(function (p) { if (p.looks) delete p.looks[n]; });
+        else await savePlayerCfg({ faceLock: next });
+      } catch (err) { alNote('长相没存好，再试一次', 'error'); return; }
+      finally { saving = false; }
+      locked = alLocked(); looks = alLooks(); open = null; el.innerHTML = row(n, false);
+      if (act === 'lock') alNote('锁住了：每张都照这个画', 'success');
+    });
   }
 
   // ─── 画风串（12-06）───
@@ -27474,6 +27593,7 @@
   registerScreen('albumpic', alPic);
   registerScreen('albumset', alSetScreen);
   registerScreen('albumstyles', alStyles);
+  registerScreen('albumfaces', alFaces);
   registerScreen('albumstyle', alStyleEdit);
   // 换聊天：正在拍的那张作废（存档跟着聊天走，回来的图对不上这个聊天）
   try { eventOn(tavern_events.CHAT_CHANGED, function () { _al.gen++; _al.busy = null; _al.err = ''; alCamHide(); Object.keys(_alCZ).forEach(function (k) { try { _alCZ[k](); } catch (e) {} }); }); } catch (e) {}   // 智绘姬那几张不再等（12-08）
@@ -27525,6 +27645,8 @@
     // 画风串那一页：样图 + 名字 + 标签（等宽小字）+ 用这个 / 试画 / 改；正在用的那张卡描一圈桃红
     P + ' .al-stp.more{background:transparent;border-style:dashed;color:#B44A5E}',
     P + ' .al-sthint{margin:8px 2px 10px;font-size:12px;line-height:1.7;color:var(--ink2)}',
+    P + ' .al-face{border-top:1px solid rgba(180,74,94,.14);padding:10px 2px}',
+    P + ' .al-frow{display:flex;align-items:center;gap:10px}', P + ' .al-face .al-sted{margin-top:8px}',
     P + ' .al-stch .al-bad,' + P + ' .al-bbh .al-bad{color:#b5424f;font-weight:600}',
     // 柏宝绘没装：那一项灰掉、点不上，旁边一行小字
     P + ' .al-bbh[hidden]{display:none}',
@@ -27578,7 +27700,7 @@
     '@keyframes ' + NS + '-alflash{0%,35%{box-shadow:inset 0 0 0 2px rgba(217,102,122,.75);background-color:rgba(247,160,140,.12)}100%{box-shadow:inset 0 0 0 2px transparent}}'
   );
   // 测试台用
-  try { if (typeof VIEW.__albumTestHook === 'function') VIEW.__albumTestHook({ parse: alParse, prompt: alPrompt, full: alFullPrompt, draw: alDraw, shoot: alShoot, list: alList, looks: alLooks, cfg: alCfg, unzip: alUnzip, state: _al, key: alKey, byKey: alByKey, portrait: albumPortrait, bbWhy: alBBWhy, czWhy: alCZWhy, ageTags: alAgeTags, ptUse: alPtUse }); } catch (e) {}
+  try { if (typeof VIEW.__albumTestHook === 'function') VIEW.__albumTestHook({ parse: alParse, prompt: alPrompt, full: alFullPrompt, draw: alDraw, shoot: alShoot, list: alList, looks: alLooks, locked: alLocked, faces: alFaces, split: alSplitOf, cfg: alCfg, unzip: alUnzip, state: _al, key: alKey, byKey: alByKey, portrait: albumPortrait, bbWhy: alBBWhy, czWhy: alCZWhy, ageTags: alAgeTags, ptUse: alPtUse }); } catch (e) {}
   // <<< fragment:album
 
   // >>> fragment:web（源文件 apps_web.fragment.js，改那边再合进来）
@@ -30957,7 +31079,7 @@
   }
   function stkAddPop() {
     if (stkMine().length >= STK_MINE_MAX) { phoneToast('warning', '「我的」最多 ' + STK_MINE_MAX + ' 张，删几张再加'); return; }
-    var pop = stkPop('<h3>加一个表情包</h3>' +
+    var pop = stkPop('<h3>加一个表情包 <button type="button" class="tk-wz-link tk-note" data-k="bulk">一次加好几个</button></h3>' +
       '<div class="tk-f"><input type="url" data-k="u" placeholder="https:// 开头的图片链接，gif、png、jpg、webp 都行" autocomplete="off"></div>' +
       '<div class="tk-stk-prev" data-k="prev">贴上链接，这里看得到图</div>' +
       '<div class="tk-f"><input type="text" data-k="n" maxlength="12" placeholder="名字，比如：摸摸头（TA 发表情包时用这个名字）" autocomplete="off"></div>' +
@@ -30966,6 +31088,7 @@
     if (!pop) return;
     function q(k) { return pop.querySelector('[data-k="' + k + '"]'); }
     var uIn = q('u'), nIn = q('n'), prev = q('prev'), err = q('err'), save = q('save'), okUrl = '', deb = null, seq = 0;
+    q('bulk').addEventListener('click', function () { clearTimeout(deb); stkBulkPop(); });
     function check() {
       var n = stkCleanName(nIn.value), dup = !!(n && STICKERS[n]);
       err.textContent = dup ? '这个名字已经有了，换一个' : '';
@@ -30994,6 +31117,52 @@
       }, function () { save.disabled = false; phoneToast('warning', '没存上，再点一次「存」'); });
     });
     try { uIn.focus(); } catch (e) {}
+  }
+  // 12-13 文件读出来也先放回输入框，玩家能看着没认出的几行改，点「加进去」才一起存。
+  function stkBulkPop() {
+    var pop = stkPop('<h3>一次加好几个</h3>' +
+      '<div class="tk-f"><textarea rows="2" placeholder="一行一张：名字 + 链接，比如：摸摸头 https://…gif"></textarea></div>' +
+      '<label class="tk-note" style="cursor:pointer;text-decoration:underline">从 txt 文件读<input type="file" accept=".txt,text/plain,.json" hidden></label>' +
+      '<div class="tk-note" style="white-space:pre-wrap;overflow-wrap:anywhere;flex:none" aria-live="polite"></div>' +
+      '<div class="tk-btns"><button type="button" class="tk-btn" data-k="cancel">算了</button><button type="button" class="tk-btn pri" data-k="save" disabled>加进去</button></div>');
+    if (!pop) return;
+    var box = pop.querySelector('textarea'), file = pop.querySelector('input'), note = pop.querySelector('[aria-live]');
+    var save = pop.querySelector('[data-k="save"]'), deb, list;
+    function preview() {
+      var r = stkParseBulk(box.value);
+      list = r.ok; save.disabled = !list.length;
+      var msg = '认出 ' + list.length + ' 张；' + r.dup + ' 张名字重复，跳过；' + r.bad.length + ' 行没认出';
+      r.bad.slice(0, 3).forEach(function (line) { msg += '\n' + storyClip(line, 36); });
+      note.textContent = msg;
+    }
+    box.addEventListener('input', function () { save.disabled = true; clearTimeout(deb); deb = setTimeout(preview, 300); });
+    file.addEventListener('change', function () {
+      var f = file.files[0]; if (!f) return;
+      file.value = ''; clearTimeout(deb); box.disabled = file.disabled = save.disabled = true;
+      var rd = new FileReader();
+      rd.onloadend = function () {
+        box.disabled = file.disabled = false;
+        if (rd.error) phoneToast('warning', '文件没读出来，再选一次试试');
+        else box.value = rd.result;
+        preview();
+      };
+      rd.readAsText(f);
+    });
+    save.addEventListener('click', function () {
+      box.disabled = file.disabled = save.disabled = true;
+      var count;
+      stkMineWith(function (o) {
+        count = Math.min(list.length, Math.max(0, STK_MINE_MAX - o.items.length));
+        for (var i = 0; i < count; i++) o.items.push({ n: list[i].n, u: list[i].u, at: Date.now() });
+      }).then(function () {
+        if (pop.isConnected) stkPopClose();
+        _stkGroup = 'mine'; renderStickers();
+        var msg = '加好了 ' + count + ' 张', left = list.length - count;
+        if (left) msg += '；『我的』最多 ' + STK_MINE_MAX + ' 张，后面 ' + left + ' 张没加';
+        phoneToast(left ? 'warning' : 'success', msg);
+      }, function () { box.disabled = file.disabled = save.disabled = false; phoneToast('warning', '没存上，再点一次「加进去」'); });
+    });
+    box.focus();
   }
   function closeStickers() { stickerOpen = false; var s = $('stk'), b = $('stkbtn'); if (s) s.classList.remove('open'); if (b) b.classList.remove('on'); }
   function closeMore() { var m = $('more'), p = $('plus'); if (m) m.classList.remove('open'); if (p) p.classList.remove('on'); }
@@ -32469,10 +32638,12 @@
   function stickerHint(n, text) {
     syncMineStickers();
     var names = [], i, name;
-    for (i = 0; i < STICKER_NAMES.length && names.length < 30; i++) {
+    for (i = 0; i < STICKER_NAMES.length; i++) {
       name = STICKER_NAMES[i];
       if (STICKERS[name] && STICKERS[name].indexOf('url:') === 0) names.push(name);
     }
+    // 12-13 多了轮着给 AI 看，少的时候保留原来的顺序；只打乱这次的清单。
+    if (names.length > 30) names = fdShuffle(names).slice(0, 30);
     var baseCount = 0;
     for (i = 0; i < STICKER_NAMES.length && baseCount < n; i++) {
       name = STICKER_NAMES[i];
@@ -36463,6 +36634,34 @@
     showScreen('xapp', extKey(id));
   }
   function extScreenOn(S) { return !!S && S === _xs && !S.closed && currentScreen === 'xapp' && !!S.wrap && S.wrap.isConnected; }
+  // 12-13 顶栏和外框是这次打开的几页共用的。只覆盖这几个元素，清空就跟回当前皮肤；箭头吃返回键的 currentColor。
+  //   header: false 藏起手机这一行（Fan：可以让 app 关掉，但 app 一定要有自己的退出键，不和关手机的 × 重叠）：
+  //   app 里 data-tp="back" 的键手机替它接（extPage）；藏了 1.5 秒这一页还没有这个键，控制台提醒作者。玩家总还有底下那条横杠回桌面
+  function extSetChrome(S, o) {
+    if (!extScreenOn(S)) return false;
+    function read(k, prop) {
+      var v = o == null ? undefined : o[k];
+      if (v === undefined) return '';
+      if (typeof v === 'string' && v.length <= 200 && !/(?:url|image-set)\s*\(|\\/i.test(v) && VIEW.CSS.supports(prop, v)) return v;   // 这个文件里 CSS 是手机的样式串，要用酒馆页面的
+      extWarn(S.e, ' screen.setChrome()', k + ' 要用有效的' + (prop === 'color' ? '颜色' : '颜色或渐变') + '，最多 200 字，不能带图片地址');
+      return '';
+    }
+    var c = { headerBg: read('headerBg', 'background'), headerColor: read('headerColor', 'color'), bodyBg: read('bodyBg', 'background'), header: !(o && o.header === false) };
+    S.chrome = c.headerBg || c.headerColor || c.bodyBg || !c.header ? c : null;
+    extChrome(S);
+    if (!c.header) setTimeout(function () {
+      var top = S.stack[S.stack.length - 1];
+      if (extScreenOn(S) && S.chrome && !S.chrome.header && top && !top.root.querySelector('[data-tp="back"]')) extWarn(S.e, ' screen.setChrome()', '藏了手机的顶栏，页面里要放一个 data-tp="back" 的返回键');
+    }, 1500);
+    return !!S.chrome;
+  }
+  function extChrome(S) {
+    var c = S.chrome;
+    S.titleEl.parentNode.style.display = c && !c.header ? 'none' : '';
+    S.titleEl.parentNode.style.background = c ? c.headerBg : '';
+    S.titleEl.style.color = S.back.style.color = c ? c.headerColor : '';
+    S.wrap.style.background = c ? c.bodyBg : '';
+  }
   function extNavSync(S) { var top = S.stack[S.stack.length - 1], h = $('xtitle'); if (h && top) h.textContent = top.title; }
   function extErrBox(pg, er) {
     var msg = String((er && (er.message || er)) || '没说是什么错').slice(0, 300);
@@ -36480,6 +36679,8 @@
     }
     var el = DOC.createElement('div'); el.className = 'tp-root'; el.setAttribute('data-app', S.id);
     (root || host).appendChild(el);
+    // 12-13 app 自己的返回键（藏了手机顶栏时要有）：子页面回上一页，第一页回桌面，和手机顶栏的 ‹ 一样
+    (root || host).addEventListener('click', function (ev) { if (ev.target.closest && ev.target.closest('[data-tp="back"]')) extBack(S); });
     S.stack.forEach(function (p) { p.host.hidden = true; });
     S.wrap.appendChild(host);
     var pg = { host: host, root: root || host, el: el, own: own, title: title || S.e.name };
@@ -36492,6 +36693,7 @@
     return {
       el: pg.el,
       setTitle: function (t) { pg.title = cleanText(t, EXT_TITLE_MAX) || S.e.name; extNavSync(S); return true; },
+      setChrome: function (o) { return extSetChrome(S, o); },
       push: function (title, render) {
         if (!extScreenOn(S)) return null;
         var np = extPage(S, cleanText(title, EXT_TITLE_MAX) || S.e.name);
@@ -36515,12 +36717,14 @@
   function extRender(key) {
     var id = extIdOf(key), e = extEntry(id);
     if (!e) { _xs = null; showScreen(homeScreen()); return; }
-    if (_xs && !_xs.closed && _xs.key === key && _xs.e === e && _xs.wrap && _xs.wrap.isConnected) { extNavSync(_xs); return; }   // 手机合上又打开：这一页原样留着
+    if (_xs && !_xs.closed && _xs.key === key && _xs.e === e && _xs.wrap && _xs.wrap.isConnected) {   // 手机合上又打开：这一页原样留着
+      extNavSync(_xs); if (_xs.chrome) extChrome(_xs); return;
+    }
     extCloseScreen('reopen');
     body().innerHTML = '<div class="tk-nav tk-xnav"><div class="tk-back" id="' + NS + '-back" role="button" tabindex="0" aria-label="返回">‹</div><h2 id="' + NS + '-xtitle"></h2></div>' +
       '<div class="tk-xwrap" id="' + NS + '-xwrap"></div>';
-    var S = _xs = { id: id, key: key, e: e, stack: [], closed: false, wrap: $('xwrap'), tap: 0, sheet: null };
     var bk = $('back');
+    var S = _xs = { id: id, key: key, e: e, stack: [], closed: false, wrap: $('xwrap'), titleEl: $('xtitle'), back: bk, chrome: null, tap: 0, sheet: null };
     bk.addEventListener('click', function () { extBack(S); });
     bk.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); extBack(S); } });
     // 玩家在 app 里点了一下（只认真的点击 / 回车 / 空格）：找 AI 要这个
@@ -36542,6 +36746,7 @@
   function extCloseScreen(why) {
     var S = _xs; if (!S || S.closed) return;
     S.closed = true; _xs = null;
+    if (S.chrome) { S.chrome = null; extChrome(S); }   // 12-13 脚本重载时旧外框还会留一会儿，先还原
     if (S.sheet) { try { S.sheet('no'); } catch (x) {} }
     var e = S.e;
     extSpeakStop(e);                                                   // 它在念的那一段停下（第 2 版 voice.speak）
@@ -36732,6 +36937,8 @@
     '',
     '- `screen.el`：你的页面（一个 div），往里放 HTML、挂事件。它在一个隔开的 Shadow DOM 里：你的样式不会漏到酒馆，酒馆的样式也进不来。找自己的元素用 `screen.el.querySelector(...)`（你脚本里的 `document` 是你自己那个 iframe，找不到它们）。',
     '- `screen.setTitle(\'标题\')`：改顶栏的标题。',
+    '- `screen.setChrome({ headerBg, headerColor, bodyBg })`：手机的顶栏和页面外框换成你 app 的配色。`headerBg` 顶栏背景，`headerColor` 标题和返回键的颜色，`bodyBg` 页面外框的背景。背景可以是颜色或渐变；每项最多 200 字，带 `url(` 的不收。没给的那项用手机皮肤的，`setChrome(null)` 全部还原。app 里翻页一直保留，离开 app 自动恢复。至少用上一项时返回 `true`。1.24.0 起才有，老版本的狸猫机没有这个方法，调之前先看 `if (screen.setChrome)`。',
+    '- `screen.setChrome({ header: false })`：把手机那一行顶栏（‹ 和标题）藏起来，你的 app 从状态栏下面就开始画（可以和上面几项一起给）。**藏了就要自己做退出键**：给一个按钮加上 `data-tp="back"`，比如 `<button data-tp="back">‹</button>`，手机替你接：子页面点了回上一页，第一页点了退出 app 回桌面。每一页都要有这个键，放在你自己那排顶栏的**最左边**。右上角别放按钮，手机关掉的 × 就在它正上方，挨着容易点错；最底下中间那条横杠是手机回桌面用的，那里也别放东西。',
     '- `screen.push(\'标题\', function (sub) { ... })`：打开一页子页面，`sub` 和 `screen` 一样用；玩家点左上角 ‹ 回上一页。也返回 `sub`。',
     '- `screen.back()`：回上一页（已经在第一页就回桌面）。`screen.close()`：回桌面。',
     '- `screen.isOpen()`：这一页还开着吗。等 AI、等存档这种晚一点才回来的，先看一眼再改界面。',
