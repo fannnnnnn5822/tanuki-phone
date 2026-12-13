@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.22.40';
+  var VERSION = '1.23.0';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -849,6 +849,7 @@
     _wQ = _wQ.then(function () {
       return updateVariablesWith(function (v) { if (!v[VAR_NS]) v[VAR_NS] = {}; fn(v[VAR_NS]); return v; }, { type: 'chat' });
     }).catch(function (e) { console.log('[狸猫机] 写变量失败', e); });
+    _wQ.then(function () { try { extContactsSoon(); } catch (e) {} });   // 卡里的 app（§11）：通讯录里多了人就发「contact」事件
     return _wQ;
   }
   function getHistory(chatId) { return phoneData()['h_' + chatId] || []; }
@@ -2743,6 +2744,7 @@
     try { applySkin(); applyOff(); refreshSyncRule(); refreshInjection(); } catch (e) { console.log('[狸猫机] 设置生效时出错', e); }
     try { if (typeof forumArm === 'function') forumArm(); } catch (e) {}   // 论坛开关
     try { extArmAll(); } catch (e) {}   // 卡里的 app（§11）：点灭了的 app 挂着的那件拿下来，点亮了再挂
+    try { extContactsSoon(); } catch (e) {}   // 卡里的 app（§11）：设置里加了人 → 「contact」事件
   }
 
   // ─── 我的默认外观（12-08，玩家许愿：「每次换一张卡玩就要重新设置一次气泡壁纸图标这些，但是我基本都用的差不多的图标和壁纸，只会换一下气泡这类」）───
@@ -26680,19 +26682,20 @@
     try { var ck = hasFl ? clockFromText(alFloorText(fl)) : {}; rec.d = ck.m && ck.d ? ck.m + '月' + ck.d + '日' : (stampD() || ''); rec.t = ck.time || ''; } catch (e) {}
     await alRender(rec, c, neg, gen, o.looks, !!(recv && recv.auto));   // auto：帖子配图自己冲（12-11），不一张张说「在画 / 冲好了」
   }
-  // 画 + 存（拍新的、重画都走这里）；newLooks：这一次 AI 新写的长相，画成了才存
+  // 画 + 存（拍新的、重画、卡里的 app 的 phone.image.draw 都走这里）；newLooks：这一次 AI 新写的长相，画成了才存。
+  //   返回：'' 画好存好了；没成是一句给玩家看的原因（卡里的 app 拿它 reject，§11）
   async function alRender(rec, c, neg, gen, newLooks, quiet) {
     _al.busy = { fl: rec.fl, sel: rec.sel, step: '画图', id: rec.id, key: rec.key || '' }; alRerender();
     if (!quiet) alNote('📷 在画…（公益站一般十来秒，官方 NovelAI 也差不多）');
     var got = null, err = '';
     var split = rec.tags ? alSplitOf(c, rec.tags, rec.who || [], Object.assign({}, alLooks(), newLooks || {})) : null;   // 按人分开的那份（和 rec.prompt 同一套长相）
     try { got = await alDraw(c, rec.prompt, neg, AL_SIZE[rec.fmt] || AL_SIZE['竖'], 0, split); } catch (e) { err = (e && e.message) || String(e); }
-    if (gen !== _al.gen) { _al.busy = null; return; }
-    if (!got) { _al.busy = null; alRerender(); alNote(err || '画图失败', 'error'); return; }
+    if (gen !== _al.gen) { _al.busy = null; return '换了聊天，这张没画完'; }
+    if (!got) { _al.busy = null; alRerender(); alNote(err || '画图失败', 'error'); return err || '画图失败'; }
     _al.busy.step = '存'; alRerender();
     var data = await alToWebp(got.data), src = await alUpload(data, rec.id + (rec.v ? '-' + rec.v : '')), idb = '';
     if (!src) { idb = rec.id + '-' + Date.now().toString(36); await alDbDo('readwrite', function (s) { return s.put(data, idb); }); _alSrc[idb] = data; }
-    if (gen !== _al.gen) { _al.busy = null; return; }
+    if (gen !== _al.gen) { _al.busy = null; return '换了聊天，这张没存'; }
     var old = alFind(rec.id);
     rec.src = src; rec.idb = idb; rec.seed = got.seed || 0; rec.neg = neg === AL_NEG ? '' : neg; rec.style = alStyleOf(c).n;
     await updatePhone(function (p) {
@@ -26706,6 +26709,7 @@
     if (old && old.src && old.src !== src) alUnfile(old.src);
     _al.busy = null; alRerender();
     if (!quiet) alNote((rec.key ? '冲好了，也放进相册了' : '进相册了') + (rec.who && rec.who.length ? '：' + rec.who.join('、') : '') + (rec.d ? ' · ' + rec.d : ''), 'success');
+    return '';
   }
   async function alRedraw(id, tags) {
     var p = alFind(id), c = alCfg(); if (!p || p.shared) return;   // shared（别的 app 也在用这个文件）：重画会换掉它，不重画（12-08）
@@ -30535,7 +30539,7 @@
     $('b-import').addEventListener('click', moveImportPick);
     $('b-clear').addEventListener('click', async function () {
       if (!phoneConfirm('清空这个聊天里的全部手机记录？\n聊天记录、通话记录、动态，连同钱包（余额和收支）、翻糖、外卖订单、小游戏（没散的局和战绩）、小狸Live 里的话、同城、狸猫魔爪、情趣衣橱穿着的衣服、带着的玩具和收藏、时光胶囊、养的猫、人物小卡、浏览器的记录、开放权限和查岗记录、卡里的 app 存的东西都会清掉。')) return;
-      await updatePhone(function (p) { Object.keys(p).forEach(function (k) { if (/^(h_|q_|f_|u_|feed_)/.test(k) || /^(wallet|shop|swipe|food|games|watch|cards|cardFail|toy|calls|board|news|paw|boudoir|xd|xh|xhl|xok|alt|web|perm|permLog|permNext|memo)$/.test(k)) delete p[k]; }); });   // memo：TA 们的备忘录（12-12，桌面小卡）   // xd / xh / xhl / xok：卡里的 app（§11）；alt：小号（1.21.11）   // calls：通话记录（§4v）；board：小黑板（§8k）；shop：拿掉的购物 app 在老存档里留的，顺手清掉
+      await updatePhone(function (p) { Object.keys(p).forEach(function (k) { if (/^(h_|q_|f_|u_|feed_)/.test(k) || /^(wallet|shop|swipe|food|games|watch|cards|cardFail|toy|calls|board|news|paw|boudoir|xd|xh|xhl|xok|xc|xokImg|xokVoice|alt|web|perm|permLog|permNext|memo)$/.test(k)) delete p[k]; }); });   // memo：TA 们的备忘录（12-12，桌面小卡）   // xd / xh / xhl / xok / xc / xokImg / xokVoice：卡里的 app（§11）；alt：小号（1.21.11）   // calls：通话记录（§4v）；board：小黑板（§8k）；shop：拿掉的购物 app 在老存档里留的，顺手清掉
       await updatePhone(function (p) { delete p.tarot; });   // 塔罗（§4t）的抽牌记录
       await updatePhone(function (p) { delete p.capsule; });   // 时光胶囊（§4cp）
       await updatePhone(function (p) { delete p.pet; });   // 一起养三花（§4pt）
@@ -35260,7 +35264,7 @@
   }
 
   // ══════════════════════════════════════
-  //  §11  卡里的 app：给作者开的接口（1.16.0）
+  //  §11  卡里的 app：给作者开的接口（1.16.0；接口第 2 版 1.23.0）
   //  Fan 12-04：「就是我们做好接口和说明文档，别个自己去外面AI 造脚本，一起放在脚本里面就可以起作用对吗」→「好的开始吧」
   //  作者拿 docs/给AI的开发说明.md 去问外面的 AI（网页版 Claude / DeepSeek / Gemini…），把写出来的整段代码放进卡的酒馆助手脚本
   //  （和狸猫机放在一起，或者全局脚本），打开开关，手机桌面上就多一个 app；导出卡时脚本跟着走。手机里不做代码编辑器、不做骨架。
@@ -35271,19 +35275,24 @@
   //  对外的名字（都在酒馆页面 window.parent 上；名字里没有 tanuki_phone，测试卡改名时不动它们，两种打包一样）：
   //    TanukiPhoneApps   队列（数组）。作者脚本：(window.parent.TanukiPhoneApps = window.parent.TanukiPhoneApps || []).push(app)
   //                      先装哪个都行：手机醒来时把队列里的都收下；醒着时数组的 push 换成醒着那份的，push 一下马上收。
-  //    TanukiPhone       { api: 1, version, registerApp(app), unregisterApp(id), apps() }：醒着那份手机挂上，歇了就拿掉
+  //    TanukiPhone       { api: 2, version, registerApp(app), unregisterApp(id), apps() }：醒着那份手机挂上，歇了就拿掉
   //    __tanukiPhoneExt  所有份手机共用的登记处 { v, apps: { id: 条目 }, order, live, seq, chat }：全局一份、卡里一份时谁醒着谁画。
   //                      条目里的 phone（交给作者的那个对象）只做转交：转给现在醒着的那份（live.run），所以换了一份醒着也照样能用
   //  app 的 id 在手机里叫 'x_' + id（桌面排列、设置里点灭、单独换图标都按它存），和自带的 app 永远不撞；图标包里的图按作者的 id 找。
   //  作者脚本的 iframe 没了（关掉脚本、换卡、改了代码重载）：它的 app 从桌面上拿掉，开着的那一页回桌面；脚本再登记就回来。同一个 id 再登记 = 换成新的那份。
   //  聊天变量（跟着聊天走，「清空本聊天的手机记录」一起清）：xd { id: { 键: 值 } } app 自己存的；xh { id: { text, at } } 挂着的「让这件事发生」；
   //    xhl { id: { text, at, fl, sws } } 最近一次用掉的那件（带着它的那一楼翻页 / 删掉时退回去）；xok { id: 1 } 这个聊天里允许它找 AI。
+  //    第 2 版加的：xc { id: { text, at } } 一直挂着的状态（story.setContext）；xokImg { id: 1 } 允许它画图；xokVoice { id: 1 } 允许它念出来。
+  //    它画的图进相册的单子（album），那一条带 xapp: id（image.get 只认自己画的）。
   //  浏览器本地：VAR_NS + '_x_' + id（app 自己存的，每台设备一份）。
   //  「让这件事发生」和同城 / 狸猫魔爪是同一套（nwArm / nwFilter / nwOnStart / nwOnReceived）：injectPrompts in_chat 深度 0，手机自己找 AI 时不带，
   //    正文这一轮拼到了、新楼落地才算用掉；每个 app 同一时间挂一件，新的顶掉旧的。
+  //  「一直挂着的状态」（第 2 版）：injectPrompts in_chat 深度 1，每一轮正文都带（不用掉），手机自己找 AI 时不带；挂 / 拿下和上面那件在同几处。
+  //  第 2 版另外几样：读这张卡的世界书、读变量（只读）、替通讯录里的人发一条进私聊（不找 AI）、「contact」事件、顺带写分格（slot，每个 app 最多 3 格）、
+  //    用玩家的画图设置画一张（进相册）、用玩家的语音念一段、读人物档案。画图和念出来和找 AI 一样：要 app 开着、玩家刚点过，第一次由手机问。
   //  给 AI 的开发说明整份带在下面 EXT_AI_DOC 里（断网也能复制）：改 docs/给AI的开发说明.md 以后跑 _dev/sync_api_doc.py 同步过来。
   // ══════════════════════════════════════
-  var EXT_API = 1;
+  var EXT_API = 2;
   var EXT_HUB = '__tanukiPhoneExt', EXT_Q = 'TanukiPhoneApps', EXT_PUB = 'TanukiPhone';
   var EXT_ID_RE = /^[a-z][a-z0-9_-]{1,19}$/;
   // 不给作者用的 id：现在自带的 app 和手机自己的几个名字。定死在 v1：以后再加自带的 app 也不会把已经有的卡里的 app 顶掉（手机里本来就隔着 'x_'）
@@ -35293,11 +35302,18 @@
   var EXT_DATA_MAX = 65536, EXT_LOCAL_MAX = 200000, EXT_TEXT_MAX = 500, EXT_HAPPEN_MAX = 600, EXT_TOAST_MAX = 140, EXT_CONFIRM_MAX = 200;
   var EXT_ASK_MAX = 4000, EXT_ANS_MAX = 8000, EXT_TAP_MS = 30000, EXT_GAP_MS = 1200, EXT_SUBS_MAX = 20;
   var EXT_CTX = { recent: 2400, older: 800, persona: 800, who: 1200, dm: 8 };   // 找 AI 时带的背景：最近的正文 / 更早的摘要 / {{user}} / 那个人的档案 / 和 TA 最近几条私聊
-  var EXT_EVENTS = ['floor', 'swipe', 'chat', 'open', 'close', 'later'];
+  var EXT_EVENTS = ['floor', 'swipe', 'chat', 'open', 'close', 'later', 'contact'];
   // 顺带写（ai.later，12-04 做标签条时加的；Fan 的规矩「手机本来就要找 AI 的时候，别的东西可以顺带写进同一次」）：要求最多多少字、写回来的最多多少字、一个要求最多跟几次请求
   var EXT_RIDE_MAX = 1200, EXT_RIDE_ANS = 2000, EXT_RIDE_TRIES = 6, _xRideRot = 0;
+  var EXT_SLOT_MAX = 20, EXT_SLOTS = 3;   // 顺带写分格（第 2 版）：格名最多几个字、每个 app 最多几格
+  // 第 2 版：世界书最多几条 / 每条最多多少字 / 读一次留多久；状态最多多少字；替人发一条（每种最多多少字、一分钟最多几条）；画图的说明、念的字、人物档案最多多少字
+  var EXT_WB_MAX = 300, EXT_WB_TEXT = 20000, EXT_WB_MS = 10000, EXT_CTX_MAX = 800, EXT_RECV = { text: 500, voice: 120, pic: 200, n: 5, ms: 60000 };
+  var EXT_PIC_NOTE = 200, EXT_SAY_MAX = 300, EXT_PERSONA_MAX = 8000;
   var EXT_SKIP_TYPES = ['extension', 'first_message', 'command', 'quiet', 'impersonate'];
-  var EXT_ASYNC = ['ui.confirm', 'ui.pickContact', 'chat.stash', 'ai.ask', 'story.happen', 'story.cancel', 'data.set'];
+  var EXT_ASYNC = ['ui.confirm', 'ui.pickContact', 'chat.stash', 'chat.receive', 'ai.ask', 'story.happen', 'story.cancel', 'story.setContext', 'data.set',
+    'worldbook.list', 'image.draw', 'image.get', 'voice.speak', 'persona'];
+  // 第 2 版才有的：醒着的那份手机要是老版本（第 1 版），这几样不转给它
+  var EXT_V2 = ['chat.receive', 'story.setContext', 'story.context', 'worldbook.list', 'vars.get', 'image.draw', 'image.get', 'voice.speak', 'voice.stop', 'persona'];
   var EXT_DOC_URL = 'https://github.com/' + SCRIPT_REPO + '/blob/main/docs/' + encodeURIComponent('自己做app') + '.md';
   // _xReady：这一节的变量都初始化好了（前面的代码可能更早调到这里的函数）；_xs：现在开着的那一页；_xrt：每个 app 找 AI 的状态（只在这一份里）
   var _xReady = false, _xs = null, _xrt = {}, _xRedrawT = 0, _xReopen = '', _xChatT = 0;
@@ -35448,6 +35464,7 @@
     console.log('[狸猫机] 卡里的 app「' + e.name + '」' + (old ? '换成了新的一份' : '装上了') + '（id ' + e.id + '）');
     if (typeof def.init === 'function') extCall(e, ' init()', function () { def.init(e.phone); });
     extArmOne(e.id);
+    if (!_xCt.ids && Date.now() >= _xCt.quiet) extCtSeed();          // 「contact」事件：有 app 在听，从现在的通讯录记起
     extRedrawSoon(wasOpen ? e.id : '');
     return true;
   }
@@ -35460,7 +35477,7 @@
     if (!replacing) {
       if (H.apps[e.id] === e) delete H.apps[e.id];
       var i = H.order.indexOf(e.id); if (i >= 0 && !H.apps[e.id]) H.order.splice(i, 1);
-      extDisarm(e.id); delete APPS[e.key];
+      extDisarm(e.id); extCtxDisarm(e.id); delete APPS[e.key];
       console.log('[狸猫机] 卡里的 app「' + e.name + '」拿掉了（' + why + '）');
       // 开着的时候它的脚本没了：多半是作者改了代码、酒馆助手在重载这个脚本（同一个 iframe 先收摊、再跑新代码）。
       // 这一页先留 EXT_HOLD_MS，同一个 id 这期间又登记就原地换成新的；没等到再回桌面
@@ -35574,21 +35591,25 @@
   }
 
   // ─── 交给作者的 phone：每个登记一份，只做转交（转给现在醒着的那份手机；没有醒着的就给个「不在」）───
-  function extOffline(name) {
-    var m = '狸猫机现在没在跑（这张卡关掉了手机，或者手机的脚本没开）';
+  // why：不是「没在跑」，是醒着的那份太老（第 1 版，没有这一样）
+  function extOffline(name, why) {
+    var m = why || '狸猫机现在没在跑（这张卡关掉了手机，或者手机的脚本没开）';
     if (EXT_ASYNC.indexOf(name) !== -1) { try { return (VIEW.Promise || Promise).reject(extErr('off', m)); } catch (x) { return undefined; } }
     if (name === 'contacts' || name === 'groups' || name === 'recentStory') return [];
     if (name === 'data.all') return {};
-    if (name === 'story.pending' || name === 'ai.laterPending') return '';
-    if (name === 'ui.toast' || name === 'ai.later' || name === 'ai.cancelLater' || name === 'local.set' || name === 'close' || name === 'refreshBadge' || name === 'css') return false;
-    return name === 'data.get' || name === 'local.get' ? undefined : null;
+    if (name === 'story.pending' || name === 'ai.laterPending' || name === 'story.context') return '';
+    if (name === 'ui.toast' || name === 'ai.later' || name === 'ai.cancelLater' || name === 'local.set' || name === 'close' || name === 'refreshBadge' || name === 'css' || name === 'voice.stop') return false;
+    return name === 'data.get' || name === 'local.get' || name === 'vars.get' ? undefined : null;
   }
   function extFacade(e) {
     var H = extHub();
     function f(name) {
       return function () {
         var l = H.live, a = Array.prototype.slice.call(arguments);
-        if (l && typeof l.run === 'function') return l.run(e, name, a);
+        if (l && typeof l.run === 'function') {
+          if (EXT_V2.indexOf(name) !== -1 && !((l.api || 1) >= 2)) return extOffline(name, '在跑的狸猫机版本太老，没有这一样（要 1.23.0 或更新）');
+          return l.run(e, name, a);
+        }
         return extOffline(name);
       };
     }
@@ -35596,11 +35617,13 @@
       id: e.id, api: EXT_API,
       ui: { toast: f('ui.toast'), confirm: f('ui.confirm'), pickContact: f('ui.pickContact') },
       user: f('user'), contacts: f('contacts'), groups: f('groups'), storyTime: f('storyTime'), recentStory: f('recentStory'),
-      chat: { stash: f('chat.stash') },
+      chat: { stash: f('chat.stash'), receive: f('chat.receive') },
       ai: { ask: f('ai.ask'), later: f('ai.later'), cancelLater: f('ai.cancelLater'), laterPending: f('ai.laterPending') },
-      story: { happen: f('story.happen'), cancel: f('story.cancel'), pending: f('story.pending') },
+      story: { happen: f('story.happen'), cancel: f('story.cancel'), pending: f('story.pending'), setContext: f('story.setContext'), context: f('story.context') },
       data: { get: f('data.get'), set: f('data.set'), all: f('data.all') },
       local: { get: f('local.get'), set: f('local.set') },
+      worldbook: { list: f('worldbook.list') }, vars: { get: f('vars.get') },                  // 第 2 版
+      image: { draw: f('image.draw'), get: f('image.get') }, voice: { speak: f('voice.speak'), stop: f('voice.stop') }, persona: f('persona'),
       on: function (ev, fn) {
         ev = String(ev == null ? '' : ev);
         if (EXT_EVENTS.indexOf(ev) === -1 || typeof fn !== 'function') { console.warn('[狸猫机] 卡里的 app「' + e.name + '」：phone.on 认这几个事件 ' + EXT_EVENTS.join(' / ') + '，第二个要是函数'); return false; }
@@ -35623,7 +35646,7 @@
     };
   }
   // 醒着这份真正干活的地方（登记处 live 指着它）
-  var _xImpl = { version: VERSION, run: function (e, name, a) { return extRunApi(e, name, a || []); }, drop: function (e) { extDropNow(e, '作者的脚本关了'); } };
+  var _xImpl = { version: VERSION, api: EXT_API, run: function (e, name, a) { return extRunApi(e, name, a || []); }, drop: function (e) { extDropNow(e, '作者的脚本关了'); } };
   function extRunApi(e, name, a) {
     var async = EXT_ASYNC.indexOf(name) !== -1;
     if (!_live || extEntry(e.id) !== e) {
@@ -35641,13 +35664,23 @@
         case 'storyTime': return extTime();
         case 'recentStory': return extRecent(a[0]);
         case 'chat.stash': return extStash(e, a[0], a[1], a[2]);
+        case 'chat.receive': return extReceive(e, a[0], a[1], a[2]);
         case 'ai.ask': return extAsk(e, a[0], a[1]);
         case 'ai.later': return extLater(e, a[0], a[1]);
-        case 'ai.cancelLater': { var had = !!e.later; e.later = null; return had; }
-        case 'ai.laterPending': return e.later && e.later.q ? e.later.q : '';
+        case 'ai.cancelLater': return extCancelLater(e, a[0]);
+        case 'ai.laterPending': return extLaterPending(e, a[0]);
         case 'story.happen': return extHappen(e, a[0]);
         case 'story.cancel': return extCancel(e);
         case 'story.pending': return extPendingText(e.id);
+        case 'story.setContext': return extSetContext(e, a[0]);
+        case 'story.context': return extCtxOf(e.id);
+        case 'worldbook.list': return extWbList(a[0]);
+        case 'vars.get': return extVarsGet(a[0]);
+        case 'image.draw': return extDraw(e, a[0]);
+        case 'image.get': return extImgGet(e, a[0]);
+        case 'voice.speak': return extSpeak(e, a[0], a[1]);
+        case 'voice.stop': return extSpeakStop(e);
+        case 'persona': return extPersona(a[0]);
         case 'data.get': return extDataGet(e.id, a[0]);
         case 'data.set': return extDataSet(e.id, a[0], a[1]);
         case 'data.all': return jclone(extDataObj(e.id));
@@ -35869,14 +35902,15 @@
     var e = extEntry(id); if (!e) return;
     var p = extPendOf(id); if (p && _xh.drop[id + ':' + p.at]) p = null;
     extArmWith(e, p);
+    extCtxArm(e);                                                      // 一直挂着的状态（第 2 版）
   }
   function extArmAll() { if (!_live || !_xReady) return; extList().forEach(function (e) { extArmOne(e.id); }); }
   function extDisarm(id) { try { uninjectPrompts([extInjId(id)]); } catch (x) {} delete _xh.armed[id]; }
   function extDisarmAll() {
     if (!_xReady) return;
-    var ids = Object.keys(_xh.armed); Object.keys(extHub().apps).forEach(function (id) { if (ids.indexOf(id) === -1) ids.push(id); });
-    ids.forEach(extDisarm);
-    _xh.gen = null; _xh.loose = {};
+    var ids = Object.keys(_xh.armed); Object.keys(_xc.armed).concat(Object.keys(extHub().apps)).forEach(function (id) { if (ids.indexOf(id) === -1) ids.push(id); });
+    ids.forEach(function (id) { extDisarm(id); extCtxDisarm(id); });
+    _xh.gen = null; _xh.loose = {}; _xc.mem = {};
   }
   // 酒馆拼提示词时问一句：正文这一轮在生成 → 带上（打个勾）；手机自己在找 AI → 不带
   function extHFilter(id) {
@@ -35964,31 +35998,50 @@
   function extPendingText(id) { var p = _xh.armed[id] || extPendOf(id); if (p && _xh.drop[id + ':' + p.at] && !_xh.armed[id]) p = null; return p && p.text ? p.text : ''; }
 
   // ─── 顺带写（ai.later）：app 挂一条要求，手机下一次本来就要找 AI 的时候（私聊 / 群聊回复、刷信息流：phoneGenerate 的 opt.watch）带上，
-  //     写回来的那块先剪下来，用「later」事件交给 app。不花回复、不用玩家点；每个 app 同一时间挂一条（新的换掉旧的），一次请求最多带一个 app（多了轮着来）。
-  //     挂着的只在内存里、只算这个聊天：换聊天就拿掉（app 在「chat」事件里按自己的存档重新挂），脚本重载也一样（init 里重新挂）。
+  //     写回来的那块先剪下来，用「later」事件交给 app。不花回复、不用玩家点。每个 app 最多挂 EXT_SLOTS 格（slot，第 2 版；不写是 '' 那一格），
+  //     同一格再挂换掉旧的；一次请求最多带一条，几个 app、几格都挂着时按（app, 格）轮着来。
+  //     挂着的只在内存里（e.laters）、只算这个聊天：换聊天就拿掉（app 在「chat」事件里按自己的存档重新挂），脚本重载也一样（init 里重新挂）。
+  function extSlot(s) { if (s == null) return ''; var t = String(s).trim(); return t.length <= EXT_SLOT_MAX ? t : null; }   // null：格名太长
+  function extLaters(e) { return e.laters || (e.laters = Object.create(null)); }
   function extLater(e, q, o) {
     o = o && typeof o === 'object' ? o : {};
     var t = String(q == null ? '' : q).trim();
     if (!t) { console.warn('[狸猫机] 卡里的 app「' + e.name + '」：phone.ai.later 的要求是空的'); return false; }
+    var slot = extSlot(o.slot);
+    if (slot === null) { console.warn('[狸猫机] 卡里的 app「' + e.name + '」：phone.ai.later 的 slot 最多 ' + EXT_SLOT_MAX + ' 个字，这条没挂上'); return false; }
     if (t.length > EXT_RIDE_MAX) t = t.slice(0, EXT_RIDE_MAX);
+    var L = extLaters(e);
+    if (!(slot in L) && Object.keys(L).length >= EXT_SLOTS) { console.warn('[狸猫机] 卡里的 app「' + e.name + '」：phone.ai.later 每个 app 最多同时挂 ' + EXT_SLOTS + ' 格，「' + slot + '」没挂上（先用 cancelLater 拿下一格）'); return false; }
     var c = null;
     if (o.contact != null && o.contact !== '') { c = findContact(String(o.contact)); if (!c) console.warn('[狸猫机] 卡里的 app「' + e.name + '」：phone.ai.later 的 contact「' + o.contact + '」通讯录里没有，按不指定人挂上'); }
-    e.later = { q: t, contact: c ? c.id : '', at: Date.now(), tries: 0 };
+    L[slot] = { q: t, contact: c ? c.id : '', at: Date.now(), tries: 0 };
     return true;
   }
+  // 不给格名：这个 app 挂着的全拿下来；给了：只拿那一格
+  function extCancelLater(e, s) {
+    var L = extLaters(e);
+    if (s == null) { var had = Object.keys(L).length > 0; e.laters = Object.create(null); return had; }
+    var k = extSlot(s); if (k === null || !(k in L)) return false;
+    delete L[k]; return true;
+  }
+  function extLaterPending(e, s) { var k = extSlot(s), L = extLaters(e), r = k !== null && k in L ? L[k] : null; return r && r.q ? r.q : ''; }
   function extRidePlan() {
     if (!_xReady || !_live) return null;
-    var L = extList().filter(function (e) { return e.later && e.later.q && extOn(e.id); });
-    if (!L.length) return null;
-    var e = L[_xRideRot % L.length]; _xRideRot = (_xRideRot + 1) % L.length;
-    var r = e.later; r.tries = (r.tries || 0) + 1;
+    var P = [];
+    extList().forEach(function (e) {
+      if (!e.laters || !extOn(e.id)) return;
+      Object.keys(e.laters).forEach(function (s) { var r = e.laters[s]; if (r && r.q) P.push({ e: e, s: s, r: r }); });
+    });
+    if (!P.length) return null;
+    var x = P[_xRideRot % P.length]; _xRideRot = (_xRideRot + 1) % P.length;
+    var e = x.e, r = x.r; r.tries = (r.tries || 0) + 1;
     var c = r.contact ? findContact(r.contact) : null;
     var who = c ? '这一段以' + c.name + (c.relation ? '（{{user}}的' + c.relation + '）' : '') + '的身份、照' + c.name + '的性子写。' : '';
     var text = '【另外：手机上的「' + e.name + '」app 请你顺带写一小段】\n' +
       '{{user}}手机里有一个这张卡的作者做的 app「' + e.name + '」' + (e.note ? '（' + e.note + '）' : '') + '。' + who + '它的要求：\n' + r.q + '\n' +
       '上面的任务照它自己的要求和格式完整写完以后，另起一行，把这一小段写在 <phone_app id="' + e.id + '"> 和 </phone_app> 之间，只出现一次' +
       '（要是还要写 <围观> 块，这一段放在它前面）。上面任务的内容里不提这个 app。';
-    return { e: e, id: e.id, r: r, text: text };
+    return { e: e, id: e.id, slot: x.s, r: r, text: text };
   }
   // 剪 <phone_app id="…">…</phone_app>：没闭合就剪到 <围观> 或者结尾；套了围栏的连空围栏一起去掉。只认这一次带的那个 id，别的 id 的块也剪掉不交
   var EXT_RIDE_RE = /[<＜]\s*phone_app\b([^>＞]*)[>＞]([\s\S]*?)(?:[<＜]\s*\/\s*phone_app\s*[>＞]|(?=[<＜]\s*围观)|$)/gi;
@@ -36012,17 +36065,337 @@
     return res;
   }
   function extRideDeliver(xr, text, from) {
-    var e = xr.e;
+    var e = xr.e, L = extLaters(e), slot = xr.slot || '', mine = slot in L && L[slot] === xr.r;
     if (!text) {                                                       // 这次没写：接着挂，跟够次数就放下
-      if (e.later === xr.r && xr.r.tries >= EXT_RIDE_TRIES) { e.later = null; console.log('[狸猫机] 卡里的 app「' + e.name + '」顺带要写的跟了 ' + EXT_RIDE_TRIES + ' 次都没写，放下了'); }
+      if (mine && xr.r.tries >= EXT_RIDE_TRIES) { delete L[slot]; console.log('[狸猫机] 卡里的 app「' + e.name + '」顺带要写的' + (slot ? '（「' + slot + '」那一格）' : '') + '跟了 ' + EXT_RIDE_TRIES + ' 次都没写，放下了'); }
       return false;
     }
-    if (e.later === xr.r) e.later = null;
+    if (mine) delete L[slot];
     var cur = extEntry(e.id);                                          // 等的时候脚本重载了：交给新的那一份
     if (!cur) return false;
-    extFire(cur, 'later', { text: text, ask: xr.r.q, from: from || '' });
+    extFire(cur, 'later', { text: text, ask: xr.r.q, from: from || '', slot: slot });
     try { extRefreshBadge(cur); } catch (x) {}
     return true;
+  }
+
+  // ══ 接口第 2 版（1.23.0）：读世界书 / 读变量 / 一直挂着的状态 / 替通讯录里的人发一条 / 新联系人 / 画图 / 念出来 / 人物档案 ══
+
+  // ─── 读这张卡的世界书：主世界书 + 附加的（玩家自己的、全局开着的不算）。关着的条目也给（作者常把只给 app 用的资料放在关着的条目里），
+  //     每条记着出自哪一本。读一次留 EXT_WB_MS（app 一打开连着读几次，不用每次都去酒馆拿）───
+  var _xwb = { key: '', at: 0, list: null, p: null };
+  function extWbKeys(en) {
+    var st = en && en.strategy, ks = st && Array.isArray(st.keys) ? st.keys : Array.isArray(en && en.keys) ? en.keys : Array.isArray(en && en.key) ? en.key : [];
+    return ks.map(function (k) { return String(k == null ? '' : k); }).filter(Boolean).slice(0, 60);   // 正则写的关键字变成 /…/ 那样的字
+  }
+  function extWbAll() {
+    var key = extChatSig();
+    if (_xwb.list && _xwb.key === key && Date.now() - _xwb.at < EXT_WB_MS) return Promise.resolve(_xwb.list);
+    if (_xwb.p && _xwb.key === key) return _xwb.p;
+    _xwb.key = key; _xwb.list = null;
+    var raw = (async function () {
+      var names = null; try { names = getCharWorldbookNames('current'); } catch (x) { names = null; }
+      var books = [], out = [];
+      if (names && names.primary) books.push(String(names.primary));
+      (names && Array.isArray(names.additional) ? names.additional : []).forEach(function (b) { b = String(b || ''); if (b && books.indexOf(b) === -1) books.push(b); });
+      for (var i = 0; i < books.length; i++) {
+        var bk = books[i], es = [];
+        try { es = (await getWorldbook(bk)) || []; } catch (x) { es = []; }
+        (Array.isArray(es) ? es : []).forEach(function (en) {
+          if (!en || typeof en !== 'object') return;
+          var uid = typeof en.uid === 'number' && isFinite(en.uid) ? en.uid : null;   // 那一本里的编号（只在同一本里不重）
+          out.push({ book: bk, uid: uid, name: String(en.name == null ? '' : en.name), keys: extWbKeys(en), content: String(en.content == null ? '' : en.content), enabled: en.enabled !== false });
+        });
+      }
+      return out;
+    })();
+    var p = _xwb.p = raw.then(function (L) { if (_xwb.p === p) { _xwb.p = null; _xwb.list = L; _xwb.at = Date.now(); } return L; },
+      function (er) { if (_xwb.p === p) _xwb.p = null; console.log('[狸猫机] 卡里的 app 读世界书没读到', er); return []; });
+    return p;
+  }
+  function extWbList(kw) {
+    var k = String(kw == null ? '' : kw).trim().toLowerCase();
+    return extWbAll().then(function (L) {
+      var out = [];
+      for (var i = 0; i < L.length && out.length < EXT_WB_MAX; i++) {
+        var x = L[i];
+        if (k && x.name.toLowerCase().indexOf(k) === -1 && !x.keys.some(function (y) { return y.toLowerCase().indexOf(k) !== -1; })) continue;
+        out.push({ book: x.book, uid: x.uid, name: x.name, keys: x.keys.slice(), content: x.content.length > EXT_WB_TEXT ? x.content.slice(0, EXT_WB_TEXT) : x.content, enabled: x.enabled });
+      }
+      return out;
+    });
+  }
+
+  // ─── 读变量（只读）：先看最新几楼的楼层变量（liveVars：MVU 的 stat_data 在这里），再看聊天变量；没找到、路径又不是 stat_data 开头，
+  //     补上 stat_data. 再找一次。手机自己的（tanuki_phone 开头）不给；$ 开头的给（app 是作者自己的）；旧版 MVU 的 [值, 说明] 原样给 ───
+  var EXT_HIDE_VAR = /^tanuki_phone/;
+  function extVarPath(o, path) {
+    var ps = String(path).replace(/\[(\d+)\]/g, '.$1').split('.').filter(function (x) { return x !== ''; });
+    if (!ps.length || EXT_HIDE_VAR.test(ps[0])) return undefined;
+    var v = o;
+    for (var i = 0; i < ps.length; i++) {
+      if (v == null || typeof v !== 'object' || !Object.prototype.hasOwnProperty.call(v, ps[i])) return undefined;
+      v = v[ps[i]];
+    }
+    return v;
+  }
+  function extVarsGet(path) {
+    var lv = {}, cv = {};
+    try { lv = liveVars() || {}; } catch (x) { lv = {}; }
+    try { cv = getVariables({ type: 'chat' }) || {}; } catch (x) { cv = {}; }
+    var p = String(path == null ? '' : path).trim(), v;
+    if (!p) {
+      v = {};
+      [cv, lv].forEach(function (o) { Object.keys(o).forEach(function (k) { if (!EXT_HIDE_VAR.test(k)) v[k] = o[k]; }); });   // 同名的楼层变量为准
+    } else {
+      v = extVarPath(lv, p); if (v === undefined) v = extVarPath(cv, p);
+      if (v === undefined && !/^stat_data(\.|\[|$)/.test(p)) { v = extVarPath(lv, 'stat_data.' + p); if (v === undefined) v = extVarPath(cv, 'stat_data.' + p); }
+    }
+    try { return v === undefined ? undefined : jclone(v); } catch (x) { return undefined; }
+  }
+
+  // ─── 一直挂着的状态（story.setContext）：每个 app 一格，存在聊天变量 xc（刷新、重载都在），每一轮正文都带上（不用掉）；
+  //     手机自己找 AI 时不带。挂 / 拿下的地方和「让这件事发生」一样（登记、醒来、换聊天、拿掉、歇下、设置里点灭）。改得勤，不弹提示 ───
+  var _xc = { armed: {}, mem: {} };   // armed：挂着的 { id: 文字 }；mem：这一份刚设过、还没写进存档的（context() 马上读得到）
+  function extCtxInjId(id) { return VAR_NS + '_xc_' + id; }
+  function extCtxOf(id) {
+    if (Object.prototype.hasOwnProperty.call(_xc.mem, id)) return _xc.mem[id];
+    var x = phoneData().xc, c = x && typeof x === 'object' ? x[id] : null;
+    return c && typeof c === 'object' && c.text ? String(c.text) : '';
+  }
+  function extCtxNote(e, t) {
+    return '[手机里「' + e.name + '」app 现在的状态（一直有效，到它变了为止；写到相关的人和事时照它来，正文里不用复述这段）：\n' + t + ']';
+  }
+  function extCtxArm(e) {
+    var id = e.id, t = extCtxOf(id);
+    try { uninjectPrompts([extCtxInjId(id)]); } catch (x) {}
+    delete _xc.armed[id];
+    if (!_live || !t || !extOn(id)) return false;
+    try {
+      injectPrompts([{ id: extCtxInjId(id), position: 'in_chat', depth: 1, role: 'system', content: extCtxNote(e, t), should_scan: false, filter: function () { return extCtxFilter(id); } }]);
+      _xc.armed[id] = t;
+      return true;
+    } catch (er) { console.log('[狸猫机] 卡里的 app「' + e.name + '」的状态没挂上', er); return false; }
+  }
+  function extCtxDisarm(id) { try { uninjectPrompts([extCtxInjId(id)]); } catch (x) {} delete _xc.armed[id]; }
+  // 正文这一轮在生成 → 带上；手机自己在找 AI（generating）→ 不带
+  function extCtxFilter(id) {
+    try {
+      if (!_live || !_xc.armed[id] || !extOn(id)) return false;
+      var g = _xh.gen; if (g && !g.ended) return true;
+      return !generating;
+    } catch (x) { return false; }
+  }
+  function extSetContext(e, text) {
+    var t = text == null ? '' : cleanText(text, EXT_CTX_MAX, true), id = e.id;
+    _xc.mem[id] = t;
+    extCtxArm(e);
+    return updatePhone(function (p) {
+      var x = p.xc && typeof p.xc === 'object' && !Array.isArray(p.xc) ? p.xc : {};
+      if (t) x[id] = { text: t, at: Date.now() }; else delete x[id];
+      if (Object.keys(x).length) p.xc = x; else delete p.xc;
+    }).then(function () { if (_xc.mem[id] === t) delete _xc.mem[id]; return true; });
+  }
+
+  // ─── 替通讯录里的人发一条（chat.receive）：TA 发来的一条进私聊（和正文来信、通话记录一样往末尾加），记未读、震一下，开着那个聊天就当场出来；
+  //     不找 AI、不花回复、不用玩家点。之后和别的私聊一样进正文（回灌那段马上带上；写进正文的围栏在下一轮和 TA 私聊时一起写）。
+  //     每个 app 一分钟最多 EXT_RECV.n 条。
+  //     通讯录里没有的人：第一个参数给 { name, who }，先按名字（含别名）找；找不到就和正文里 [新联系人|名字]：一句话 一样建一个临时联系人
+  //     （ensureDynContact，只属于这个聊天；玩家在 TA 的资料页点「存进通讯录」才留下）。名字是玩家自己的不收 ───
+  function extReceive(e, cid, text, o) {
+    o = o && typeof o === 'object' ? o : {};
+    var c = null, nn = '', who = '';
+    if (cid && typeof cid === 'object') {
+      nn = cleanText(cid.name, 24); who = cleanWho(cid.who);
+      if (!nn || inlIsUser(nn)) return Promise.reject(extErr('contact', nn ? '这是玩家自己的名字，换一个人' : '要给一个名字（name）'));
+      c = contactByName(nn);
+    } else {
+      cid = String(cid == null ? '' : cid);
+      allContacts().forEach(function (x) { if (x.id === cid) c = x; });
+      if (!c) return Promise.reject(extErr('contact', '通讯录里没有这个人（id：' + cid.slice(0, 40) + '）'));
+    }
+    var type = o.type === 'voice' || o.type === 'pic' ? o.type : 'text';
+    var t = cleanText(text, EXT_RECV[type], type === 'text');
+    if (!t) return Promise.reject(extErr('empty', '要发的话是空的'));
+    var R = extRt(e.id), now = Date.now();
+    R.recv = (R.recv || []).filter(function (at) { return now - at < EXT_RECV.ms; });
+    if (R.recv.length >= EXT_RECV.n) return Promise.reject(extErr('fast', '太快了：一个 app 一分钟最多替人发 ' + EXT_RECV.n + ' 条'));
+    R.recv.push(now);
+    if (c && who) whoPatch(c, who);                                    // 临时联系人还没有「TA 是谁」：补上（和正文来信一样只补空的）
+    if (!c) c = ensureDynContact(nn, who ? { voice: who } : null);     // 写进 x_contacts 排在下面这条消息前面（同一个写队列）
+    var m = { sender: c.id, senderName: c.name, avatar: msgAv(c.avatar), text: t, time: hhmm(), d: stampD(), id: phoneUid('x') };
+    if (type === 'voice') { m.kind = 'voice'; m.secs = voiceSecs(t); }
+    else if (type === 'pic') m.kind = 'pic';
+    return histAppend(c.id, [m], 0).then(function () {
+      if (viewing(c.id)) { try { appendMsg(m); } catch (x) {} }
+      noteArrival(c.id);
+      try { refreshInjection(); } catch (x) {}
+      return true;
+    });
+  }
+
+  // ─── 「contact」事件：通讯录里多了一个人（玩家加的、正文里 [新联系人|…] 来的、作者设置里加的…）。不挨个去改那些加人的地方：
+  //     手机每写一次聊天变量（updatePhone）、设置每生效一次（afterCfgChange），过一会儿对一遍 id。换聊天、醒来时先悄悄记下现在有谁
+  //     （不会一下子冒出一串）；没有 app 在听就不对（登记时有人听再从那时候记起）───
+  var _xCt = { ids: null, sig: '', t: 0, quiet: 0 };
+  function extCtListening() { return extList().some(function (e) { return !!(e.subs && e.subs.contact && e.subs.contact.length); }); }
+  function extCtNow() { var o = {}; allContacts().forEach(function (c) { if (c && c.id) o[c.id] = String(c.name || ''); }); return o; }
+  function extCtSeed() {
+    if (!_live || !_xReady) return;
+    if (!extCtListening()) { _xCt.ids = null; return; }
+    _xCt.ids = extCtNow(); _xCt.sig = extChatSig();
+  }
+  function extCtQuiet(ms) { _xCt.ids = null; _xCt.quiet = Date.now() + ms; }
+  function extContactsSoon() {
+    if (!_xReady || !_live || _xCt.t) return;
+    _xCt.t = setTimeout(extContactsDiff, 350);
+  }
+  function extContactsDiff() {
+    _xCt.t = 0;
+    if (!_live || !_xReady) return;
+    if (!extCtListening()) { _xCt.ids = null; return; }
+    var now = extCtNow(), was = _xCt.ids, sig = extChatSig();
+    _xCt.ids = now;
+    if (!was || _xCt.sig !== sig || Date.now() < _xCt.quiet) { _xCt.sig = sig; return; }
+    Object.keys(now).forEach(function (id) { if (!Object.prototype.hasOwnProperty.call(was, id)) extFireAll('contact', { id: id, name: now[id] }); });
+  }
+
+  // ─── 画图 / 念出来要的那一下：和找 AI 一样，要 app 开着、玩家刚在 app 里点过（每点一下各最多一次）；第一次由手机问玩家（各存各的允许）───
+  function extTapFresh(S, R, k, now) { return !!S.tap && now - S.tap <= EXT_TAP_MS && S.tap > (R[k] || 0); }
+  async function extPermit(S, e, key, title, text, deny) {
+    var ok = phoneData()[key]; if (ok && typeof ok === 'object' && ok[e.id]) return;
+    var k = await extSheet(S, { title: title, text: text, icon: APPS[e.key] ? iconHtml(APPS[e.key], true) : '', btns: [['once', '允许这一次', true], ['chat', '这个聊天里都允许'], ['no', '不允许']], dflt: 'no' });
+    if (k !== 'once' && k !== 'chat') throw extErr('denied', deny);
+    if (k === 'chat') await updatePhone(function (p) { var x = p[key] && typeof p[key] === 'object' && !Array.isArray(p[key]) ? p[key] : {}; x[e.id] = 1; p[key] = x; });
+  }
+
+  // ─── 画一张（image.draw）：用玩家在相册里设好的画图接口、现在的画风和反向词、存着的长相，和相册拍照同一条路（alRender：
+  //     年龄标签在 alDraw 里剔，webp、酒馆文件或 IndexedDB、进相册的单子）；记上是哪个 app 画的（xapp），get() 只认自己画的 ───
+  function extDraw(e, o) {
+    o = o && typeof o === 'object' ? o : {};
+    var S = _xs, R = extRt(e.id), now = Date.now();
+    var no = function (code, msg, log) { if (log) console.warn('[狸猫机] 卡里的 app「' + e.name + '」想画图，没画：' + log); return Promise.reject(extErr(code, msg)); };
+    if (!S || S.e !== e || !extScreenOn(S) || !isOpen()) return no('closed', '要在 app 开着、玩家点了以后才能画', 'app 没开着（画图只能在玩家点了 app 里的按钮之后）');
+    if (R.imgBusy) return no('busy', '上一张还在画，等它好了再点', '');
+    if (!extTapFresh(S, R, 'usedTapImg', now)) return no('tap', '要玩家先点一下才能画', '玩家没点（每画一张要玩家刚在 app 里点过一下，一下最多一张）');
+    if (typeof alCfg !== 'function') return no('nocfg', '这部手机没有相册的画图功能', '');
+    var tags = alTagsOf(o.tags);
+    if (!tags) return no('tags', '画面要写成英文标签（逗号隔开）', 'tags 里要有英文的 danbooru 风格标签');
+    var c = alCfg();
+    if (!c) return no('nocfg', '还没填画图设置：打开手机里的「相册」，点右上角 ⚙ 填好再来（只填一次）', '');
+    if (c.backend === 'baibai' && alBBWhy()) return no('fail', '柏宝绘还不能画：' + alBBWhy(), '');
+    if (c.backend === 'chatu8' && alCZWhy()) return no('fail', alCZSay(alCZWhy()), '');
+    if (_al.busy) return no('busy', '相册那边还有一张在画，等它好了再点', '');
+    var who = [], me = userName();
+    (Array.isArray(o.people) ? o.people : []).forEach(function (x) {
+      var n = '';
+      if (x === 'user') n = me;
+      else { var pc = findContact(String(x == null ? '' : x)); if (pc) n = pc.name; else console.warn('[狸猫机] 卡里的 app「' + e.name + '」：image.draw 的 people 里「' + String(x).slice(0, 30) + '」通讯录里没有，不画这个人'); }
+      if (n && who.indexOf(n) === -1 && who.length < AL_CHAR_MAX) who.push(n);
+    });
+    var fmt = /^[竖横方]$/.test(String(o.size || '')) ? String(o.size) : '竖', note = cleanText(o.note, EXT_PIC_NOTE, true);
+    R.usedTapImg = S.tap; R.imgBusy = true;
+    return (async function () {
+      try {
+        await extPermit(S, e, 'xokImg', '「' + e.name + '」想画一张图（每张用 1 次画图额度）',
+          '用你在「相册」里设好的画图接口画，每张花一次画图额度，画好放进相册。这个 app 是卡的作者加的，不是狸猫机自带的。', '玩家没允许这一次画图');
+        if (!extScreenOn(S)) throw extErr('closed', 'app 已经关了，这张没画');
+        c = alCfg() || c;
+        if (_al.busy) throw extErr('busy', '相册那边还有一张在画，等它好了再点');
+        var t = ''; try { if (storyClock().time) t = hhmm(); } catch (x) {}
+        var rec = { id: 'p' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36), at: Date.now(), fl: null, sel: note || ('「' + e.name + '」画的'), note: note, who: who, fmt: fmt,
+          tags: tags, prompt: alFullPrompt(c, tags, who, alLooks()), d: stampD() || '', t: t, from: '「' + e.name + '」', xapp: e.id };
+        phoneToast('info', '在画…（画好了放进相册）', e.name);
+        var why = await alRender(rec, c, alNegOf(c), _al.gen, null, true);
+        var p = alFind(rec.id);
+        if (why || !p) throw extErr('fail', '这张没画成：' + (why || '没存进相册'));
+        var src = ''; try { src = await alSrcOf(p); } catch (x) { src = ''; }
+        phoneToast('success', '画好了，也放进相册了', e.name);
+        return { id: rec.id, src: src || '' };
+      } finally { R.imgBusy = false; }
+    })();
+  }
+  function extImgGet(e, id) {
+    var p = typeof alFind === 'function' ? alFind(String(id == null ? '' : id)) : null;
+    if (!p || p.xapp !== e.id) return Promise.resolve('');
+    return alSrcOf(p).then(function (s) { return s || ''; }, function () { return ''; });
+  }
+
+  // ─── 念出来（voice.speak）：用玩家配好的语音（设置 → 语音）、这个人自己的音色；走语音条那一条路（vbAudio 合成 + 这次打开页面期间的缓存，
+  //     vbStart 放，声音的解锁也是它那一套）。放完 resolve；voice.stop()、离开这个 app、点了别的语音条都算停（也 resolve）───
+  var _xv = null;   // 正在念的 { e, seq, end }
+  function extSpeak(e, text, o) {
+    o = o && typeof o === 'object' ? o : {};
+    var S = _xs, R = extRt(e.id), now = Date.now();
+    var no = function (code, msg, log) { if (log) console.warn('[狸猫机] 卡里的 app「' + e.name + '」想念一段，没念：' + log); return Promise.reject(extErr(code, msg)); };
+    if (!S || S.e !== e || !extScreenOn(S) || !isOpen()) return no('closed', '要在 app 开着、玩家点了以后才能念', 'app 没开着（念出来只能在玩家点了 app 里的按钮之后）');
+    if (!extTapFresh(S, R, 'usedTapVoice', now)) return no('tap', '要玩家先点一下才能念', '玩家没点（每念一段要玩家刚在 app 里点过一下，一下最多一段）');
+    var tc = typeof vcCfg === 'function' ? vcCfg() : null;
+    if (!tc) return no('nocfg', '还没配语音：设置 → 语音，填好再来', '');
+    var cid = '';
+    if (o.contact != null && o.contact !== '') {
+      var c = findContact(String(o.contact));
+      if (!c) return no('contact', '通讯录里没有这个人（id：' + String(o.contact).slice(0, 40) + '）', '');
+      if (vcMuted(c.id, tc)) return no('muted', c.name + '设成了不出声（设置 → 语音）', '');
+      cid = c.id;
+    }
+    var say = vcSpoken(cleanText(text, EXT_SAY_MAX, true));
+    if (!say) return no('empty', '要念的话是空的', '');
+    R.usedTapVoice = S.tap;
+    try { vcWake(true); vcUnlockOn(); } catch (x) {}   // 还在玩家那一下里：当场解锁声音（iOS）
+    return (async function () {
+      await extPermit(S, e, 'xokVoice', '「' + e.name + '」想用你的语音念一段',
+        '用你在 设置 → 语音 里配好的语音念出来，和点开语音条一样用那边的额度。这个 app 是卡的作者加的，不是狸猫机自带的。', '玩家没允许这一次念出来');
+      if (!extScreenOn(S)) throw extErr('closed', 'app 已经关了，这段没念');
+      return await extPlay(e, say, cid, vcCfg() || tc);
+    })();
+  }
+  function extPlay(e, say, cid, tc) {
+    extSpeakStop(null);
+    vbStop(); vcSpeechStop();
+    var voice = vcVoiceFor(cid, tc.backend) || tc.voice || '';
+    var info = { say: say, cid: cid, key: cid + '|' + tc.backend + '|' + voice + '|' + vcSpeedOf(tc) + '|' + vcHash(say) };
+    var seq = _vbSeq;
+    _vb = { el: null, key: info.key, src: null, au: null, seq: seq };
+    try { vcWatchOn(); } catch (x) {}
+    return new Promise(function (res, rej) {
+      var X = { e: e, seq: seq, fin: false, iv: 0 };
+      var end = function (er) { if (X.fin) return; X.fin = true; clearInterval(X.iv); if (_xv === X) _xv = null; if (er) rej(er); else res(true); };
+      X.end = end; _xv = X;
+      X.iv = setInterval(function () { if (_vbSeq !== seq) end(); }, 250);   // 放完（vbDone）/ 停下（vbStop）都会换掉 _vbSeq
+      vbAudio(info, tc).then(function (buf) {
+        if (X.fin || _vbSeq !== seq) { end(); return; }
+        vbStart(buf, seq);
+        if (_vbSeq !== seq) { end(extErr('fail', '这个浏览器放不了声音')); return; }
+        var s = _vb.src || _vb.au;
+        try { if (s && s.addEventListener) s.addEventListener('ended', function () { setTimeout(function () { if (_vbSeq !== seq) end(); }, 0); }); } catch (x) {}
+      }, function (er) {
+        if (X.fin || _vbSeq !== seq) { end(); return; }
+        vbStop();
+        try { vcLog('卡里的 app 要念的那段没读出来', er); } catch (x) {}
+        end(extErr('fail', '没念出来：' + vcErrText(er)));
+      });
+    });
+  }
+  // e 给了：只停这个 app 的；null：谁的都停。返回停没停下东西
+  function extSpeakStop(e) {
+    var X = _xv; if (!X || (e && X.e.id !== e.id)) return false;
+    if (_vbSeq === X.seq) { try { vbStop(); } catch (x) {} }
+    X.end();
+    return true;
+  }
+
+  // ─── 人物档案（persona）：这个聊天里给 TA 建好的人物小卡，没有就现查世界书（personaOf：只读，不找 AI）；'user' 是玩家自己的设定 ───
+  async function extPersona(who) {
+    var w = String(who == null ? '' : who).trim(), t = '';
+    if (w === 'user') {
+      try { t = String(substitudeMacros('{{persona}}') || ''); if (t.indexOf('{{') !== -1) t = ''; } catch (x) { t = ''; }
+    } else {
+      var c = findContact(w);
+      if (!c) throw extErr('contact', '通讯录里没有这个人（id：' + w.slice(0, 40) + '）');
+      try { t = String((await personaOf(c)) || ''); } catch (x) { t = ''; }
+    }
+    t = t.trim();
+    return t.length > EXT_PERSONA_MAX ? t.slice(0, EXT_PERSONA_MAX) : t;
   }
 
   // ─── 事件 ───
@@ -36171,6 +36544,7 @@
     S.closed = true; _xs = null;
     if (S.sheet) { try { S.sheet('no'); } catch (x) {} }
     var e = S.e;
+    extSpeakStop(e);                                                   // 它在念的那一段停下（第 2 版 voice.speak）
     extFire(e, 'close', { why: why || '' });
     if (e.def && typeof e.def.onClose === 'function') extCall(e, ' onClose()', function () { e.def.onClose(); });
   }
@@ -36184,8 +36558,10 @@
     extTouch();
     extArmAll();
     var sig = extChatSig();
-    if (H.chat && H.chat !== sig) setTimeout(function () { if (!_live) return; extList().forEach(function (e) { e.later = null; }); extFireAll('chat', {}); }, 300);   // 换了一份醒着、聊天也换了（卡里那份收摊、全局那份醒来）
+    if (H.chat && H.chat !== sig) setTimeout(function () { if (!_live) return; extList().forEach(function (e) { e.laters = null; }); extFireAll('chat', {}); }, 300);   // 换了一份醒着、聊天也换了（卡里那份收摊、全局那份醒来）
     H.chat = sig;
+    _xwb.list = null; _xwb.p = null;
+    extCtQuiet(2500); setTimeout(function () { if (_live && !_xCt.ids) extCtSeed(); }, 2600);   // 「contact」事件：醒来先悄悄记下现在有谁（开场白里来的人不算新来的）
   }
   function extSleep() {
     if (!_xReady) return;
@@ -36196,6 +36572,7 @@
     try { if (VIEW[EXT_PUB] === _xPub) delete VIEW[EXT_PUB]; } catch (x) {}
     try { var q = VIEW[EXT_Q]; if (q && q.push === _xPush) delete q.push; } catch (x) {}
     _xrt = {};
+    _xCt.ids = null; if (_xCt.t) { clearTimeout(_xCt.t); _xCt.t = 0; }
   }
 
   // ─── 设置里那一行 / 作者向导里那一张 ───
@@ -36290,15 +36667,17 @@
     eventOn(tavern_events.CHAT_CHANGED, function () {
       if (!_live || !_xReady) return;
       extCloseScreen('chat'); extDisarmAll(); _xrt = {}; _xh.drop = {};
+      _xwb.list = null; _xwb.p = null;                                 // 世界书：换了卡重读
+      extCtQuiet(2500); setTimeout(function () { if (_live && !_xCt.ids) extCtSeed(); }, 2600);   // 「contact」事件：新聊天先悄悄记下现在有谁
       clearTimeout(_xChatT);
-      _xChatT = setTimeout(function () { _xChatT = 0; if (!_live) return; extTouch(); extArmAll(); extHub().chat = extChatSig(); extList().forEach(function (e) { e.later = null; }); extFireAll('chat', {}); }, 700);
+      _xChatT = setTimeout(function () { _xChatT = 0; if (!_live) return; extTouch(); extArmAll(); extHub().chat = extChatSig(); extList().forEach(function (e) { e.laters = null; }); extFireAll('chat', {}); }, 700);
     });
   } catch (e) {}
 
   // ─── 给 AI 的开发说明（作者向导里「复制」用；_dev/sync_api_doc.py 从 release-staging/docs/给AI的开发说明.md 生成，别在这里手改）───
   // >>> EXT_AI_DOC
   var EXT_AI_DOC = [
-    '# 狸猫机 app 开发说明（给 AI 看的 · 接口第 1 版 · 狸猫机 1.16.0 起）',
+    '# 狸猫机 app 开发说明（给 AI 看的 · 接口第 2 版 · 狸猫机 1.23.0 起）',
     '',
     '你要帮我（一位写角色卡的作者）给「狸猫机」写一个 app。这份说明就是你需要的全部信息：先读完，再照它写。',
     '',
@@ -36313,7 +36692,7 @@
     '- 一整段 JavaScript，能直接粘进脚本。不是 HTML 文件，不要 `<script>` 标签。',
     '- 写成 ES5 最稳：`var`、`function`、字符串拼接。不用 import / export、不用打包工具、不引外部库。',
     '- 只有一个文件，整段包在 `(function () { ... })();` 里，变量都放在里面。',
-    '- 不发网络请求（fetch、XMLHttpRequest、外部脚本、外部字体都不要）。需要 AI 就用 `phone.ai.ask`。图片可以用 https 地址或 data URL。',
+    '- 不发网络请求（fetch、XMLHttpRequest、外部脚本、外部字体都不要）。需要 AI 就用 `phone.ai.ask`，要画图用 `phone.image.draw`。图片可以用 https 地址或 data URL。',
     '- 界面上的字、给 AI 的要求，都用作者跟你说话的语言写。',
     '- 代码控制在 600 行以内。',
     '',
@@ -36326,7 +36705,8 @@
     '```',
     '',
     '- 脚本关掉、换卡时，app 自己会从桌面上消失；再打开又回来。改了代码保存（脚本重载）= 换成新的那一份。',
-    '- 手机版本太老（没有这个接口）时什么都不会发生，也不报错。要判断就看 `window.parent.TanukiPhone`：有它就是 1.16.0 以后的手机在跑，`TanukiPhone.api` 是接口版本（现在是 1）。',
+    '- 手机版本太老（没有这个接口）时什么都不会发生，也不报错。要判断就看 `window.parent.TanukiPhone`：有它就是 1.16.0 以后的手机在跑，`TanukiPhone.api` 是接口版本（现在是 2）。',
+    '- 第 2 版（1.23.0）加的几样，见第 6 节开头。玩家的手机可能还是第 1 版：用它们之前先看 `phone.api >= 2`，不够就把那个按钮藏起来，或者换成第 1 版能做的。',
     '',
     '## 4. app 的定义',
     '',
@@ -36367,6 +36747,8 @@
     '',
     '同步的直接返回；标着「→ Promise」的返回 Promise，失败时 reject 一个 Error：`e.message` 是能直接给玩家看的一句话，`e.code` 是原因（`off`：手机没在跑，或者这个 app 已经不在手机上了；别的写在各条下面）。',
     '',
+    '第 2 版（狸猫机 1.23.0 起）加的：`vars.get`、`worldbook.list`、`persona`、`chat.receive`、`story.setContext` / `story.context`、`ai.later` 的 `slot`、`image`、`voice`、`\'contact\'` 事件。第 1 版的手机上它们是 `undefined`，先看 `phone.api >= 2`。',
+    '',
     '**界面**',
     '',
     '- `phone.ui.toast(文字)`：屏幕上弹一行字，两三秒后消失。',
@@ -36380,30 +36762,60 @@
     '- `phone.groups()` → `[{ id, name, members: [联系人 id] }]`：群。',
     '- `phone.storyTime()` → `{ time: \'21:40\', date: \'12月4日 星期四\', day: \'12月4日\', fromStory: true }`：手机时钟，跟着故事里的时间走（`fromStory` 为 false 时是现实时间）。认「故事里的同一天」用 `day`。',
     '- `phone.recentStory(n)` → `[{ id, from: \'user\' 或 \'ai\', text }]`：最近 n 楼正文（1 到 8，默认 3），思维链、状态栏这些已经去掉，只剩正文；每楼最多 1500 字，最新的在最后。',
+    '- `phone.vars.get(路径?)`：读这个聊天的变量（只读）。路径用点隔开，比如 `\'stat_data.林晚.好感度\'`；先找最新几楼的楼层变量（MVU 的 `stat_data` 在那里），再找聊天变量；没找到、路径又不是 `stat_data` 开头，会补上 `stat_data.` 再找一次（所以 `\'林晚.好感度\'` 也行）。找不到是 `undefined`；不写路径是整份（聊天变量和楼层变量合在一起）。拿到的是拷贝，改了不影响故事。手机自己的变量不在里面。旧版 MVU 的值是 `[值, 说明]` 一对，取 `[0]`。',
+    '- `phone.worldbook.list(关键词?)` → Promise<`[{ book, uid, name, keys, content, enabled }]`>：读这张卡自己的世界书（主世界书和附加的；玩家别的世界书读不到）。`book` 出自哪一本，`uid` 条目在那一本里的编号（`book` + `uid` 认得出同一条），`name` 条目名，`keys` 关键字，`content` 正文，`enabled` 开没开着：关着的条目也给（只给 app 用的资料可以放在关着的条目里，正文 AI 看不到）。给了关键词就只要条目名或关键字里含它的（不分大小写）。最多 300 条，每条正文最多 20000 字。',
+    '  - 关键词不查正文：要找写在条目正文里的记号（比如 `<白桃_id6>`），不给关键词拿全部，自己在 `content` 里找。',
+    '- `phone.persona(联系人id 或 \'user\')` → Promise<文字>：这个人的设定。手机在这个聊天里给 TA 整理过的人物小卡优先，没有就从这张卡的世界书里找（不找 AI、不花回复）；`\'user\'` 是玩家自己的设定（没写就是 `\'\'`）。最多 8000 字。`e.code`：`contact` 通讯录里没有这个人。',
     '',
     '**和故事打交道**',
     '',
     '- `phone.chat.stash(联系人id, 文字, { open: true })` → Promise<true>：把一段话攒进和这个人的私聊，**不发出去、不消耗回复**；默认顺手打开那个私聊，玩家补一句再点 ➤ 才发。手机会自己弹提示。文字最多 500 字。',
+    '- `phone.chat.receive(联系人id, 文字, { type: \'text\' })` → Promise<true>：替通讯录里的这个人**发一条给玩家**：进和 TA 的私聊、记未读，开着那个聊天就当场出来。**不找 AI、不消耗回复、不用玩家点**（定时、事件里都能用）。`type`：`\'text\'` 文字（最多 500 字）、`\'voice\'` 语音条（文字是 TA 说的话，最多 120 字）、`\'pic\'` 照片（文字写照片上拍的是什么，最多 200 字）。之后和别的私聊一样，写正文的 AI 看得到。每个 app 一分钟最多 5 条。',
+    '  - 通讯录里没有的人：第一个参数传 `{ name: \'名字\', who: \'一句话：身份、和玩家的关系\' }`。手机先按名字找；找不到就把 TA 当成剧情里临时来消息的人（只在这个聊天里），玩家在 TA 的资料页点「存进通讯录」才留下。名字是玩家自己的不收（`contact`）。',
+    '  - 话是你的代码写好的，照 TA 的性子写；要 TA 自己想一句，先用 `ai.later` 挂个要求，回来以后再 `receive`。',
+    '  - `e.code`：`contact` 通讯录里没有这个人（或者 `name` 是空的、是玩家自己）；`empty` 文字是空的；`fast` 太快。',
     '- `phone.ai.ask(要求, { story: true, contact: 联系人id })` → Promise<AI 写的字>：请 AI 写一段，**消耗玩家 1 次回复**。手机自己带上背景：玩家是谁、手机时钟、通讯录、最近的正文（`story: false` 就不带正文）；给了 `contact` 再带上这个人的设定和最近的私聊。你只写「要什么、写成什么样」。',
     '  - 第一次用时手机先问玩家：「〈app 名〉想找一次 AI（每次消耗 1 次回复）」，玩家选「允许这一次 / 这个聊天里都允许 / 不允许」。',
     '  - 只在玩家点了你 app 里的按钮之后调（点一下最多找一次），而且 app 要开着；同一时间只有一次。在 `init`、事件、定时器、循环里调都会被拒。',
     '  - 要求最多 4000 字；回来的字最多 8000 字，原样给你（AI 偶尔会多写一句或者格式不太对，解析时宽松一点）。',
     '  - `e.code`：`denied` 玩家没允许；`tap` 不是玩家点的；`busy` 上一次还没回来、或者手机正忙；`fast` 太快；`closed` app 没开着；`empty` AI 这次没写出来。',
-    '- `phone.ai.later(要求, { contact: 联系人id })` → true / false：**顺带写，不消耗回复，也不用玩家点**。挂一条要求；手机下一次本来就要找 AI 的时候（玩家和谁私聊、群聊，刷动态）把它一起带上，AI 写回来的那一段用 `\'later\'` 事件交给你。什么时候回来说不准（玩家不用手机就一直不来），适合不急的、「过一阵 TA 回头看了一眼」的东西。',
-    '  - 每个 app 同一时间挂一条，再挂就换掉旧的；几个 app 都挂着时轮着带。要求最多 1200 字，写回来的最多 2000 字。给了 `contact`，AI 以这个人的身份、照这个人的性子写。',
+    '- `phone.ai.later(要求, { contact: 联系人id, slot: \'格名\' })` → true / false：**顺带写，不消耗回复，也不用玩家点**。挂一条要求；手机下一次本来就要找 AI 的时候（玩家和谁私聊、群聊，刷动态）把它一起带上，AI 写回来的那一段用 `\'later\'` 事件交给你。什么时候回来说不准（玩家不用手机就一直不来），适合不急的、「过一阵 TA 回头看了一眼」的东西。',
+    '  - 每个 app 最多同时挂 3 格：`slot` 是格名（最多 20 个字，不写就是 `\'\'` 那一格），同一格再挂就换掉旧的，第 4 格挂不上（返回 false）。一次只带一条，几格、几个 app 都挂着时轮着带。要求最多 1200 字，写回来的最多 2000 字。给了 `contact`，AI 以这个人的身份、照这个人的性子写。',
     '  - 要求里写清楚要几行、什么格式，回来以后照格式拆（宽松一点）。AI 这次没写就接着挂，等下一次；跟了 6 次还没写就放下。',
     '  - 挂着的不存档：换了聊天、脚本重载以后就没了。在 `init` 和 `\'chat\'` 事件里，按你自己存在 `phone.data` 里的东西重新挂。',
-    '  - `phone.ai.cancelLater()` 拿下来；`phone.ai.laterPending()` → 挂着的那条要求（没有就是 `\'\'`）。',
+    '  - `phone.ai.cancelLater(格名?)` 拿下来（不写格名就全拿下来）；`phone.ai.laterPending(格名?)` → 那一格挂着的要求（不写是 `\'\'` 那一格；没有就是 `\'\'`）。',
     '',
     '  ```js',
     '  phone.on(\'later\', function (r) {',
-    '    // r.text：AI 顺带写回来的；r.ask：当时挂的那条要求；r.from：是哪一次带上的（比如「和陆明彻私聊」）',
+    '    // r.text：AI 顺带写回来的；r.ask：当时挂的那条要求；r.slot：哪一格；r.from：是哪一次带上的（比如「和陆明彻私聊」）',
     '    phone.data.set(\'note\', r.text);',
     '  });',
     '  phone.ai.later(\'{{user}}在冰箱上贴了一张便签：「周六买猫粮」。以你的身份在便签下面手写一句回应，不超过 15 个字，只写那一句。\', { contact: c.id });',
     '  ```',
     '- `phone.story.happen(一件事)` → Promise<true>：把一件事挂进**下一轮正文**，写正文的 AI 会把它自然地写进去，**不消耗回复**。每个 app 同一时间挂一件，新的顶掉旧的；那一轮写完就用掉了。手机会自己弹提示。最多 600 字：用第三人称写清楚发生了什么，可以写 `{{user}}`、`{{char}}`。',
     '- `phone.story.cancel()` → Promise：把挂着的那件拿下来。`phone.story.pending()` → 挂着的那件的文字（没有就是 `\'\'`）。',
+    '- `phone.story.setContext(文字)` → Promise<true>：给这个 app 挂一段**一直有效的状态**（「{{user}}和陆明彻的共同存款：3200 元」「今天的签：上上签·春风」）。写正文的 AI 每一轮都看得到，到你换掉为止；不消耗回复、不会用掉，刷新以后还在（跟着这个聊天存）。每个 app 一段，再设就换掉，`setContext(\'\')` 拿掉。最多 800 字。`phone.story.context()` → 现在挂着的那段（没有就是 `\'\'`）。',
+    '  - 和 `happen` 的分别：`happen` 是「下一轮发生一件事」，写完就用掉；`setContext` 是「现在是这样」，一直在。状态一变就整段更新。',
+    '',
+    '**画图和念出来（第 2 版）**',
+    '',
+    '- `phone.image.draw({ tags, people, size, note })` → Promise<`{ id, src }`>：用玩家在「相册」里设好的画图接口画一张，**花玩家一次画图额度**，画好也放进相册。',
+    '  - `tags`：画面，写**英文** danbooru 风格标签，逗号隔开（`\'1girl, holding umbrella, rainy street, night\'`）；玩家选的画风、反向词手机自己加。`people`：画里有谁，`[联系人id 或 \'user\']`，手机按相册里存着的长相补上。`size`：`\'竖\'`（默认）/ `\'横\'` / `\'方\'`。`note`：一句中文，记在相册那张照片下面（最多 200 字）。',
+    '  - 和 `ai.ask` 一样：只在玩家点了你 app 里的按钮之后调（点一下最多画一张），app 要开着；第一次用时手机先问玩家「〈app 名〉想画一张图」。要画十几秒到一分钟，手机自己弹「在画」「画好了」。',
+    '  - `src` 能直接放进 `<img src>`；把 `id` 存进 `phone.data`，以后用 `phone.image.get(id)` → Promise<src> 拿（只认这个 app 自己画的；玩家在相册里删掉了是 `\'\'`）。',
+    '  - `e.code`：`nocfg` 玩家还没设画图（`e.message` 告诉玩家去哪儿设）；`tags` 画面里没有英文标签；`busy` 上一张还在画；`denied` `tap` `closed` 同 `ai.ask`；`fail` 没画成。',
+    '- `phone.voice.speak(文字, { contact: 联系人id })` → Promise<true>：用玩家配好的语音念一段，**用玩家语音服务的额度**；给了 `contact` 就是这个人的声音。念完（或者被停下）才 resolve。最多 300 字，括号里的动作描写不念。',
+    '  - 和画图一样：玩家点了按钮之后、app 开着；第一次手机先问「〈app 名〉想用你的语音念一段」。玩家离开这个 app 就停。`phone.voice.stop()` → true / false：停下这个 app 正在念的。',
+    '  - `e.code`：`nocfg` 玩家没配语音；`muted` 玩家设了这个人不出声；`contact` 通讯录里没有这个人；`empty` 文字是空的；`denied` `tap` `closed`；`fail` 没念出来。',
+    '- 这两样的按钮上写清楚用的是什么，比如「画一张（用一次画图额度）」「念给我听（用语音额度）」。',
+    '',
+    '  ```js',
+    '  btn.onclick = function () {',
+    '    phone.image.draw({ tags: \'1girl, holding umbrella, rainy street, night, city lights\', people: [c.id], note: \'雨夜里等你下班\' })',
+    '      .then(function (r) { phone.data.set(\'pic\', r.id); img.src = r.src; })',
+    '      .catch(function (e) { phone.ui.toast(e.message); });',
+    '  };',
+    '  ```',
     '',
     '**存东西**',
     '',
@@ -36412,26 +36824,47 @@
     '',
     '**事件**',
     '',
-    '- `phone.on(事件, 函数)`、`phone.off(事件, 函数)`：`\'floor\'` 正文来了新的一楼（`{ id }`）；`\'swipe\'` 玩家翻了页（`{ id }`）；`\'chat\'` 换了聊天；`\'open\'` 玩家打开了这个 app；`\'close\'` 玩家离开了这个 app；`\'later\'` 顺带写的回来了（`{ text, ask, from }`，见 `ai.later`）。在 `init` 里挂。',
-    '- 事件里只更新自己的东西（存档、角标）。找 AI 留给玩家去点。',
+    '- `phone.on(事件, 函数)`、`phone.off(事件, 函数)`：`\'floor\'` 正文来了新的一楼（`{ id }`）；`\'swipe\'` 玩家翻了页（`{ id }`）；`\'chat\'` 换了聊天；`\'open\'` 玩家打开了这个 app；`\'close\'` 玩家离开了这个 app；`\'later\'` 顺带写的回来了（`{ text, ask, from, slot }`，见 `ai.later`）；`\'contact\'` 通讯录里多了一个人（`{ id, name }`：玩家加的、故事里新来的都算，换聊天时原来就有的不算）。在 `init` 里挂。',
+    '- 事件里做不花钱的事：更新自己的存档、角标、`setContext`，要紧的时候 `chat.receive`。找 AI、画图、念出来留给玩家去点。',
     '',
     '**其它**',
     '',
     '- `phone.css(样式)`：见上面「样式」。',
     '- `phone.refreshBadge()`：马上重算一次桌面图标上的数字（会调你的 `badge()`）。',
     '- `phone.close()`：回桌面。',
-    '- `phone.id`：你的 app id；`phone.api`：接口版本（1）。',
+    '- `phone.id`：你的 app id；`phone.api`：接口版本（2；老手机是 1）。',
     '- 你的代码出错时，手机在你的页面里显示「这个 app 出错了」和错误信息，别的地方照常能用；浏览器控制台里能看到详细的报错。',
     '',
     '## 7. 规矩',
     '',
-    '1. 找 AI 很贵：每次消耗玩家 1 次回复。只在玩家点了写着「（消耗 1 次回复）」的按钮时找；回来的东西存进 `phone.data`，同一件事只找一次。能在本地做的（抽签、掷骰、计数、排版）都在本地做。不急的、想让 TA 自己冒出来的，用 `ai.later` 顺带写（不消耗回复）。',
-    '2. 要影响故事，用 `story.happen`（不消耗回复，下一轮正文写到）或者 `chat.stash`（攒进私聊，玩家自己发）。',
+    '1. 找 AI 很贵：每次消耗玩家 1 次回复。只在玩家点了写着「（消耗 1 次回复）」的按钮时找；回来的东西存进 `phone.data`，同一件事只找一次。能在本地做的（抽签、掷骰、计数、排版）都在本地做。不急的、想让 TA 自己冒出来的，用 `ai.later` 顺带写（不消耗回复）。画图、念出来也花玩家的额度：按钮上写着「（用一次画图额度）」「（用语音额度）」，画好的存下 `id`，同一张只画一次。',
+    '2. 要影响故事，用 `story.happen`（下一轮正文写到一件事）、`story.setContext`（一直有效的状态，每一轮都带）、`chat.stash`（攒进私聊，玩家自己发）或者 `chat.receive`（TA 发来一条）；这几样都不消耗回复。',
     '3. 界面都写在 `screen.el` 里；提示和确认用 `phone.ui`（不用 `alert` / `confirm` / `prompt`）。',
     '4. id、class 的名字随便起（Shadow DOM 隔开了）；手机自己界面上的 class 别拿来用，以后可能会变。',
     '5. 字少、按钮大、手指好点；给玩家看的字放进 HTML 之前先转义（`&` `<` `>` `"`）。',
-    '6. 写完自己查一遍：最后那行登记在；没有存档时 `open` 也不会出错；找 AI 的按钮上写着「消耗 1 次回复」；异步回来以后先看 `screen.isOpen()`。',
-    '7. 接口不够用的时候，可以请狸猫机开放新接口。作者要的东西这份说明里没有（比如直接改正文、替玩家直接发消息、读世界书、联网），就照这份说明里有的接口来做：手机自己的元素、变量、内部函数会随更新变，绕过接口去碰它们，手机一更新 app 就坏，还可能弄乱玩家的存档。先用现有的接口把能做的部分做好，做不到的那一块直接告诉作者，再替作者写一段「接口需求」：这个 app 想做什么、缺的是哪一样（想要的名字、给它什么、拿回什么）、为什么现有的几样不够。作者把这段发给狸猫机的作者，请狸猫机开放新接口：发在 https://github.com/fannnnnnn5822/tanuki-phone/issues ，或者在手机里点 设置 →「给作者报错」。',
+    '6. 写完自己查一遍：最后那行登记在；没有存档时 `open` 也不会出错；找 AI 的按钮上写着「消耗 1 次回复」，画图、念出来的按钮上写着用的额度；用了第 2 版的东西先看过 `phone.api >= 2`；没有轮询的定时器；`worldbook.list` 只在 `init` 和换聊天时读；`setContext` 的字短；异步回来以后先看 `screen.isOpen()`。',
+    '7. 接口不够用的时候，可以请狸猫机开放新接口。作者要的东西这份说明里没有（比如直接改正文、替玩家直接发消息、联网），就照这份说明里有的接口来做：手机自己的元素、变量、内部函数会随更新变，绕过接口去碰它们，手机一更新 app 就坏，还可能弄乱玩家的存档。先用现有的接口把能做的部分做好，做不到的那一块直接告诉作者，再替作者写一段「接口需求」：这个 app 想做什么、缺的是哪一样（想要的名字、给它什么、拿回什么）、为什么现有的几样不够。作者把这段发给狸猫机的作者，请狸猫机开放新接口：发在 https://github.com/fannnnnnn5822/tanuki-phone/issues ，或者在手机里点 设置 →「给作者报错」。',
+    '',
+    '**省着用：正文的长度、玩家的额度、手机的速度**',
+    '',
+    '正文的长度（token）',
+    '- `story.setContext` 的字每一轮正文都会带上，挂着就一直花。写成几行状态（谁、到了哪一步、现在开着什么），一般 200 字以内；800 字是上限，不是目标。状态真的变了才更新，用不上了就传 `\'\'` 清掉。',
+    '- `story.happen` 写清楚一件事就够，100 到 300 字。',
+    '- `ai.later` 的要求写短（300 字以内），也写明要回来的东西多短（几行、每行多少字）。',
+    '- `ai.ask` 只要 app 用得上的那部分：说清楚要几条、每条多长、什么格式。要好几样东西时一次要齐（比如一次要 5 条帖子），不分 5 次找。',
+    '',
+    '玩家的次数和额度',
+    '- `ai.ask` 每次花玩家 1 次回复，`image.draw` 花一次画图额度，`voice.speak` 花语音额度。这三样只在玩家点了写着代价的按钮时调，点一下最多一次。',
+    '- 回来的东西存进 `phone.data`，下次打开直接用。失败了让玩家自己再点，代码里不自动重试、不循环调用。',
+    '- 能在本地算的（计数、阶段、抽签、排版）都在本地算。',
+    '- `chat.receive` 留给要紧的时候，一次交互让 TA 来一两条就够。',
+    '',
+    '手机的速度',
+    '- `worldbook.list()` 每次都把整本世界书读一遍：在 `init` 和 `\'chat\'` 事件里读一次，存在自己的变量里，之后用这一份；画界面、每来一楼都用存下的，不重读。',
+    '- `vars.get` 在 `\'floor\'` 事件里读一次，画界面时用存下来的值。',
+    '- `phone.data.set` 每次都会写进聊天存档：要改好几样时合成一个对象存一次，不在循环里一条条存；存的东西保持小（几 KB），越攒越多的列表只留最近几十条。图片只存 `image.draw` 给的 id，用的时候 `image.get(id)`。',
+    '- 等手机的事件（`floor` `swipe` `chat` `later` `contact`）来更新，不用 `setInterval` 轮询；动画用的定时器在 `onClose` 里停掉。',
+    '- 界面整段拼好 HTML 一次放进去，点击挂在外层、用 `data-` 属性分辨是哪个按钮；上百条的列表分页。',
     '',
     '## 8. 例子一：你好（最小的 app）',
     '',
@@ -36613,7 +37046,7 @@
     '',
     '## 10. 现在请你写',
     '',
-    '先用一两句话复述你理解的 app（它在故事里碰到谁、碰到什么，哪些按钮会消耗回复），再给出完整代码，最后告诉作者怎么放进酒馆（有现在的接口做不到的部分，照第 7 节最后一条，在最后附上「接口需求」）：酒馆助手 → 脚本库 → 角色脚本 →「+ 脚本」→ 名字随便起，代码粘进「脚本内容」→ 确认 → 打开这个脚本的开关 → 打开手机看桌面。',
+    '先用一两句话复述你理解的 app（它在故事里碰到谁、碰到什么，哪些按钮会消耗回复、画图或语音额度），再给出完整代码，最后告诉作者怎么放进酒馆（有现在的接口做不到的部分，照第 7 节最后一条，在最后附上「接口需求」）：酒馆助手 → 脚本库 → 角色脚本 →「+ 脚本」→ 名字随便起，代码粘进「脚本内容」→ 确认 → 打开这个脚本的开关 → 打开手机看桌面。',
     '',
     '我要做的 app：……'
   ].join('\n');
@@ -36624,7 +37057,9 @@
     if (typeof VIEW.__extTestHook === 'function') VIEW.__extTestHook({ hub: extHub, list: extList, keys: extKeys, onKeys: extOnKeys, xs: function () { return _xs; },
       armed: function () { return JSON.parse(JSON.stringify(_xh.armed)); }, xh: function () { return _xh; }, rt: function () { return _xrt; }, register: extRegister, drain: extDrain,
       touch: extTouch, norm: extNorm, icon: extIcon, doc: function () { return EXT_AI_DOC; }, inst: function () { return INST; }, live: function () { return _live; },
-      pub: function () { return _xPub; }, impl: function () { return _xImpl; }, prompt: extAskPrompt, filter: extHFilter, injId: extInjId, wizCard: extWizCardHtml, DOC_URL: EXT_DOC_URL });
+      pub: function () { return _xPub; }, impl: function () { return _xImpl; }, prompt: extAskPrompt, filter: extHFilter, injId: extInjId, wizCard: extWizCardHtml, DOC_URL: EXT_DOC_URL,
+      ctxFilter: extCtxFilter, ctxInjId: extCtxInjId, ctxArmed: function () { return JSON.parse(JSON.stringify(_xc.armed)); }, ridePlan: extRidePlan, contactsDiff: extContactsDiff,
+      ct: function () { return { ids: _xCt.ids ? Object.keys(_xCt.ids) : null, quiet: _xCt.quiet - Date.now() }; }, speaking: function () { return !!_xv; } });
   } catch (e) {}
   _xReady = true;
 
