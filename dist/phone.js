@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.22.39';
+  var VERSION = '1.22.40';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -1956,6 +1956,7 @@
     B + ' .tk-badge{position:absolute;top:-5px;right:1px;box-sizing:border-box;min-width:18px;height:18px;padding:0 4px;border-radius:9px;',
     'background:#e2536a;color:#fff;font:700 10.5px/14px sans-serif;text-align:center;border:2px solid #fff;display:none}',
     B + '.lit .tk-badge{display:block}', B + '.snap-r .tk-badge{right:auto;left:3px}',
+    B + '.tk-nobd .tk-badge{display:none}',   // 设置里「不提示」：红点数字不出（球本身也不亮，见 syncBadge）
     // 主色：--pb-acc 由 applySkin() 写在球上，只染心心挂件，机身不动（Fan 定的）
     B + '.tk-tint-charm{--pbH:color-mix(in srgb,var(--pb-acc) 45%,#fff);--pbI:var(--pb-acc)}',
     '@keyframes ' + NS + '-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}',
@@ -3001,7 +3002,11 @@
   function ballHidden() { return cfg.ball === false || phoneOff(); }
   // （开着的手机不在这里合上：玩家刚在设置里点了「这张卡不用手机」，还看得见那一页和提示；合上以后球就不出来了）
   function applyOff() {
+    // 12-13 新消息提示：玩家在设置里选了「不提示」（cfg.badge === false）→ 桌面 / dock 图标、悬浮球、聊天列表上的红色数字都不画，球也不亮（syncBadge）、不震、不探出来（noteArrival）；消息照收、未读照记
+    //   张伟：「很多时候当消息穿插用的，强迫症快死了」；Fan：「设置里面搞一个没有消息数量角标的设置」「不提示新消息」
+    var pn = DOC.getElementById(NS + '-panel'); if (pn) pn.classList.toggle('tk-nobd', cfg.badge === false);
     var b = DOC.getElementById(NS + '-ball'); if (!b) return;
+    b.classList.toggle('tk-nobd', cfg.badge === false);
     b.style.display = ballHidden() ? 'none' : '';
   }
 
@@ -3805,7 +3810,7 @@
     P + ' .tk-desk2.tk-edit .tk-app>i{animation:' + NS + '-wig .3s ease-in-out infinite alternate}',
     P + ' .tk-desk2.tk-edit .tk-app:nth-child(2n)>i{animation-delay:-.15s;animation-direction:alternate-reverse}',
     P + ' .tk-desk2.tk-edit .tk-app:nth-child(3n)>i{animation-duration:.34s}',
-    P + ' .tk-desk2.tk-edit .tk-app>b{display:none}',
+    P + ' .tk-desk2.tk-edit .tk-app>b{display:none}', P + '.tk-nobd .tk-app>b,' + P + '.tk-nobd .tk-un{display:none}',   // 设置里关了消息角标
     '@keyframes ' + NS + '-wig{from{transform:rotate(-1.8deg)}to{transform:rotate(1.8deg)}}',
     P + ' .tk-app.tk-hole{visibility:hidden}',
     P + ' .tk-dghost{position:absolute;z-index:20;margin:0;pointer-events:none;transform:scale(1.1);opacity:.96}',
@@ -6082,7 +6087,7 @@
   function rptApps() {
     var on = function (v) { return v !== false; }, o = {};
     o.apps = enabledApps(); o.chat = chatAppName();
-    o.switches = { '悬浮球': on(cfg.ball), '写入正文': on(cfg.floor), '让正文知道': on(cfg.inject), '正文消息写入手机': on(cfg.sync), 
+    o.switches = { '悬浮球': on(cfg.ball), '新消息提示': on(cfg.badge), '写入正文': on(cfg.floor), '让正文知道': on(cfg.inject), '正文消息写入手机': on(cfg.sync), 
       '人物小卡自动更新': on(cfg.cardAuto), '更早的剧情读摘要': on(cfg.plotOld) };
     o.plotN = plotN(); o.prompt = cfg.preset === true ? '跟着预设' : '手机自带';
     try { o.wallet = walletOn(); } catch (e) {}
@@ -30164,7 +30169,7 @@
   function syncBadge() {
     var b = $('ball'); if (!b) return;
     unread = totalUnread();
-    b.classList.toggle('lit', unread > 0);
+    b.classList.toggle('lit', unread > 0 && cfg.badge !== false);   // 12-13 设置里「不提示」：球不亮、不闪、不弹通知（未读照记）
     var bd = b.querySelector('.tk-badge'); if (bd) bd.textContent = unread > 9 ? '9+' : String(unread);
   }
   function tick() {
@@ -30346,6 +30351,10 @@
           '<p>不显示的话，就用输入栏上的「' + esc(BTN) + '」按钮开关手机；剧情里来的消息一直画成正文里的气泡，不开手机也看得见。这一项对所有卡都一样。</p>' +
           '<div class="tk-pills"><span class="tk-pill' + (c.ball !== false ? ' on' : '') + '" id="' + NS + '-ball-on">显示</span><span class="tk-pill' + (c.ball === false ? ' on' : '') + '" id="' + NS + '-ball-off">不显示，只用「' + esc(BTN) + '」按钮</span></div>' +
         '</div>' +
+        '<div class="tk-card"><h3>新消息提示</h3>' +
+          '<p>来了新消息：悬浮球亮起来，图标和聊天列表上标红色数字。</p><p>不提示的话，消息照样收进手机，只是安安静静的。这一项对所有卡都一样。</p>' +
+          '<div class="tk-pills"><span class="tk-pill' + (c.badge !== false ? ' on' : '') + '" id="' + NS + '-bd-on">提示</span><span class="tk-pill' + (c.badge === false ? ' on' : '') + '" id="' + NS + '-bd-off">不提示</span></div>' +
+        '</div>' +
         (isNarrow() ? '<div class="tk-card"><h3>全屏</h3>' +
           '<p>开了以后，手机铺满整块屏幕，盖住酒馆的输入框。</p><p>右上角 ✕ 合上手机。只记在这台手机上。</p>' +
           '<div class="tk-pills" id="' + NS + '-full"><span class="tk-pill' + (fullPref() ? '' : ' on') + '" data-v="0">留出输入框</span><span class="tk-pill' + (fullPref() ? ' on' : '') + '" data-v="1">全屏</span></div></div>'
@@ -30499,6 +30508,8 @@
     szNote();
     $('ball-on').addEventListener('click', function () { var f = readForm(); f.ball = true; saveCfg(f); $('ball-on').classList.add('on'); $('ball-off').classList.remove('on'); applyOff(); });
     $('ball-off').addEventListener('click', function () { var f = readForm(); f.ball = false; saveCfg(f); $('ball-off').classList.add('on'); $('ball-on').classList.remove('on'); applyOff(); });
+    $('bd-on').addEventListener('click', function () { var f = readForm(); f.badge = true; saveCfg(f); $('bd-on').classList.add('on'); $('bd-off').classList.remove('on'); applyOff(); syncBadge(); });
+    $('bd-off').addEventListener('click', function () { var f = readForm(); f.badge = false; saveCfg(f); $('bd-off').classList.add('on'); $('bd-on').classList.remove('on'); applyOff(); syncBadge(); });
     $('fl-on').addEventListener('click', function () { var f = readForm(); f.floor = true; saveCfg(f); $('fl-on').classList.add('on'); $('fl-off').classList.remove('on'); });
     $('fl-off').addEventListener('click', function () { var f = readForm(); f.floor = false; saveCfg(f); $('fl-off').classList.add('on'); $('fl-on').classList.remove('on'); });
     $('inj-on').addEventListener('click', function () { var f = readForm(); f.inject = true; saveCfg(f); $('inj-on').classList.add('on'); $('inj-off').classList.remove('on'); refreshInjection(); });
@@ -31008,12 +31019,13 @@
   // 未读：每个会话各记各的（u_<chatId>），进了那个会话就清；球上的角标 = 总和
   function noteArrival(chatId) {
     try { if (typeof ptArrive === 'function') ptArrive(chatId); } catch (eP) {}   // 一起养三花（§4pt）：来消息了，猫喵一声
-    try { if (navigator.vibrate) navigator.vibrate(viewing(chatId) ? 12 : [30, 40, 30]); } catch (e) {}
+    var quiet = cfg.badge === false;   // 12-13 设置里「新消息提示：不提示」：不震、球不从边上探出来（消息照收、未读照记）
+    try { if (navigator.vibrate && !(quiet && !viewing(chatId))) navigator.vibrate(viewing(chatId) ? 12 : [30, 40, 30]); } catch (e) {}
     if (viewing(chatId)) return;
     updatePhone(function (p) { p['u_' + chatId] = (p['u_' + chatId] || 0) + 1; }).then(function () {
       syncBadge();
       if (currentScreen === 'home') renderHome();
-      if (!isOpen()) { unsnap(); snapSoon(5000); }
+      if (!isOpen() && !quiet) { unsnap(); snapSoon(5000); }
     });
   }
   function unreadOf(chatId) { return phoneData()['u_' + chatId] || 0; }
@@ -36629,7 +36641,7 @@
   if (phElect('刚加载') !== INST) { phBtnShow(false); var _w = phLive(); console.log('[狸猫机] ' + phLabel(INST) + ' 先歇着：' + (_w ? phLabel(_w) + ' 已经在跑了' : '另一份在跑')); }
   // 测试台用：页面上事先放了 __phoneTestHook 才把几个内部函数递出去；真酒馆里没有这个钩子，这一行什么都不做
   try {
-    if (typeof VIEW.__phoneTestHook === 'function') VIEW.__phoneTestHook({ shellSkinT: shellSkin, shellOwnedT: shellOwned, skinSaveT: typeof skinSave === 'function' ? skinSave : null, groupChangeNote: groupChangeNote, histAppendT: histAppend, getHistoryT: getHistory, scrubPlanT: scrubPlan, fpParse: fpParse, fpPrepare: fpPrepare, fpCommit: fpCommit, pickCfg: pickCfg,
+    if (typeof VIEW.__phoneTestHook === 'function') VIEW.__phoneTestHook({ noteArrival: noteArrival, shellSkinT: shellSkin, shellOwnedT: shellOwned, skinSaveT: typeof skinSave === 'function' ? skinSave : null, groupChangeNote: groupChangeNote, histAppendT: histAppend, getHistoryT: getHistory, scrubPlanT: scrubPlan, fpParse: fpParse, fpPrepare: fpPrepare, fpCommit: fpCommit, pickCfg: pickCfg,
       catUrl: catUrl, safeUrl: safeUrl, cleanAvatar: cleanAvatar, cleanName: cleanName, cleanPeople: cleanPeople, cleanGroups: cleanGroups, slugId: slugId,
       baseCfg: baseCfg, authorCfg: function () { _author = null; return authorCfg(); }, cardKey: cardKey, scriptMode: scriptMode, fpMaterial: fpMaterial, fpPrompt: fpPrompt,
       contacts: function () { return CONTACTS; }, groups: function () { return GROUPS; }, extras: function () { return EXTRAS; },
