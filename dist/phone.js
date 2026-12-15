@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.25.0';
+  var VERSION = '1.26.0';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -8141,6 +8141,11 @@
   //           pt:{fmt:竖/横/方, who:[照片里看得见的人], tags:'英文画面标签', looks?:{名字:英文长相}}＝刷新时顺手写好的画图用的（相册能画时才有，冲洗直接拿它画） }
   //    评论 { id, au, me, tx, t, d, wait:true＝{{user}}的这条在等人回 }
   //  刷新、搜索、翻主页、发布、发送各调一次模型；点赞不调。没有真图片：一张「图」就是一块按帖子 id 定色的渐变卡，上面写着画面里有什么。
+  //  外挂信息流（1.26.0 起）：在酒馆助手全局脚本里取 VIEW = window.parent，先开哪边都行。
+  //    (VIEW.TanukiPhoneFeeds = VIEW.TanukiPhoneFeeds || []).push({ id: 'demo', app: { name: '示例' }, icon: '<svg ...>', by: '作者' });
+  //    id 用 2～12 位小写字母和数字，字母开头；app 同下表，图标里的 @ 是唯一 id 前缀占位。
+  //    可选 list(pid, posts, h) / view(pid, p, h) 返回 HTML，工具见 fdExtHelpers；css(P) 返回带面板前缀的样式数组。
+  //    队列保留定义供下一份手机接手。脚本卸下时从队列里移出自己的定义，再空 push() 通知手机。
   // ══════════════════════════════════════
 
   // ─── 各平台的口味：作者想改就改这张表（scene/post/comment/hotHint 原样进提示词） ───
@@ -10158,10 +10163,131 @@
   });
 
   // ─── 装到桌面 ───
-  FD_ORDER.forEach(function (pid) {
+  function fdInstallApp(pid) {
     var a = FEED_APPS[pid];
     registerApp({ id: pid, name: a.name, color: a.color, icon: FD_ICONS[pid], open: function () { showScreen('feed', pid); }, badge: function () { return 0; } });
-  });
+  }
+  FD_ORDER.forEach(fdInstallApp);
+
+  // ─── 外挂信息流：只把排版需要的工具和帖子副本交给脚本 ───
+  function fdDefaultCard(pid, p, full) {
+    return '<div class="fd-card fd-gc"' + (full ? '' : ' data-fd="open" data-id="' + esc(p.id) + '"') + '>' + fdHead(p, '', pid) +
+      (p.ti ? '<div class="fd-tt" style="margin-top:6px">' + esc(p.ti) + '</div>' : '') +
+      (p.tx ? '<div class="fd-tx' + (full ? '' : ' clamp') + '">' + fdRich(pid, p.tx) + '</div>' : '') +
+      (p.img ? fdPicImg(pid, p, '', full) : '') + fdTags(pid, p) +
+      '<div class="fd-ft"><span data-fd="share" data-id="' + esc(p.id) + '">' + FD_IC.share + '<em>转发</em></span>' +
+      '<span' + (full ? ' data-fd="focus"' : '') + '>' + FD_IC.cm + '<em>' + fdNum(fdCmN(p)) + '</em></span>' + fdLikeBtn(p) + faButton(pid, p) + '</div></div>';
+  }
+  function fdDefaultList(pid, posts) { return posts.map(function (p) { return fdDefaultCard(pid, p, false); }).join(''); }
+  function fdDefaultView(pid, p) { return fdDefaultCard(pid, p, true) + fdCmList(pid, p); }
+  function fdExtHelpers() {
+    var icons = {};
+    Object.keys(FD_IC).forEach(function (k) { icons[k] = FD_IC[k]; });
+    return { esc: esc, fdPicImg: fdPicImg, fdImg: fdImg, fdHead: fdHead, fdAv: fdAv, fdRich: fdRich, fdTags: fdTags,
+      fdLikeBtn: fdLikeBtn, faButton: faButton, fdCmList: fdCmList, fdCmN: fdCmN, fdNum: fdNum, fdLog: fdLog,
+      fdHash: fdHash, fdOneLine: fdOneLine, fdWhen: fdWhen, fdMe: fdMe, fdAu: fdAu, FD_IC: icons, pad2: pad2 };
+  }
+  function fdExtLayout(fn, fallback) {
+    if (typeof fn !== 'function') return fallback;
+    return function (pid, data) {
+      try {
+        var html = fn(pid, Array.isArray(data) ? data.map(fdNormPost) : fdNormPost(data), fdExtHelpers());
+        if (typeof html === 'string' && html.trim()) return html;
+        throw new Error('版式没有返回 HTML');
+      } catch (e) { console.warn('[狸猫机] 外挂信息流「' + pid + '」版式出错，改用通用卡片', e); }
+      return fallback(pid, data);
+    };
+  }
+  function fdExtApp(src) {
+    var a = { detail: '帖子详情', postWord: '帖子', cmWord: '评论', say: '说点什么…', color: '#487EB8', acc: '#487EB8', link: '#346AA3',
+      fields: ['文', '图'], img: 'some', n: 6, anon: '网友', likes: [[6, 300], [2, 2000]], boards: ['综合'],
+      scene: '网友分享见闻和日常的地方。', post: '写一条口语化的帖子。', comment: '围绕帖子自然地聊几句。',
+      hotHint: '写 6 条大家在聊的热门话题。', empty: '点右上角 ↻ 刷新，看看大家在聊什么。' };
+    Object.keys(src).forEach(function (k) { if (k !== '__proto__' && src[k] != null) a[k] = src[k]; });
+    a.name = a.name.trim();
+    if (!Array.isArray(a.fields)) a.fields = ['文', '图'];
+    if (!Array.isArray(a.boards)) a.boards = ['综合'];
+    if (!Array.isArray(a.likes) || !Array.isArray(a.likes[0]) || !Array.isArray(a.likes[1])) a.likes = [[6, 300], [2, 2000]];
+    var ph = a.ph || {};
+    a.ph = { ti: ph.ti || '帖子标题', tx: ph.tx || '想说什么…', img: ph.img || '写一句照片里拍了什么' };
+    return a;
+  }
+  function fdAccentCss(pid, a) { return P + ' .fd-' + pid + '{--fd-acc:' + a.acc + ';--fd-link:' + a.link + '}'; }
+  function fdExtCss(pid, a, fn) {
+    var base = fdAccentCss(pid, a);
+    if (typeof fn === 'function') {
+      try {
+        var rules = fn(P);
+        if (!Array.isArray(rules)) throw new Error('css(P) 应返回数组');
+        return base + '\n' + rules.join('\n');
+      } catch (e) { console.warn('[狸猫机] 外挂信息流「' + pid + '」样式出错，使用默认样式', e); }
+    }
+    return base;
+  }
+  var FD_EXT_Q = 'TanukiPhoneFeeds', _fdExtQueue = null, _fdExt = {};
+  function fdExtRegister(d) {
+    var id = d && d.id;
+    if (typeof id !== 'string' || !/^[a-z][a-z0-9]{1,11}$/.test(id)) { console.warn('[狸猫机] 外挂信息流 id 格式不对，须为小写字母开头的 2～12 位小写字母或数字，已跳过', id); return false; }
+    if (id in APPS || id in FEED_APPS || APP_ORDER.indexOf(id) !== -1 || id === 'moments' || id === 'settings' || id === 'ball') {
+      console.warn('[狸猫机] 外挂信息流 id「' + id + '」已被占用，已跳过'); return false;
+    }
+    var src = d.app;
+    if (!src || typeof src.name !== 'string' || !src.name.trim()) { console.warn('[狸猫机] 外挂信息流「' + id + '」没有名字，已跳过'); return false; }
+    var a = fdExtApp(src), icon = typeof d.icon === 'string' && d.icon || FD_IC.pic;
+    var list = fdExtLayout(d.list, fdDefaultList), view = fdExtLayout(d.view, fdDefaultView), css = fdExtCss(id, a, d.css);
+    _fdExt[id] = { def: d, css: css };
+    FEED_APPS[id] = a; FD_ICONS[id] = icon; FD_LIST[id] = list; FD_VIEW[id] = view;
+    APP_ORDER.splice(APP_ORDER.indexOf(FD_ORDER[FD_ORDER.length - 1]) + 1, 0, id);
+    FD_ORDER.push(id); APPS_ADDED_LATER.push(id); ICON_IDS.push(id);
+    fdInstallApp(id); APP_CSS.push(css);
+    return true;
+  }
+  function fdExtDrop(id) {
+    function take(arr, item) { var i = arr.indexOf(item); if (i !== -1) arr.splice(i, 1); }
+    take(APP_CSS, _fdExt[id].css);
+    [FD_ORDER, APP_ORDER, APPS_ADDED_LATER, ICON_IDS].forEach(function (arr) { take(arr, id); });
+    delete _fdExt[id]; delete APPS[id]; delete FEED_APPS[id]; delete FD_ICONS[id]; delete FD_LIST[id]; delete FD_VIEW[id];
+  }
+  function fdExtSync(items) {
+    var changed = false, left = false;
+    Object.keys(_fdExt).forEach(function (id) {
+      if (_fdExtQueue.indexOf(_fdExt[id].def) !== -1) return;
+      if (/^feed(post|user|new|me)?$/.test(currentScreen) && String(currentChatId).split(':')[0] === id) left = true;
+      fdExtDrop(id); changed = true;
+    });
+    Array.prototype.forEach.call(items, function (d) {
+      try { if (fdExtRegister(d)) changed = true; } catch (e) { console.warn('[狸猫机] 外挂信息流登记出错，已跳过', e); }
+    });
+    if (!changed) return;
+    _author = null;   // authorCfg 缓存里还没有后来装的 app
+    if (!mounted) return;
+    var st = $('style'); if (st) st.textContent = CSS + '\n' + APP_CSS.join('\n');
+    if (left) showScreen(homeScreen());
+    else if (currentScreen === 'desk' && isOpen()) renderDesk();
+  }
+  function fdExtPush() {
+    var n = Array.prototype.push.apply(this, arguments);
+    try { if (this === _fdExtQueue && _live) fdExtSync(arguments); } catch (e) { console.warn('[狸猫机] 收外挂信息流时出错', e); }
+    return n;
+  }
+  function fdExtWake() {
+    try {
+      var q = VIEW[FD_EXT_Q];
+      if (!Array.isArray(q)) {
+        if (q != null) console.warn('[狸猫机] TanukiPhoneFeeds 不是数组，换成了空的。');
+        q = VIEW[FD_EXT_Q] = [];
+      }
+      _fdExtQueue = q;
+      try { Object.defineProperty(q, 'push', { value: fdExtPush, configurable: true, writable: true, enumerable: false }); }
+      catch (x) { q.push = fdExtPush; }
+      fdExtSync(q);
+    } catch (e) { console.warn('[狸猫机] 外挂信息流没接上', e); }
+  }
+  function fdExtSleep() {
+    try { if (_fdExtQueue && _fdExtQueue.push === fdExtPush) delete _fdExtQueue.push; } catch (e) {}
+    _fdExtQueue = null;
+    Object.keys(_fdExt).forEach(fdExtDrop);
+  }
 
   // ─── 样式（每条都挂在手机面板下，类名 fd- 开头） ───
   APP_CSS.push(
@@ -10355,7 +10481,7 @@
     P + ' .fd-form .tk-pill.on{background:var(--fd-acc);border-color:var(--fd-acc)}',
     P + ' .fd-form .fd-pub{background:var(--fd-acc);border-color:transparent}'
   );
-  FD_ORDER.forEach(function (pid) { var a = FEED_APPS[pid]; APP_CSS.push(P + ' .fd-' + pid + '{--fd-acc:' + a.acc + ';--fd-link:' + a.link + '}'); });
+  FD_ORDER.forEach(function (pid) { APP_CSS.push(fdAccentCss(pid, FEED_APPS[pid])); });
   // 朋友圈（12-07）：白底一张纸；颜色跟着聊天软件（微信绿 + 名字那种蓝 / WhatsApp 墨绿 / LINE 绿），微信是圆角方头像，另两个是圆的
   APP_CSS.push(
     P + ' .fd-moments{--fd-acc:#07C160;--fd-link:#576B95}',
@@ -34866,6 +34992,7 @@
   function phLive() { var reg = phReg(); for (var i = 0; i < reg.length; i++) { try { if (reg[i].live && reg[i].ping()) return reg[i]; } catch (e) {} } return null; }
   // 收干净：球、面板、样式、正文气泡的观察器和样式、计时器、窗口监听、往主线的注入
   function teardown() {
+    if (typeof fdExtSleep === 'function') fdExtSleep();
     try { extSleep(); } catch (e) {}                               // 卡里的 app（§11）：开着的那一页关上、挂着的那件拿下来、对外的入口交出去
     unmount();
     try { if (_bubObs) _bubObs.disconnect(); _bubObs = null; } catch (e) {}
@@ -34892,6 +35019,7 @@
     if (INST.live || INST.retired) return;
     INST.live = _live = true;
     phBtnShow(true);
+    if (typeof fdExtWake === 'function') fdExtWake();   // 先收外挂信息流，再算桌面和挂样式
     _story.id = -1; _storyMemo = {}; _wbCache = null; _author = null; _fp = fpFresh();   // 歇着的时候设置 / 卡都可能变了：按现在的重来
     applyPeople(); currentScreen = homeScreen(); currentChatId = null; _spotFresh = true; rrClose();   // 打开即聊（12-12）：醒来后第一次打开回到上次在的聊天；重新回的对比小卡不留
     mount(); applySkin(); applyOff(); startFloorObserver(); refreshInjection(); refreshSyncRule();
@@ -37358,7 +37486,96 @@
     '})();',
     '```',
     '',
-    '## 10. 现在请你写',
+    '## 10. 另一种：外挂信息流（狸猫机 1.26.0 起）',
+    '',
+    '作者要的如果是「又一个刷帖子的地方」（星际卡的星网、修仙卡的宗门论坛、校园卡的表白墙），就不用写整个 app，登记一个**外挂信息流**就够了。刷新、发帖、评论、点赞、转发、插进正文、找 AI 写帖子，用的都是手机自带的那一套。你只写两样：这是个什么地方，它长什么样。',
+    '',
+    '```js',
+    '(function () {',
+    '  var feed = {',
+    '    id: \'xingwang\',',
+    '    app: {',
+    '      name: \'星网\',',
+    '      color: \'linear-gradient(145deg,#8EC5FF,#3A6FD8)\',',
+    '      acc: \'#3A6FD8\', link: \'#2A5BB8\',',
+    '      postWord: \'帖子\', cmWord: \'评论\', detail: \'帖子详情\', say: \'说点什么…\',',
+    '      fields: [\'版\', \'题\', \'文\', \'图\', \'签\'],',
+    '      boards: [\'广场\', \'同城\', \'求助\'],',
+    '      img: \'some\',',
+    '      n: 6,',
+    '      anon: \'星民\',',
+    '      likes: [[10, 3000], [2, 500]],',
+    '      scene: \'星际联邦的公开广场：……\',',
+    '      post: \'标题 8～30 字；正文 20～150 字，口语……\',',
+    '      comment: \'评论短、接梗、互相抬杠……\',',
+    '      who: \'大多是联邦公民，用代号发言\',',
+    '      crowd: \'机修工、星舰兵、殖民地学生、八卦号……\',',
+    '      ph: { ti: \'标题\', tx: \'想说什么…\', img: \'配图拍了什么\' },',
+    '      empty: \'点右上角 ↻ 刷新，看看大家在聊什么。\'',
+    '    },',
+    '    icon: \'<svg viewBox="0 0 60 60">…</svg>\',',
+    '    by: \'作者名\'',
+    '  };',
+    '  (window.parent.TanukiPhoneFeeds = window.parent.TanukiPhoneFeeds || []).push(feed);',
+    '})();',
+    '```',
+    '',
+    '**几个字段**',
+    '- `id`：2～12 位小写字母或数字，字母开头。不能和手机自带的重名，比如 weibo、xhs、ins、forum、fan、moments。',
+    '- `app.name`：桌面上的名字，必填。其余都可以不写，不写就用默认的。',
+    '- `app.color`：图标的底色。`acc`、`link`：这个 app 里的强调色和链接色。',
+    '- `app.fields`：帖子有哪几样。版＝版块，题＝标题，文＝正文，图＝配图，签＝标签。',
+    '- `app.img`：配图怎么给。`\'always\'` 每条都有，`\'some\'` 有的有，`\'\'` 不要。',
+    '- `app.n`：刷一次写几条。',
+    '- `app.anon`：路人网名的前缀。',
+    '- `app.likes`：赞数范围，`[熟人的, 路人的]`，每个都是 `[最少, 最多]`。',
+    '- `scene`、`post`、`comment`、`who`、`crowd`：原样给 AI 看。写清楚这是什么地方、帖子怎么写、评论什么口气、谁在这里发帖、路人有哪些人。写得越像真的，刷出来越像。',
+    '- `ph`：发帖页三个框的提示字。`empty`：还没刷过时那一句。',
+    '- `icon`：桌面图标，SVG，60×60。SVG 里的 id 写成 `@xxx`，手机会换成不重复的。',
+    '- `by`：作者名。',
+    '',
+    '**想要自己的版式（可选）**：再给 `list`、`view`、`css` 三个函数。',
+    '- `list(pid, posts, h)`：返回列表页的 HTML。',
+    '- `view(pid, p, h)`：返回详情页的 HTML。',
+    '- `css(P)`：返回样式数组，每条样式前面加 `P`。',
+    '- 不给版式，就用一张通用卡片：头像、名字、标题、正文、配图、标签、转发、评论、点赞。',
+    '',
+    '一条帖子 `p` 里有：',
+    '- `id`',
+    '- `au`：发帖人',
+    '- `me`：是不是玩家自己发的',
+    '- `ti`、`tx`、`img`、`tags`、`bd`：标题、正文、配图描述、标签、版块',
+    '- `lk`：赞数',
+    '- `liked`：玩家点过赞没有',
+    '',
+    '`h` 是手机给的工具：',
+    '- `h.esc(字)`：转义。拼 HTML 时，帖子里的字都要过它。',
+    '- `h.fdHead(p, \'\', pid)`：头像、名字、时间那一行。头像能点进 TA 的主页。',
+    '- `h.fdAv(名字, p.me, class, pid)`：只要头像。',
+    '- `h.fdRich(pid, 字)`：正文，带 #话题 和 @人 的颜色。',
+    '- `h.fdPicImg(pid, p, class, 是不是详情页)`：配图。',
+    '- `h.fdTags(pid, p)`：标签。',
+    '- `h.fdLikeBtn(p)`：点赞键。',
+    '- `h.faButton(pid, p)`：插进正文的键。',
+    '- `h.fdCmList(pid, p)`：详情页的评论区。',
+    '- `h.fdCmN(p)`：评论数。',
+    '- `h.fdNum(数)`：1.2万这种写法。',
+    '- `h.fdWhen(p)`：几点几分、昨天这种时间。',
+    '- `h.fdOneLine(字, 字数)`：截成一行。',
+    '- `h.fdHash(字)`：按字算一个固定的数，拿来定颜色、时长这些。',
+    '- `h.FD_IC`：手机的线条小图标，有 `share`、`cm`、`heart`、`pic`、`search` 等。',
+    '',
+    '**版式要守的几件事**',
+    '- 列表里一条帖子的最外层加 `data-fd="open" data-id="帖子id"`，点了进详情。',
+    '- 转发键写 `<span data-fd="share" data-id="帖子id">…</span>`，详情页里点评论数要聚焦输入框就加 `data-fd="focus"`。手机自己会接这些点击，你不用写事件。',
+    '- 版式函数里出了错，手机会退回通用卡片，不会整个 app 打不开。',
+    '',
+    '**放在哪**',
+    '- 放进卡的角色脚本：只有这张卡有这个信息流，跟着卡走。',
+    '- 装成全局脚本：每张卡都有。',
+    '- 脚本关掉，桌面上的图标也就没了。玩家刷过的帖子还存在聊天里，再打开脚本时都还在。',
+    '',
+    '## 11. 现在请你写',
     '',
     '先用一两句话复述你理解的 app（它在故事里碰到谁、碰到什么，哪些按钮会消耗回复、画图或语音额度），再给出完整代码，最后告诉作者怎么放进酒馆（有现在的接口做不到的部分，照第 7 节最后一条，在最后附上「接口需求」）：酒馆助手 → 脚本库 → 角色脚本 →「+ 脚本」→ 名字随便起，代码粘进「脚本内容」→ 确认 → 打开这个脚本的开关 → 打开手机看桌面。',
     '',
