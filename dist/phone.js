@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.26.0';
+  var VERSION = '1.26.1';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -31634,14 +31634,27 @@
     var al = altOf(cid), c = al ? al.c : findContact(cid);
     return al ? await phoneGenerate(await altPrompt(al, hist), { board: false, feature: '小号私聊（' + c.name + '）', images: await freshPics(hist) }) : await generatePrivate(c, hist);
   }
-  // 私聊的回复 → 一行一条（去掉「名字：」和列表点，最多 5 条）；📝 [备忘|…] 先拿出来，不算在 5 条里
+  // 12-15 一行像正文叙述、不像手机上打的字（喵喵真机：两段「他蓦地从沙发上弹坐起来……」各成了一个气泡）：
+  //   长（≥60 字；私聊规矩是每条 35 字以内）、引号外没有「我」、以「他 / 她 / TA 的名字」开头或者引号外他 / 她出现两次以上。
+  //   方括号、尖括号、括号开头的（语音、照片、表情、换头像……）不算
+  function looksNarration(line, name) {
+    var s = String(line || '').trim();
+    if (s.length < 60 || /^[\[<(（【]/.test(s)) return false;
+    var bare = s.replace(/[“"「『][^”"」』]*[”"」』]/g, '');
+    if (/我/.test(bare)) return false;
+    var lead = name ? new RegExp('^[\\s\\u3000*]*(?:他|她|' + reEsc(name) + ')') : /^[\s　*]*[他她]/;
+    return lead.test(bare) || (bare.match(/[他她]/g) || []).length >= 2;
+  }
+  // 私聊的回复 → 一行一条（去掉「名字：」和列表点，最多 5 条）；📝 [备忘|…] 先拿出来，不算在 5 条里；像正文叙述的行不当消息，数在 nar 里
   function privateLines(reply, c) {
+    var nar = [];
     var raw = String(reply || '').split('\n').map(function (l) {
       return l.replace(new RegExp('^\\s*' + reEsc(c.name) + '\\s*[:：]\\s*'), '').replace(/^\s*[-•·]\s*/, '').trim();
-    }).filter(Boolean), mt = memoTake(raw);
+    }).filter(Boolean).filter(function (l) { if (!looksNarration(l, c.name)) return true; nar.push(l); return false; }), mt = memoTake(raw);
+    if (nar.length) console.log('[狸猫机] 和' + c.name + '的私聊：这 ' + nar.length + ' 行像正文叙述，没当消息：', nar.map(function (x) { return x.slice(0, 40); }));
     var wc = typeof cpWildTake === 'function' ? cpWildTake(mt.lines) : { lines: mt.lines, n: 0 };   // 时光胶囊（§4cp）：TA 偷埋的 [胶囊|…|…]、破封 [胶囊开|编号]、烧掉 [烧胶囊|编号] 也先拿出来
     var px = typeof ptTake === 'function' ? ptTake(wc.lines) : { lines: wc.lines, n: 0 };   // 一起养三花（§4pt）：[喂猫]、[猫说|…]、[猫礼物|…|…]、[猫记|…|…] 也先拿出来
-    return { lines: px.lines.slice(0, 5), memo: mt.memo, cpx: wc, ptx: px };
+    return { lines: px.lines.slice(0, 5), memo: mt.memo, cpx: wc, ptx: px, nar: nar.length };
   }
   // ro.text：这一轮的回复已经拿到了（↻ 重新回里点了「用新的」）——不再找 AI，照这段写进去
   async function replyPrivate(cid, ro) {
@@ -32145,6 +32158,7 @@
       }
       var mt = memoTake([body]); if (mt.memo && findContact(c.id) && memoOn(c.id)) memos[c.id] = mt.memo;   // 资料页关了桌面备忘录的：只剥掉不记
       body = mt.lines[0] || ''; if (!body) continue;
+      if (looksNarration(body, c.name)) { console.log('[狸猫机] 群「' + g.name + '」：' + c.name + ' 这一行像正文叙述，没当消息：', body.slice(0, 40)); continue; }   // 12-15，见 looksNarration
       out.push({ c: c, body: body });
     }
     return { rows: out, memos: memos };
@@ -32933,7 +32947,14 @@
       (memoOn(c) && memoDue(c.id, hist) ? '- ' + c.name + '手机里有个备忘录，平时随手记点东西。这一轮' + c.name + '要是想记一笔，就在最后另起一行写 [备忘|一句话]：这是' + c.name + '记给自己看的，{{user}}在聊天里看不到；25 个字以内，用' + c.name + '自己的口气，俏皮一点，或者不经意露出一点心思，比如 [备忘|如何辨认某只狗的坏主意]、[备忘|她说想去的那家店，周五前订位]\n' : '') +
       '- 不要角色名前缀、不要时间戳、不要旁白动作、不要括号里的心理描写\n' +
       '【务必直接输出消息，严禁在开头输出"好的"等废话。】';
-    return await phoneGenerate(p, { watch: true, watchFrom: '和' + c.name + '私聊', feature: '私聊（' + c.name + '）', chat: c.id, images: await freshPics(hist) });
+    var go = { watch: true, watchFrom: '和' + c.name + '私聊', feature: '私聊（' + c.name + '）', chat: c.id, images: await freshPics(hist) };
+    var out = await phoneGenerate(p, go), pl0 = out ? privateLines(out, c) : null;
+    // 12-15 整段回来都是正文叙述、一条消息都没有：提一句再要一次，只这一次（围观、卡里 app 顺带写的第一次已经收过，这次不带）
+    if (pl0 && pl0.nar && !pl0.lines.length) {
+      console.log('[狸猫机] 和' + c.name + '的私聊回来的是一段叙述，提一句再要一次');
+      out = await phoneGenerate(p + '\n- 上一次回来的是一段第三人称的叙述。这一次只写' + c.name + '在手机上打出来、发给{{user}}的字，用' + c.name + '自己的口气，一行一条。', Object.assign({}, go, { watch: false }));
+    }
+    return out;
   }
   async function generateGroup(g, hist) {
     var ctx = mainContext(), chatText; _lv.v = null;
@@ -36446,7 +36467,7 @@
     var text = '【另外：手机上的「' + e.name + '」app 请你顺带写一小段】\n' +
       '{{user}}手机里有一个这张卡的作者做的 app「' + e.name + '」' + (e.note ? '（' + e.note + '）' : '') + '。' + who + '它的要求：\n' + r.q + '\n' +
       '上面的任务照它自己的要求和格式完整写完以后，另起一行，把这一小段写在 <phone_app id="' + e.id + '"> 和 </phone_app> 之间，只出现一次' +
-      '（要是还要写 <围观> 块，这一段放在它前面）。上面任务的内容里不提这个 app。';
+      '（要是还要写 <围观> 块，这一段放在它前面）。写在这两个标签外面的字，手机都会当成上面那个任务的内容（比如聊天消息）原样用上，所以这一小段整段放在标签里面。上面任务的内容里不提这个 app。';
     return { e: e, id: e.id, slot: x.s, r: r, text: text };
   }
   // 剪 <phone_app id="…">…</phone_app>：没闭合就剪到 <围观> 或者结尾；套了围栏的连空围栏一起去掉。只认这一次带的那个 id，别的 id 的块也剪掉不交
