@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.26.1';
+  var VERSION = '1.27.0';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -1357,6 +1357,7 @@
     return out.join('\n');
   }
   function permInject(n) {
+    try { ringInject(n); } catch (eR) {}   // 来电的规矩跟着一起放（自己管开关和冷却）
     try { uninjectPrompts([PERM_INJ_ID]); } catch (e) {}
     if (cfg.sync === false || phoneOff()) return;
     var t = permStoryText(n); if (!t) return;
@@ -1366,6 +1367,7 @@
   // 正文这一轮开始（不是试算、不是 quiet、不是手机自己调 AI）：轮数加一，按这一轮的轮数重放提示
   function permOnStart(type, opt, dry) {
     if (dry === true || type === 'quiet' || generating || _genPend.length) return;
+    _ringFreshAt = Date.now(); try { if (typeof ringCancel === 'function') ringCancel(type); } catch (eC) {}   // 来电：这一轮写完的那一楼才响；铃还响着又开了一轮正文 → 收掉
     var n = permRound() + 1; permInject(n);
     updatePhone(function (p) { p.permRound = n; });
   }
@@ -1373,6 +1375,39 @@
   function permOnReceived(type) {
     if (/^(extension|first_message|command|quiet|impersonate)$/.test(String(type || '')) || !phoneData().permNext) return;
     updatePhone(function (p) { delete p.permNext; }).then(function () { permInject(); });
+  }
+  // ─── 来电（12-15，Fan：「TA 主动给你打电话」）：正文 AI 写一行 [来电|名字]：为什么打 → 手机整屏响铃（来电那一屏在通话片段的 ringIncoming）───
+  //   规矩自己一条注入 RING_INJ_ID，跟着 permInject 一起放；设置「来电」选了不响（cfg.ring === false）就不带，正文里写了也只藏不响。
+  //   只响刚写完的最新一楼（_ringFreshAt：正文这一轮开始时记，响过清掉）；同一楼同一页认过的记在楼层变量 RING_FLOOR_KEY。
+  //   规矩每 RING_EVERY 轮正文才带一次（Fan：「8轮一次提示词，而且提示词里面写剧情需要才打」「不死规定」）：正文什么时候写了来电行就响，不另设冷却
+  var RING_INJ_ID = VAR_NS + '_ring', RING_FLOOR_KEY = VAR_NS + '_ring_rows', RING_EVERY = 8, _ringFreshAt = 0;
+  var RING_RULE = '- {{user}}的手机能接电话。剧情走到通讯录里的人真的需要打给{{user}}的时候（吵完架憋着火、想她想得不行、出了急事、喝多了），在正文里另起一行写：[来电|名字]：一句话，TA 为什么打这通电话。\n' +
+    '- 写了这一行，正文就停在电话响起的那一刻：接没接、电话里说什么，留给{{user}}自己在手机上接。\n' +
+    '- 只在剧情需要时打；人就在{{user}}身边的时候，有话当面说。';
+  function ringOn() { return cfg.ring !== false && cfg.sync !== false && !phoneOff() && typeof ringIncoming === 'function'; }
+  function ringInject(n) {
+    try { uninjectPrompts([RING_INJ_ID]); } catch (e) {}
+    if (!ringOn() || !allContacts().length) return;
+    if (n == null) n = permRound();
+    if (n % RING_EVERY !== 0) return;
+    try { injectPrompts([{ id: RING_INJ_ID, position: 'in_chat', depth: 2, role: 'system', content: RING_RULE, should_scan: false, filter: function () { return !generating; } }]); }
+    catch (e) { console.log('[狸猫机] 来电的规矩没放进正文的提示里', e); }
+  }
+  // 正文里第一行 [来电|名字]：理由（理由可省）→ { c, why, key }；认不出人、是群的不要
+  var RING_ROW_RE = /^[ \t　>]*\[来电\|([^|\]\n]+)(?:\|[^\]\n]*)?\][ \t　]*[:：]?[ \t　]*(.*?)[ \t　]*$/m;
+  function ringRows(txt) {
+    var m = String(txt || '').match(RING_ROW_RE); if (!m) return null;
+    var c = contactLoose(m[1].trim()); if (!c || c.grp) return null;
+    return { c: c, why: cleanText(m[2] || '', 60), key: c.id + '|' + String(m[2] || '').trim().slice(0, 40) };
+  }
+  async function ringApply(r, mid, fm, d0) {
+    var old = Array.isArray(d0[RING_FLOOR_KEY]) ? d0[RING_FLOOR_KEY] : [];
+    if (old.indexOf(r.key) !== -1) return;
+    var set = {}; set[RING_FLOOR_KEY] = old.concat([r.key]).slice(-6); set[PAGE_KEY] = pageTag(fm);
+    await setChatMessages([{ message_id: mid, data: phoneDataMerge(mid, set, []) }], { refresh: 'none' });
+    if (!ringOn()) return;
+    _ringFreshAt = 0;
+    ringIncoming(r.c.id, r.why);
   }
   // 正文里的 [查岗|名字|位置或手机]：一句话 / [拿到权限|名字|位置或密码]：一句话 → [{ take, c, k, x, key }]；认不出人或哪一项的不要
   var PERM_ROW_RE = /^[ \t　>]*\[(查岗|拿到权限)\|([^|\]\n]+)\|([^\]\n]+)\][ \t　]*[:：]?[ \t　]*(.*?)[ \t　]*$/gm;
@@ -6141,7 +6176,7 @@
   function rptApps() {
     var on = function (v) { return v !== false; }, o = {};
     o.apps = enabledApps(); o.chat = chatAppName();
-    o.switches = { '悬浮球': on(cfg.ball), '新消息提示': on(cfg.badge), '写入正文': on(cfg.floor), '让正文知道': on(cfg.inject), '正文消息写入手机': on(cfg.sync), 
+    o.switches = { '悬浮球': on(cfg.ball), '新消息提示': on(cfg.badge), '来电': on(cfg.ring), '写入正文': on(cfg.floor), '让正文知道': on(cfg.inject), '正文消息写入手机': on(cfg.sync), 
       '人物小卡自动更新': on(cfg.cardAuto), '更早的剧情读摘要': on(cfg.plotOld) };
     o.plotN = plotN(); o.prompt = cfg.preset === true ? '跟着预设' : '手机自带';
     try { o.wallet = walletOn(); } catch (e) {}
@@ -16897,18 +16932,19 @@
   }
   async function callPrompt(k, op, says, img) {
     var c = findContact(k.cid) || { id: k.cid, name: k.name };
-    var kind = callCn(k.mode), invite = op === 'invite', video = k.mode === 'video', what = video ? '画面与台词' : '台词';
+    var kind = callCn(k.mode), invite = op === 'invite', pickup = op === 'pickup', video = k.mode === 'video', what = video ? '画面与台词' : '台词';
     var lines = k.lines.slice();
     if (says) { while (lines.length && lines[lines.length - 1].w === 'me') lines.pop(); }   // {{user}} 这一轮说的话由最后那段单独带，别出现两次
     var tr = callTranscript(c.name, lines);
     var ctx = mainContext(); try { _lv.v = null; } catch (e) {}
     var cd = cardOf(c.id), persona = await personaOf(c), live = liveVarsFor(c), memo = callMemo(c.id, k.id), dm = histText(getHistory(c.id), 50);
     var instr = invite ? '（{{user}}的' + kind + '正在呼叫「' + c.name + '」。请按输出要求生成对方的反应。）'
+      : pickup ? '（「' + c.name + '」给{{user}}打了' + kind + '，{{user}}刚接起来。' + (k.why ? c.name + '打这通电话是因为：' + k.why + '。' : '') + '请生成「' + c.name + '」先开口的' + what + '。）'
       : says ? '（{{user}}在' + kind + '里说：「' + says + '」。请生成「' + c.name + '」的' + what + '。）'
       : tr ? '（{{user}}刚在' + kind + '里说了上面记录中最后的话。请生成「' + c.name + '」的' + what + '。）'
       : '（{{user}}刚刚拨通了「' + c.name + '」的' + kind + '，对方已接听。请生成「' + c.name + '」接通后的开场' + what + '。）';
     return [
-      '你正在扮演这个故事里的「' + c.name + '」。' + (invite ? '{{user}}给你打来了' + kind + '，这一次写你的反应。' : '{{user}}正在和你' + kind + '，这一次写你接下来的' + what + '。'),
+      '你正在扮演这个故事里的「' + c.name + '」。' + (invite ? '{{user}}给你打来了' + kind + '，这一次写你的反应。' : pickup ? '你给{{user}}打了' + kind + '，{{user}}刚接起来，这一次写你先开口的' + what + '。' : k.dir === 'in' ? '你给{{user}}打的' + kind + '还通着，这一次写你接下来的' + what + '。' : '{{user}}正在和你' + kind + '，这一次写你接下来的' + what + '。'),
       c.relation ? '【' + c.name + '和{{user}}的关系】' + c.relation : '',
       '【' + c.name + (cd ? '的人物小卡' : '的人物档案') + '】\n' + (persona || '照' + c.name + '在剧情里的样子写：身份、脾气、和{{user}}的关系都从下面的主线剧情里看。'),
       c.voice && persona !== c.voice ? '【说话方式速记】' + c.voice : '',
@@ -16966,7 +17002,7 @@
     var head = x.replace(/^[\s"'“”‘’「『*_>#\-]+/, '');
     return VC_RF_OPEN.test(head) || VC_RF_OPEN_ZH.test(head) || VC_RF_POLICY.test(x);
   }
-  function callFeature(k, op) { return callCn(k.mode) + ' · ' + ({ invite: '拨号', turn: '说话', summary: '通话纪要' }[op] || op) + '（' + k.name + '）'; }
+  function callFeature(k, op) { return callCn(k.mode) + ' · ' + ({ invite: '拨号', pickup: '来电接听', turn: '说话', summary: '通话纪要' }[op] || op) + '（' + k.name + '）'; }
   // 拦下的拒绝：拨号 / 说话弹手机的拒绝小卡；纪要只记进「AI 拒绝记录」不弹（SD：挂断以后的事，玩家没在等）
   function callRefusal(k, op, text) {
     var main = !String(cfg.apiurl || '').trim();
@@ -16987,7 +17023,7 @@
       return '<div class="tk-sub' + (l.w === 'me' ? ' me' : '') + '">' + esc(l.t) + (l.zh ? '<div class="zh">' + esc(l.zh) + '</div>' : '') + '</div>';
     }).join('');
   }
-  function callStatusText(k) { if (k.phase === 'ringing') return '正在呼叫…'; if (k.busy) return 'TA 在说话…'; return callDur((Date.now() - k.startAt) / 1000); }
+  function callStatusText(k) { if (k.phase === 'incoming') return '邀请你' + callCn(k.mode); if (k.phase === 'ringing') return '正在呼叫…'; if (k.busy) return 'TA 在说话…'; return callDur((Date.now() - k.startAt) / 1000); }
   function callScreenEl() {
     if (_callEl && _callEl.isConnected) return _callEl;
     var sc = rfScreen(); if (!sc) return null;
@@ -17008,7 +17044,7 @@
     var el = callScreenEl(); if (!el) return;
     var c = findContact(k.cid) || { name: k.name };
     var video = k.mode === 'video' && k.phase === 'active', camOn = video && !!_cam.v;
-    el.className = 'tk-call' + (video ? ' video' : '') + (camOn ? ' cam' : '') + (k.lines.length ? ' talking' : '') + (_vcq.running ? ' speaking' : '');
+    el.className = 'tk-call' + (k.phase === 'incoming' ? ' incoming' : '') + (video ? ' video' : '') + (camOn ? ' cam' : '') + (k.lines.length ? ' talking' : '') + (_vcq.running ? ' speaking' : '');
     var subs = callSubsHtml(k.lines);
     if (k.busy && k.phase === 'active') subs += '<div class="tk-sub tk-subwait"><i></i><i></i><i></i></div>';
     var lastThem = k.lines.length && k.lines[k.lines.length - 1].w === 'them';
@@ -17016,7 +17052,10 @@
     var pip = !video ? '' : camOn ? '<div class="tk-callpip cam' + (_cam.face === 'environment' ? ' back' : '') + '">' +
       (_cam.multi ? '<button type="button" class="tk-pipflip" data-ca="flip" title="翻转摄像头" aria-label="翻转摄像头">' + CALL_ICO('flip') + '</button>' : '') +
       '</div>' : '<div class="tk-callpip">我</div>';   // 关摄像头只在底下一排（12-08 Fan：「画面上有两个关闭摄像头」）
-    var btns = k.phase === 'ringing'
+    var btns = k.phase === 'incoming'
+      ? '<div class="tk-callmid"><button type="button" class="tk-callbtn hang" data-ca="decline"><i>' + CALL_ICO('hang') + '</i><span>挂断</span></button>' +
+        '<button type="button" class="tk-callbtn pick" data-ca="pick"><i>' + CALL_ICO('call') + '</i><span>接听</span></button></div>'
+      : k.phase === 'ringing'
       ? '<div class="tk-callmid one"><button type="button" class="tk-callbtn hang" data-ca="hang"><i>' + CALL_ICO('hang') + '</i><span>取消</span></button></div>'
       : '<div class="tk-callmid"><button type="button" class="tk-callbtn" data-ca="mic"' + (k.busy ? ' disabled' : '') + '><i>' + CALL_ICO('mic') + '</i><span>说话</span></button>' +
         (video ? '<button type="button" class="tk-callbtn" data-ca="cam"' + (_cam.busy ? ' disabled' : '') + '><i>' + CALL_ICO(k.cam ? 'camoff' : 'vcall') + '</i><span>' + (k.cam ? '关摄像头' : '开摄像头') + '</span></button>' : '') +
@@ -17043,6 +17082,8 @@
     var b = e.target && e.target.closest ? e.target.closest('[data-ca]') : null; if (!b) return;
     var a = b.getAttribute('data-ca');
     if (a === 'hang') hangupCall();
+    else if (a === 'pick') ringPick();
+    else if (a === 'decline') { if (_call && _call.phase === 'incoming') ringMissed(_call, 'declined', true); }
     else if (a === 'mic') { if (_call && !_call.busy && _call.phase === 'active') { _callPop = true; drawCall(); } }
     else if (a === 'popno') { _callPop = false; drawCall(); }
     else if (a === 'popok') { var ta = _callEl && _callEl.querySelector('textarea'), txt = ta ? ta.value : ''; _callPop = false; callSay(txt); }
@@ -17053,6 +17094,62 @@
   }
 
   // ── 通话流程 ──
+  // ── 来电（12-15）：正文里写了 [来电|名字]（宿主 ringApply）→ 整屏响铃；接听 = TA 先开口的通话，挂断 / 30 秒没接 = 聊天里 TA 那边一行，TA 接着发消息追问 ──
+  var RING_MS = 30000, _ringT = null;
+  // 来电铃：两个音高快速交替响一秒、停一秒半（和打出去时的回铃音分开），有震动就一起震
+  function vcInRingStart() {
+    vcRingStop();
+    var c = vcWake(); if (!c) return;
+    _vcTrace.push('inring');
+    function cycle(at) {
+      for (var i = 0; i < 10; i++) { var o = vcBeep(i % 2 ? 1320 : 1046, at + i * 0.1, 0.09, 0.08); if (o) _vtone.live.push(o); }
+      try { var nv = VIEW.navigator || navigator; if (nv && nv.vibrate) nv.vibrate([600]); } catch (e) {}
+      _vtone.timer = setTimeout(function () { _vtone.live = _vtone.live.slice(-10); cycle(at + 2.5); }, 2400);
+    }
+    cycle(c.currentTime + 0.05);
+  }
+  function ringIncoming(cid, why) {
+    var c = findContact(cid); if (!c) return false;
+    var k = { id: 'c' + Date.now().toString(36), cid: cid, name: c.name, mode: 'audio', phase: 'incoming', dir: 'in', why: String(why || ''), busy: false,
+      startAt: Date.now(), time: hhmm(), d: stampD(), lines: [], note: '', gen: _vcGen };
+    if (_call || generating) { ringMissed(k, 'missed', false); return true; }   // 正在通话 / 手机正忙：算没接上，不弹
+    try { if (!isOpen()) setOpen(true); } catch (e) {}
+    _call = k; _callPop = false;
+    vcWake(true); vcUnlockOn();
+    drawCall(); vcInRingStart(); vcWatchOn();
+    clearTimeout(_ringT);
+    _ringT = setTimeout(function () { _ringT = null; if (_call === k && k.phase === 'incoming') ringMissed(k, 'missed', true); }, RING_MS);
+    return true;
+  }
+  function ringPick() {
+    var k = _call; if (!k || k.phase !== 'incoming') return;
+    clearTimeout(_ringT); _ringT = null;
+    vcRingStop(); vcWake(true);
+    k.phase = 'active'; k.startAt = Date.now(); k.busy = true;
+    drawCall(); callSave(k, 'active');
+    callAsk('pickup', '');
+  }
+  // 没接上：st = 'missed'（没接 / 正忙 / 又开了一轮正文）或 'declined'（点了挂断）；follow：TA 过 2 秒发消息追问
+  function ringMissed(k, st, follow) {
+    if (!k) return;
+    clearTimeout(_ringT); _ringT = null;
+    if (_call === k) { _call = null; _callTok++; callEnd(k); }
+    callRowsAdd(k, [callRowOf(k, st === 'declined' ? '已拒接' : '未接来电')]).then(function () {
+      callBoard(k, st, '');
+      if (!follow) return;
+      setTimeout(function () {
+        if (k.gen !== _vcGen) return;
+        try { if (generating) bumpPending(k.cid, 1); else replyPrivate(k.cid); } catch (e) { console.log('[狸猫机] 没接的电话，TA 追问没发出去', e); }
+      }, 2000);
+    });
+  }
+  // 宿主 permOnStart：铃还响着又开了一轮正文。翻页 / 重新生成 = 这一楼不算了，铃停、不留记录；接着往下写 = 没接
+  function ringCancel(type) {
+    var k = _call; if (!k || k.phase !== 'incoming') return;
+    if (/^(swipe|regenerate)$/.test(String(type || ''))) { clearTimeout(_ringT); _ringT = null; _call = null; _callTok++; vcRingStop(); callUiRemove(); return; }
+    ringMissed(k, 'missed', false);
+  }
+
   // 私聊 ＋ 里的「📞 通话」（宿主 renderChat 的钩子 callChatMount）：两个键，点了拨
   function callChatMount(cid) {
     var more = $('more'), c = findContact(cid); if (!more || !c) return;
@@ -17183,6 +17280,7 @@
   }
   function hangupCall() {
     var k = _call; if (!k) return;
+    if (k.phase === 'incoming') { ringMissed(k, 'declined', true); return; }
     _call = null; _callTok++;
     callEnd(k);
     if (k.phase === 'active') {
@@ -17194,9 +17292,11 @@
   // 宿主的小黑板（§8k，1.10.0）：打完一通 / TA 没接，记一行（纪要是后台慢慢写的，这一行不等它）；宿主没有小黑板就什么都不做
   function callBoardLine(k, status, dur, why) {
     var nm = (findContact(k.cid) || {}).name || k.name || 'TA', kind = callCn(k.mode);
+    if (k.dir === 'in' && status === 'missed') return nm + '给{{user}}打' + kind + '，{{user}}没接';
+    if (k.dir === 'in' && status === 'declined') return nm + '给{{user}}打' + kind + '，{{user}}挂断了';
     if (status === 'declined') return '{{user}}给' + nm + '打' + kind + '，TA 没接' + (why ? '：' + why : '');
     var last = null; (k.lines || []).forEach(function (l) { if (l && l.w === 'them' && l.k !== 'scene' && l.t) last = l; });
-    return '{{user}}和' + nm + '打了' + kind + (dur ? '（' + dur + '）' : '') + (last ? '，' + nm + '最后说「' + String(last.t).replace(/\s+/g, ' ').slice(0, 20) + '」' : '');
+    return (k.dir === 'in' ? nm + '给{{user}}打了' + kind : '{{user}}和' + nm + '打了' + kind) + (dur ? '（' + dur + '）' : '') + (last ? '，' + nm + '最后说「' + String(last.t).replace(/\s+/g, ' ').slice(0, 20) + '」' : '');
   }
   function callBoard(k, status, dur, why) {
     try { if (typeof bbAdd === 'function' && k.gen === _vcGen) bbAdd('call', callBoardLine(k, status, dur, why), { c: k.cid }); } catch (e) {}
@@ -17215,7 +17315,8 @@
     }
   }
   var _vcIdle = null;
-  function callRowOf(k, text) { return { sender: 'user', kind: 'call', mode: k.mode, callId: k.id, text: text, time: hhmm(), d: stampD(), id: 'k' + Date.now() + Math.floor(Math.random() * 1000) }; }
+  function callRowOf(k, text) { if (k.dir === 'in') return { sender: k.cid, senderName: k.name, kind: 'call', mode: k.mode, callId: k.id, text: text, time: hhmm(), d: stampD(), id: 'k' + Date.now() + Math.floor(Math.random() * 1000) };   // TA 打来的：那一行在 TA 那边
+    return { sender: 'user', kind: 'call', mode: k.mode, callId: k.id, text: text, time: hhmm(), d: stampD(), id: 'k' + Date.now() + Math.floor(Math.random() * 1000) }; }
   // 加进聊天记录：在写队列里往最新那一份末尾加（不算攒着的、不让 TA 回）；换过聊天就不写（那是别的聊天了）
   function callRowsAdd(k, rows) {
     if (k.gen !== _vcGen) return Promise.resolve();
@@ -17371,7 +17472,10 @@
     P + ' .tk-callmid{flex:none;display:flex;justify-content:space-between;align-items:center;width:100%;padding:2px 34px 0}', P + ' .tk-callmid.one{justify-content:center}',
     P + ' .tk-callbtn{display:flex;flex-direction:column;align-items:center;gap:6px;background:none;border:0;color:rgba(255,255,255,.9);font-size:11px;cursor:pointer;padding:0;font-family:inherit}',
     P + ' .tk-callbtn i{width:56px;height:56px;border-radius:50%;background:rgba(255,252,250,.94);box-shadow:0 3px 10px rgba(0,0,0,.3);display:flex;align-items:center;justify-content:center;font-style:normal;color:#3a2f3e}',
-    P + ' .tk-callbtn.hang i{background:#e5484d}', P + ' .tk-callbtn[disabled]{opacity:.45;cursor:default}',
+    P + ' .tk-callbtn.hang i{background:#e5484d}', P + ' .tk-callbtn.pick i{background:#30a46c;color:#fff}', P + ' .tk-callbtn.pick i svg{animation:tkRingShake 1.2s ease-in-out infinite}',
+    P + ' .tk-call.incoming .tk-callava{animation:tkRingPulse 1.6s ease-out infinite}',
+    '@keyframes tkRingPulse{0%{box-shadow:0 0 0 0 rgba(255,255,255,.55)}70%{box-shadow:0 0 0 18px rgba(255,255,255,0)}100%{box-shadow:0 0 0 0 rgba(255,255,255,0)}}',
+    '@keyframes tkRingShake{0%,50%,100%{transform:rotate(0)}10%,30%{transform:rotate(-14deg)}20%,40%{transform:rotate(14deg)}}', P + ' .tk-callbtn[disabled]{opacity:.45;cursor:default}',
     P + ' .tk-callbtn:focus-visible i{outline:2px solid #f3c7cd;outline-offset:3px}',
     P + ' .tk-callroll,' + P + ' .tk-callx{position:absolute;top:0;right:12px;z-index:5;width:30px;height:30px;border:0;border-radius:50%;background:rgba(255,255,255,.14);color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:14px;font-family:inherit;padding:0}',
     P + ' .tk-call.video .tk-callroll{right:82px}',
@@ -30714,6 +30818,10 @@
           '<p>来了新消息：悬浮球亮起来，图标和聊天列表上标红色数字。</p><p>不提示的话，消息照样收进手机，只是安安静静的。这一项对所有卡都一样。</p>' +
           '<div class="tk-pills"><span class="tk-pill' + (c.badge !== false ? ' on' : '') + '" id="' + NS + '-bd-on">提示</span><span class="tk-pill' + (c.badge === false ? ' on' : '') + '" id="' + NS + '-bd-off">不提示</span></div>' +
         '</div>' +
+        '<div class="tk-card"><h3>来电</h3>' +
+          '<p>正文写到 TA 忍不住要打给你时，手机会响。</p>' +
+          '<div class="tk-pills"><span class="tk-pill' + (c.ring !== false ? ' on' : '') + '" id="' + NS + '-rg-on">会响</span><span class="tk-pill' + (c.ring === false ? ' on' : '') + '" id="' + NS + '-rg-off">不响</span></div>' +
+        '</div>' +
         (isNarrow() ? '<div class="tk-card"><h3>全屏</h3>' +
           '<p>开了以后，手机铺满整块屏幕，盖住酒馆的输入框。</p><p>右上角 ✕ 合上手机。只记在这台手机上。</p>' +
           '<div class="tk-pills" id="' + NS + '-full"><span class="tk-pill' + (fullPref() ? '' : ' on') + '" data-v="0">留出输入框</span><span class="tk-pill' + (fullPref() ? ' on' : '') + '" data-v="1">全屏</span></div></div>'
@@ -30869,6 +30977,8 @@
     $('ball-off').addEventListener('click', function () { var f = readForm(); f.ball = false; saveCfg(f); $('ball-off').classList.add('on'); $('ball-on').classList.remove('on'); applyOff(); });
     $('bd-on').addEventListener('click', function () { var f = readForm(); f.badge = true; saveCfg(f); $('bd-on').classList.add('on'); $('bd-off').classList.remove('on'); applyOff(); syncBadge(); });
     $('bd-off').addEventListener('click', function () { var f = readForm(); f.badge = false; saveCfg(f); $('bd-off').classList.add('on'); $('bd-on').classList.remove('on'); applyOff(); syncBadge(); });
+    $('rg-on').addEventListener('click', function () { var f = readForm(); f.ring = true; saveCfg(f); $('rg-on').classList.add('on'); $('rg-off').classList.remove('on'); ringInject(); });
+    $('rg-off').addEventListener('click', function () { var f = readForm(); f.ring = false; saveCfg(f); $('rg-off').classList.add('on'); $('rg-on').classList.remove('on'); ringInject(); });
     $('fl-on').addEventListener('click', function () { var f = readForm(); f.floor = true; saveCfg(f); $('fl-on').classList.add('on'); $('fl-off').classList.remove('on'); });
     $('fl-off').addEventListener('click', function () { var f = readForm(); f.floor = false; saveCfg(f); $('fl-off').classList.add('on'); $('fl-on').classList.remove('on'); });
     $('inj-on').addEventListener('click', function () { var f = readForm(); f.inject = true; saveCfg(f); $('inj-on').classList.add('on'); $('inj-off').classList.remove('on'); refreshInjection(); });
@@ -33244,7 +33354,7 @@
     }
     return out;
   }
-  var INL_KINDS = '消息|语音|转账|图片|视频|文件|定位|搜索|表情|撤回|群消息|群撤回|群文件|群聊|新联系人|查岗|拿到权限';   // 查岗 / 拿到权限：开放权限（permRows）读，这里只藏
+  var INL_KINDS = '消息|语音|转账|图片|视频|文件|定位|搜索|表情|撤回|群消息|群撤回|群文件|群聊|新联系人|查岗|拿到权限|来电';   // 查岗 / 拿到权限：开放权限（permRows）读；来电：ringRows 读。这里只藏
   var INL_HINT_RE = new RegExp('\\[(?:' + INL_KINDS + ')\\|');
   var INL_LINE_RE = new RegExp('^[ \\t\\u3000>]*\\[(' + INL_KINDS + ')\\|([^\\]\\n]*)\\](?:[ \\t\\u3000]*[:：]?[ \\t\\u3000]*(.*?))?[ \\t\\u3000]*$');
   var INL_GEND_RE = /^[ \t　>]*\[\/群聊\][ \t　]*$/;
@@ -33445,7 +33555,7 @@
       var body = String(lm[3] || '').replace(/<\/?[A-Za-z_][^>]*>[\s\S]*$/, '').trim();
       if (kind === '群聊') { grp = String(f[0] || '').replace(/[<>\[\]]/g, '').trim().slice(0, 24); continue; }
       if (kind === '新联系人') { var nn = String(f[0] || '').trim().slice(0, 24), wb = cleanWho(body); if (nn && wb && !inlIsUser(nn)) who[nn] = wb; continue; }
-      if (kind === '查岗' || kind === '拿到权限') continue;   // 开放权限的行，permRows 另外读
+      if (kind === '查岗' || kind === '拿到权限' || kind === '来电') continue;   // 开放权限的行 permRows 另外读，来电 ringRows 读
       var it = inlItem(kind, f, body); if (!it) continue;
       if (grp) it.group = grp;
       // 同一个人、同一分钟、同一句，隔着叙述又写一遍：换个视角重述（发的那边写一遍、收的那边又写一遍），只收一次；紧挨着连发的照收（12-04 喵赛亚真机）
@@ -33513,6 +33623,7 @@
       var found = inboxBlocks(txt), inl = inlineScan(txt);
       var d0 = ownPhoneData(fm), fz = d0[FENCE_KEY], fenceNew = false, fItems = [];
       var pr = permRows(txt); if (pr.length) await permApply(pr, mid, fm, d0);   // 开放权限：[查岗|…] / [拿到权限|…]
+      if (!again && _ringFreshAt && Date.now() - _ringFreshAt < 600000 && mid > 0 && mid === getLastMessageId()) { var rr = ringRows(txt); if (rr) await ringApply(rr, mid, fm, d0); }   // 来电：只响刚写完的最新一楼
       if (fz && Array.isArray(fz.items)) fItems = fz.items;                                                // 这一页的围栏认过了：用存的（12-09）
       else if (hasFence) { fItems = fenceScan(txt, mid, inl.items); fenceNew = true; }
       if (!found.blocks.length && !inl.items.length && !fItems.length && !fenceNew) return;   // 只是提到了标签：不收、不剪
@@ -35570,7 +35681,7 @@
           var lm = t.match(INL_LINE_RE);
           if (lm) {
             var f = lm[2].split('|').map(function (x) { return x.trim(); });
-            if (lm[1] === '新联系人' || lm[1] === '查岗' || lm[1] === '拿到权限') c = { hide: 1 };
+            if (lm[1] === '新联系人' || lm[1] === '查岗' || lm[1] === '拿到权限' || lm[1] === '来电') c = { hide: 1 };
             else if (lm[1] === '群聊') c = { group: String(f[0] || '').replace(/[<>\[\]]/g, '').trim().slice(0, 24) };
             else {
               var it = inlItem(lm[1], f, String(lm[3] || '').replace(/<\/?[A-Za-z_][^>]*>[\s\S]*$/, '').trim(), true);
