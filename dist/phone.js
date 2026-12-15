@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.24.1';
+  var VERSION = '1.25.0';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -6449,7 +6449,8 @@
     '🎙 语音引擎 —— 移植自常夜灯老师的《镜译》与 Yoren 老师的《通用通讯终端 V4》，感谢两位老师授权',
     '📞 语音 / 视频通话 —— 移植自好大鱼老师的《霖州》，好大鱼老师授权，感谢好大鱼老师',
     '🎛 TOY·LINK 遥控装置 —— 来自我们的好朋友 jackkang 的 TOY·LINK（遥控装置模拟器）',
-    '🎁 LINK —— 来自我们的好朋友 jackkang 的 LINK·OS，点开就是他做的整台小手机'
+    '🎁 LINK —— 来自我们的好朋友 jackkang 的 LINK·OS，点开就是他做的整台小手机',
+    '🔍 信息流里点头像进 TA 的主页、顶上的搜一搜 —— 点子来自 cy0150'
   ];
   function aboutHtml() {
     return '<div class="tk-card tk-abt" id="' + NS + '-about"><h3>关于</h3>' +
@@ -8139,7 +8140,7 @@
   //           t:'19:50', d:'11月3日', lk:基础赞数, liked:true＝点过赞, wait:true＝在等大家来评论, cm:[评论],
   //           pt:{fmt:竖/横/方, who:[照片里看得见的人], tags:'英文画面标签', looks?:{名字:英文长相}}＝刷新时顺手写好的画图用的（相册能画时才有，冲洗直接拿它画） }
   //    评论 { id, au, me, tx, t, d, wait:true＝{{user}}的这条在等人回 }
-  //  只在玩家点「刷新 / 发布 / 发送」时调模型（各一次）；点赞不调。没有真图片：一张「图」就是一块按帖子 id 定色的渐变卡，上面写着画面里有什么。
+  //  刷新、搜索、翻主页、发布、发送各调一次模型；点赞不调。没有真图片：一张「图」就是一块按帖子 id 定色的渐变卡，上面写着画面里有什么。
   // ══════════════════════════════════════
 
   // ─── 各平台的口味：作者想改就改这张表（scene/post/comment/hotHint 原样进提示词） ───
@@ -8321,7 +8322,8 @@
   //   帖子的几项写在一行里（帖：名字｜标题｜正文）也认；整段 JSON 也认；认不出的行跳过，绝不报错。
 
   // ─── 界面状态（只在内存里） ───
-  var FD_JOB = null;            // 正在跑的请求 {key, what}；key＝'weibo'（刷新）或 'weibo:帖子id'（评论区）
+  var FD_JOB = null;            // 正在跑的请求 {key, what, topic, ep}；搜索词只留到这次请求结束
+  var FD_FROM = [];             // 主页和详情可以来回点，逐屏记下入口和滚动位置
   var FD_FAIL = {};             // 上一次没成的提示，按 key 记；点「再试一次」或成功后清掉
   var FD_SCROLL = {};           // 从帖子返回列表时回到原来的位置
   var FD_KEEP = null;           // 重画同一屏时保住滚动位置
@@ -8330,7 +8332,7 @@
   var FD_HOTOPEN = false;       // 热搜展开没有
   var FD_EPOCH = 0;             // 换聊天就 +1：生成回来对不上就丢掉，免得写进别的聊天
   var MM_CM = null;             // 朋友圈：底下评论框开着的话 {id:帖子id, to:回复谁（'' ＝直接评论）}
-  try { eventOn(tavern_events.CHAT_CHANGED, function () { FD_EPOCH++; FD_FAIL = {}; FD_DRAFT = {}; FD_SCROLL = {}; FD_JUMP = null; MM_CM = null; try { FD_ME_MEMO = {}; FD_ME_ED = null; } catch (e2) {} }); } catch (e) {}
+  try { eventOn(tavern_events.CHAT_CHANGED, function () { FD_EPOCH++; FD_FROM = []; FD_FAIL = {}; FD_DRAFT = {}; FD_SCROLL = {}; FD_JUMP = null; MM_CM = null; try { FD_ME_MEMO = {}; FD_ME_ED = null; } catch (e2) {} }); } catch (e) {}
 
   // ─── 朋友圈（moments）：名字跟着聊天软件走；只认通讯录里的人 ───
   function mmSkin() { try { return typeof chatSkin === 'function' ? chatSkin() : 'wechat'; } catch (e) { return 'wechat'; } }
@@ -8390,7 +8392,7 @@
   }
   function fdAnon(pid, seed) { return FEED_APPS[pid].anon + (fdHash(seed) % 9000000 + 1000000); }
   function fdSkip(pid) { var s = [userName()], n = pid ? fdMeNick(pid) : ''; if (n) s.push(n); return s; }   // 12-03：她在这个 app 里的网名也不收
-  function fdViewing() { return currentScreen === 'feed' || currentScreen === 'feedpost'; }
+  function fdViewing() { return currentScreen === 'feed' || currentScreen === 'feedpost' || currentScreen === 'feeduser'; }
 
   // ─── 存取：写都走 updatePhone 队列，读都从 phoneData() 现读 ───
   function fdNormPost(p) {
@@ -8427,8 +8429,9 @@
     };
   }
   function fdFind(pid, id) { var ps = fdData(pid).posts; for (var i = 0; i < ps.length; i++) if (ps[i].id === id) return ps[i]; return null; }
-  function fdSave(pid, mut) {
+  function fdSave(pid, mut, ep) {
     return updatePhone(function (p) {
+      if (ep != null && ep !== FD_EPOCH) return;
       var k = 'feed_' + pid, f = p[k];
       if (!f || typeof f !== 'object') f = p[k] = {};
       if (!Array.isArray(f.posts)) f.posts = [];
@@ -8464,7 +8467,7 @@
       '把它当成这个故事世界里真实存在的帖子：已经发出来了，有人在看、在转、在议论。让它自然地进到这一轮——谁刷到了、聊起来、转给{{user}}、帖子里说的事有了动静。正文里只写发生的事，这段提示本身不用提。]';
   }
   function faDraw() {
-    if (currentScreen === 'feed' && currentChatId === 'forum' || currentScreen === 'feedpost' && String(currentChatId).indexOf('forum:') === 0) fdRedraw();
+    if (currentScreen === 'feed' && currentChatId === 'forum' || (currentScreen === 'feedpost' || currentScreen === 'feeduser') && String(currentChatId).indexOf('forum:') === 0) fdRedraw();
   }
   function faDisarm() {
     try { uninjectPrompts([FA_INJ_ID]); } catch (e) {}
@@ -9110,7 +9113,7 @@
   }
   function fdCmText(list, pid) { return list.slice(-16).map(function (c) { return (c.me ? fdMeWho(pid) : c.au) + '：' + c.tx; }).join('\n') || '（还没有）'; }
   // dr：画图用的那几行要不要写（fdFeedPrompt 给，相册能画时才有）；没有＝和以前一字不差
-  function fdFormat(pid, posts, likes, dr) {
+  function fdFormat(pid, posts, likes, dr, author) {
     var a = FEED_APPS[pid];
     var L = ['【输出格式】每项单独一行，行首是标记字和冒号，照下面的样子写' + (posts ? '，两条' + a.postWord + '之间空一行' : '') + '；只输出这些行。'];
     if (a.circle) {                                                          // 朋友圈：赞是人名；评论可以回复别人
@@ -9124,7 +9127,7 @@
       return L.join('\n');
     }
     if (posts) {
-      if (a.hot) L.push('热搜：话题｜热度（如 248万）');
+      if (a.hot && !author) L.push('热搜：话题｜热度（如 248万）');
       L.push('帖：发帖人');
       if (fdHas(pid, '版')) L.push('版：' + (a.boards || []).join(' / ') + ' 里选一个');
       if (fdHas(pid, '题')) L.push('题：标题');
@@ -9140,21 +9143,23 @@
     return L.join('\n');
   }
   // draw：要不要顺手写画图用的那几行（不给＝现看相册能不能画，fdPtOn）
-  async function fdFeedPrompt(pid, draw) {
+  async function fdFeedPrompt(pid, draw, topic, author) {
     _fdWay++;
     var a = FEED_APPS[pid], ctx = mainContext(), dr = fdHas(pid, '图') && (draw === undefined ? fdPtOn(pid) : draw) ? { names: [] } : null;
-    var people = await fdPeopleLines(ctx, [], a.circle, dr ? dr.names : null);
+    var people = await fdPeopleLines(ctx, author ? [author] : [], a.circle, dr ? dr.names : null);
     var seen = fdData(pid).posts.slice(0, 8).map(function (p) { return '- ' + (p.me ? fdMeWho(pid) : p.au) + '：' + fdOneLine(p.ti || p.tx || p.img, 30); });
     var looks = dr ? fdPtLooks(dr, ctx) : '';
     return fdPromptHead(pid, '你在写这部小说里，{{user}}手机上的「' + a.name + '」刷出来的新内容。', people, ctx) +
-      (seen.length ? '【之前刷到过的（这次写新的话题、新的人）】\n' + seen.join('\n') + '\n\n' : '') +
+      (seen.length ? (author ? '【之前刷到过的（这次写新的内容）】\n' : '【之前刷到过的（这次写新的话题、新的人）】\n') + seen.join('\n') + '\n\n' : '') +
+      (topic ? '【这一批大家都在聊】' + topic + '\n这一批' + a.postWord + '都和它有关：不同的人从各自的角度说它、经历它、吐槽它，或者由它想到别的事。\n\n' : '') +
       '【这次要写】\n' +
+      (author ? '这一次只写「' + author + '」一个人发的 3 条' + a.postWord + '，像翻 TA 的主页：看得出 TA 是什么样的人、最近在过什么日子；时间可以往前铺开几天。每条下面照常写' + a.cmWord + '。\n' :
       (a.hot ? '- ' + a.hotHint + '\n' : '') +
       '- ' + a.n + ' 条新' + a.postWord + '：' + (a.batch || '要好玩、要杂，每条换一种人、一种心情、一种写法，挑上一次没出现过的；带时下的梗和网络热话，反应可以夸张，好笑的、心酸的、离谱的都有，偶尔有刺耳的') + '\n' +
       (a.idol ? fdIdolCameo() : '') +
-      '- ' + (a.cmLine || '每条下面 2～3 条' + a.cmWord + (a.cmMix ? '，' + a.cmMix : '')) + '\n' +
+      '- ' + (a.cmLine || '每条下面 2～3 条' + a.cmWord + (a.cmMix ? '，' + a.cmMix : '')) + '\n') +
       '- {{user}}自己的' + a.postWord + '和' + a.cmWord + '由{{user}}自己发，这里写别人的\n\n' +
-      looks + fdFormat(pid, true, false, dr);
+      looks + fdFormat(pid, true, false, dr, author);
   }
   async function fdReplyPrompt(pid, post, mine) {
     var a = FEED_APPS[pid], ctx = mainContext();
@@ -9190,16 +9195,17 @@
     showScreen(currentScreen, currentChatId);
     var inp2 = $('fd-in'); if (inp2 && foc) { try { inp2.focus({ preventScroll: true }); } catch (e) { inp2.focus(); } }
   }
-  async function fdRun(key, what, job) {
+  async function fdRun(key, what, job, topic) {
     if (FD_JOB) { if (FD_JOB.key !== key) { FD_FAIL[key] = '上一个请求还在跑，等它回来再点一次。'; fdRedraw(); } return; }
     if (generating) { FD_FAIL[key] = '手机正在忙别的（可能在回消息），等它忙完再点一次。'; fdRedraw(); return; }
-    generating = true; FD_JOB = { key: key, what: what }; delete FD_FAIL[key];
+    var ep = FD_EPOCH;
+    generating = true; FD_JOB = { key: key, what: what, topic: topic, ep: ep }; delete FD_FAIL[key];
     fdRedraw();
     var msg = '';
     try { msg = await job(); }
     catch (e) { msg = '出错了：' + (e && e.message ? e.message : e); console.log('[手机·信息流] ' + key, e); }
     finally { generating = false; FD_JOB = null; }
-    if (msg) FD_FAIL[key] = msg;
+    if (msg && ep === FD_EPOCH) FD_FAIL[key] = msg;
     fdRedraw();
   }
   // 宿主的小黑板（§8k，1.10.0）：一帖一行「谁在哪发了：开头约 30 字」，时间用帖子自己的；宿主没有小黑板（老版本）就什么都不做
@@ -9211,13 +9217,19 @@
       return bbAdd('feed', who + '在' + where + '发了：' + fdOneLine(p.ti || p.tx || p.img, 30), { c: cid || '', t: p.t, d: stampD() ? p.d : '' });   // 剧情里没日期时帖子的日期是现实的，不带
     } catch (e) { return Promise.resolve(); }
   }
-  function fdRefresh(pid) {
+  function fdRefresh(pid, topic) {
     var a = FEED_APPS[pid], ep = FD_EPOCH;
+    if (topic != null) {
+      topic = fdStr(topic).slice(0, 40);
+      if (!topic || a.circle) return Promise.resolve();
+    }
     if (a.circle && !allContacts().length) { FD_FAIL[pid] = '通讯录里还没有人：先加几个联系人，' + a.name + '里才有人发。'; fdRedraw(); return Promise.resolve(); }   // 朋友圈只有通讯录里的人：一个人都没有就不白花一次请求
     return fdRun(pid, 'refresh', async function () {
       // watch：「围观的角色」顺便在末尾说一两句（宿主 §8c）；那一块在交回来之前就剪掉了，fdParse 拿到的和以前一样
       var draw = fdPtOn(pid);                                              // 相册能画：这一次顺手要画图用的那几行，也只在这一次认（12-08）
-      var raw = await phoneGenerate(await fdFeedPrompt(pid, draw), { raw: true, watch: true, watchFrom: '刷' + a.name, feature: a.name + ' · 刷新', app: pid });
+      var prompt = await fdFeedPrompt(pid, draw, topic);
+      if (ep !== FD_EPOCH) return '';
+      var raw = await phoneGenerate(prompt, { raw: true, watch: true, watchFrom: '刷' + a.name, feature: a.name + ' · 刷新', app: pid });
       if (ep !== FD_EPOCH) return '';
       if (!raw) return '这次没刷出来：AI 没有回话（多半是网络或接口的问题）。';
       var got = fdParse(raw, draw ? { skip: fdSkip(pid), draw: true } : { skip: fdSkip(pid) }), posts = fdBuild(pid, got.posts);
@@ -9230,12 +9242,38 @@
         f.posts = posts.concat(f.posts);
         if (a.hot && got.hot.length >= 3) f.hot = got.hot.slice(0, 8);
         f.at = Date.now();
-      });
+      }, ep);
+      if (ep !== FD_EPOCH) return '';
+      if (topic && pid === 'fan') FD_FANTAB = '';
       // 宿主的小黑板（§8k）：通讯录里的人这一批发的帖，一帖一行（谁、在哪、开头约 30 字、帖子自己的时间），从早到晚；一次最多 FD_BOARD_N 行，免得一刷就把别的事挤掉
       var known = posts.filter(function (p) { return !!contactByName(p.au); }).slice(0, FD_BOARD_N).reverse();
       for (var bi = 0; bi < known.length; bi++) await fdBoardPost(pid, known[bi], contactByName(known[bi].au).name, contactByName(known[bi].au).id);
       FD_SCROLL[pid] = 0; FD_JUMP = { key: pid, to: 'top', at: Date.now() };
       setTimeout(function () { fdAutoKick(pid); }, 400);                  // 配图「刷出来自己冲」（12-11）
+      return '';
+    }, topic);
+  }
+  function fdUserPosts(pid, name) {
+    var a = FEED_APPS[pid], ep = FD_EPOCH, key = 'user:' + pid + ':' + name;
+    return fdRun(key, 'user', async function () {
+      var draw = fdPtOn(pid), prompt = await fdFeedPrompt(pid, draw, '', name);
+      if (ep !== FD_EPOCH) return '';
+      var raw = await phoneGenerate(prompt, { raw: true, feature: a.name + ' · ' + name + '的主页', app: pid });
+      if (ep !== FD_EPOCH) return '';
+      if (!raw) return '这次没刷出来：AI 没有回话（多半是网络或接口的问题）。';
+      var list = fdParse(raw, { skip: fdSkip(pid), draw: draw }).posts;
+      var matches = list.filter(function (p) { return p.au === name; });
+      if (matches.length) list = matches;
+      else list.forEach(function (p) { p.au = name; });
+      var posts = fdBuild(pid, list).slice(0, 3);
+      if (!posts.length) return '这次没刷出来：AI 回了话，但没读出' + a.postWord + '。再试一次通常就好。';
+      await fdSave(pid, function (f) {
+        f.posts = posts.concat(f.posts);
+        f.at = Date.now();
+      }, ep);
+      if (ep !== FD_EPOCH) return '';
+      FD_JUMP = { key: key, to: 'top', at: Date.now() };
+      phoneToast('success', '翻到 TA 的 ' + posts.length + ' 条' + a.postWord, a.name);
       return '';
     });
   }
@@ -9449,6 +9487,7 @@
   // ══════ 画面零件 ══════
   var FD_SV = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">';
   var FD_IC = {
+    search: FD_SV + '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg>',
     heart: FD_SV + '<path d="M12 20s-7.5-4.6-7.5-10.2A4.2 4.2 0 0 1 12 7.3a4.2 4.2 0 0 1 7.5 2.5C19.5 15.4 12 20 12 20z"/></svg>',
     cm: FD_SV + '<path d="M4.5 6.5A2.5 2.5 0 0 1 7 4h10a2.5 2.5 0 0 1 2.5 2.5v7A2.5 2.5 0 0 1 17 16h-6l-4 3.5V16a2.5 2.5 0 0 1-2.5-2.5z"/></svg>',
     rp: FD_SV + '<path d="M5 9.5h12.5L14.5 6.5M19 14.5H6.5l3 3"/></svg>',
@@ -9467,25 +9506,28 @@
     // 超话（12-05）：星光紫底，一根应援棒（灯头里一颗心）+ 两三点星光
     fan: '<svg class="tk-ic" viewBox="0 0 60 60" aria-hidden="true"><defs><linearGradient id="@b" x1="0" y1="0" x2=".3" y2="1"><stop offset="0" stop-color="#D9C9FF"/><stop offset="1" stop-color="#7650E6"/></linearGradient><radialGradient id="@g" cx=".26" cy=".02" r=".95"><stop offset="0" stop-color="#fff" stop-opacity=".62"/><stop offset=".48" stop-color="#fff" stop-opacity=".08"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient><linearGradient id="@p" x1=".2" y1="0" x2=".6" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#EDE6FB"/></linearGradient><linearGradient id="@h" x1="0" y1="0" x2=".4" y2="1"><stop offset="0" stop-color="#FF9DBB"/><stop offset="1" stop-color="#EE4F7E"/></linearGradient></defs><path d="M19 .5h22C53.4.5 59.5 6.6 59.5 19v22c0 12.4-6.1 18.5-18.5 18.5H19C6.6 59.5.5 53.4.5 41V19C.5 6.6 6.6.5 19 .5Z" fill="url(#@b)"/><path d="M19 .5h22C53.4.5 59.5 6.6 59.5 19v22c0 12.4-6.1 18.5-18.5 18.5H19C6.6 59.5.5 53.4.5 41V19C.5 6.6 6.6.5 19 .5Z" fill="url(#@g)"/><ellipse cx="31" cy="50" rx="12" ry="2.4" fill="#2e1470" opacity=".22"/><g transform="rotate(-16 30 32)"><rect x="27" y="31" width="6.5" height="18" rx="3.2" fill="url(#@p)"/><rect x="25.4" y="29.6" width="9.7" height="4.2" rx="2.1" fill="#CDBDF6"/><circle cx="30.25" cy="19.5" r="11.2" fill="url(#@p)"/><path d="M30.25 26.2s-7.2-4.4-7.2-9.4a4 4 0 0 1 7.2-2.4 4 4 0 0 1 7.2 2.4c0 5-7.2 9.4-7.2 9.4z" fill="url(#@h)"/><ellipse cx="26.6" cy="15.4" rx="2" ry="1" fill="#fff" opacity=".9"/></g><path d="M46.5 10l1 2.6 2.6 1-2.6 1-1 2.6-1-2.6-2.6-1 2.6-1z" fill="#FFE27A"/><path class="d" d="M13 36.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z" fill="#fff" opacity=".9"/><circle class="d" cx="47" cy="38" r="1.4" fill="#fff" opacity=".8"/><path d="M19 1.7h22c11.6 0 17.3 5.7 17.3 17.3v22c0 11.6-5.7 17.3-17.3 17.3H19C7.4 58.3 1.7 52.6 1.7 41V19C1.7 7.4 7.4 1.7 19 1.7Z" fill="none" stroke="#fff" stroke-opacity=".4" stroke-width="1.1"/></svg>'
   };
+  function fdUserAttr(pid, name, me) {
+    return !me && name && pid && FEED_APPS[pid] && !FEED_APPS[pid].circle ? ' data-fd="user" data-u="' + esc(name) + '"' : '';
+  }
   function fdAv(name, me, cls, pid) {
     if (me && pid) { var m = fdMe(pid); return fdMeAv(m.nm, m.av, cls); }   // 12-03：她自己的：现在的网名的第一个字 + 头像
-    var c = me ? null : contactByName(name);
+    var c = me ? null : contactByName(name), attr = fdUserAttr(pid, name, me);
     var bg = me ? 'var(--rose)' : (c && c.theme ? esc(c.theme) : 'hsl(' + (fdHash(name) % 360) + ',36%,60%)');
     var ch = (String(name || '').match(/[A-Za-z0-9一-龥]/) || ['·'])[0].toUpperCase();
     // 通讯录里的人：TA 的头像图；没放图的用手机分给 TA 的那张默认头像（12-04 4a 玩房客卡：信息流里何今越是「何」字，聊天列表里却是另一张）
     if (!me && c && typeof catUrl === 'function') {
       var cu = catUrl(c.avatar), ca = '';
       if (!cu && typeof avdWants === 'function' && avdWants(c)) { var ch2 = avdHintOf(c); cu = avdFor(c.name, ch2); if (!cu) ca = avdAttr(c.name, ch2); }
-      if (cu) return '<i class="fd-av' + (cls ? ' ' + cls : '') + '" style="background:' + bg + ' center/cover no-repeat url(\'' + cu + '\')"></i>';
-      if (ca) return '<i class="fd-av ini' + (cls ? ' ' + cls : '') + '"' + ca + ' style="background:' + bg + '">' + esc(ch) + '</i>';
+      if (cu) return '<i class="fd-av' + (cls ? ' ' + cls : '') + '"' + attr + ' style="background:' + bg + ' center/cover no-repeat url(\'' + cu + '\')"></i>';
+      if (ca) return '<i class="fd-av ini' + (cls ? ' ' + cls : '') + '"' + attr + ca + ' style="background:' + bg + '">' + esc(ch) + '</i>';
     }
     // 路人（不在通讯录里的人）：宿主有默认头像就用（正文同步那一轮，宿主 avdFor；按名字固定挑一张，图没载好之前照旧是字，载好了宿主自己换上）
     if (!me && !c && name && typeof avdFor === 'function') {
       var hn = typeof avdHint === 'function' ? avdHint(name, '') : '', du = avdFor(String(name), hn);
-      if (du) return '<i class="fd-av' + (cls ? ' ' + cls : '') + '" style="background:' + bg + ' center/cover no-repeat url(\'' + du + '\')"></i>';
-      if (typeof avdAttr === 'function') return '<i class="fd-av ini' + (cls ? ' ' + cls : '') + '"' + avdAttr(String(name), hn) + ' style="background:' + bg + '">' + esc(ch) + '</i>';
+      if (du) return '<i class="fd-av' + (cls ? ' ' + cls : '') + '"' + attr + ' style="background:' + bg + ' center/cover no-repeat url(\'' + du + '\')"></i>';
+      if (typeof avdAttr === 'function') return '<i class="fd-av ini' + (cls ? ' ' + cls : '') + '"' + attr + avdAttr(String(name), hn) + ' style="background:' + bg + '">' + esc(ch) + '</i>';
     }
-    return '<i class="fd-av' + (cls ? ' ' + cls : '') + '" style="background:' + bg + (me ? ';color:var(--rose-ink)' : '') + '">' + esc(ch) + '</i>';
+    return '<i class="fd-av' + (cls ? ' ' + cls : '') + '"' + attr + ' style="background:' + bg + (me ? ';color:var(--rose-ink)' : '') + '">' + esc(ch) + '</i>';
   }
   // 「图」：没有真图片，按帖子 id 定一块柔和的渐变，上面写画面里有什么（big＝没写画面时拿标题做文字封面）
   function fdImg(seed, desc, cls, big) {
@@ -9528,7 +9570,7 @@
   }
   function fdHead(p, extra, pid) {
     var known = !p.me && !!contactByName(p.au);
-    return '<div class="fd-hd">' + fdAv(p.au, p.me, '', pid) + '<div class="fd-who"><div class="fd-nm' + (known ? ' k' : '') + '">' + esc(fdAu(pid, p)) +
+    return '<div class="fd-hd">' + fdAv(p.au, p.me, '', pid) + '<div class="fd-who"><div class="fd-nm' + (known ? ' k' : '') + '"' + fdUserAttr(pid, p.au, p.me) + '>' + esc(fdAu(pid, p)) +
       (p.me ? '<span class="fd-me">我</span>' : '') + '</div><div class="fd-tm">' + esc(fdWhen(p)) + (extra || '') + '</div></div></div>';
   }
   function fdNav(title, back, btns) {
@@ -9547,7 +9589,7 @@
     var rows = hot.slice(0, 8).map(function (x, i) {
       var hb = fdHash(x.t) % 5, badge = i === 0 ? ['沸', 'fei'] : (hb === 0 ? ['热', 're'] : (hb === 1 ? ['新', 'xin'] : null));
       var heat = /^\d+$/.test(x.h || '') ? fdNum(+x.h) : (x.h || fdNum(fdLog(x.t, 'h', 20000, 3000000)));
-      return '<div class="fd-hr' + (i >= 5 ? ' x' : '') + '"><span class="fd-rk' + (i < 3 ? ' top' : '') + '">' + (i + 1) + '</span><span class="fd-ht">' + esc(x.t) + '</span>' +
+      return '<div class="fd-hr' + (i >= 5 ? ' x' : '') + '" data-fd="hotq" data-q="' + esc(x.t) + '"><span class="fd-rk' + (i < 3 ? ' top' : '') + '">' + (i + 1) + '</span><span class="fd-ht">' + esc(x.t) + '</span>' +
         '<span class="fd-hh">' + esc(heat) + '</span>' + (badge ? '<i class="fd-hb ' + badge[1] + '">' + badge[0] + '</i>' : '') + '</div>';
     }).join('');
     return '<div class="fd-card fd-hot' + (FD_HOTOPEN ? ' open' : '') + '"><div class="fd-h4"><b>热搜</b>' +
@@ -9558,7 +9600,7 @@
     if (!p.cm.length) return '';
     return '<div class="fd-card fd-cms"><div class="fd-ch">' + a.cmWord + ' ' + fdNum(fdCmN(p)) + (p.cn ? '<span>按热度</span>' : '') + '</div>' + p.cm.map(function (c) {
       var op = c.me ? p.me : (!p.me && c.au === p.au);
-      return '<div class="fd-cm">' + fdAv(c.au, c.me, 'sm', pid) + '<div class="fd-cb"><div class="fd-cn">' + esc(fdAu(pid, c)) + (op ? '<span class="fd-op">作者</span>' : '') + '</div>' +
+      return '<div class="fd-cm">' + fdAv(c.au, c.me, 'sm', pid) + '<div class="fd-cb"><div class="fd-cn"' + fdUserAttr(pid, c.au, c.me) + '>' + esc(fdAu(pid, c)) + (op ? '<span class="fd-op">作者</span>' : '') + '</div>' +
         '<div class="fd-ct">' + fdRich(pid, c.tx) + '</div><div class="fd-tm">' + esc(fdWhen(c)) + (c.wait ? ' · 等回复' : '') + '</div></div></div>';
     }).join('') + '</div>';
   }
@@ -9581,7 +9623,7 @@
     posts.forEach(function (p, i) {
       cols[i % 2] += '<div class="fd-xc" data-fd="open" data-id="' + esc(p.id) + '">' + fdXhsCover(p, 'cv r' + (fdHash(p.id) % 3)) +
         '<div class="fd-xt">' + esc(p.ti || fdOneLine(p.tx, 30)) + '</div>' +
-        '<div class="fd-xm">' + fdAv(p.au, p.me, 'xs', pid) + '<b>' + esc(fdAu(pid, p)) + '</b>' + fdLikeBtn(p) + '</div></div>';
+        '<div class="fd-xm">' + fdAv(p.au, p.me, 'xs', pid) + '<b' + fdUserAttr(pid, p.au, p.me) + '>' + esc(fdAu(pid, p)) + '</b>' + fdLikeBtn(p) + '</div></div>';
     });
     return '<div class="fd-cols"><div class="fd-col">' + cols[0] + '</div><div class="fd-col">' + cols[1] + '</div></div>';
   }
@@ -9598,14 +9640,14 @@
   function fdInsCard(pid, p, full) {
     var n = fdCmN(p);
     var h = '<div class="fd-ig"' + (full ? '' : ' data-fd="open" data-id="' + esc(p.id) + '"') + '>' +
-      '<div class="fd-hd"><span class="fd-ring">' + fdAv(p.au, p.me, '', pid) + '</span><div class="fd-nm">' + esc(fdAu(pid, p)) + '</div><span class="fd-dots">···</span></div>' +
+      '<div class="fd-hd"><span class="fd-ring">' + fdAv(p.au, p.me, '', pid) + '</span><div class="fd-nm"' + fdUserAttr(pid, p.au, p.me) + '>' + esc(fdAu(pid, p)) + '</div><span class="fd-dots">···</span></div>' +
       '<div class="fd-sqw"' + (full ? ' data-dbl="' + esc(p.id) + '"' : '') + '>' + (p.img ? fdPicImg(pid, p, 'sq', full) : fdImg(p.id, '', 'sq', p.tx || fdAu(pid, p))) + '</div>' +
       '<div class="fd-acts">' + fdLikeBtn(p, false) + '<span data-fd="' + (full ? 'focus' : 'open') + '" data-id="' + esc(p.id) + '">' + FD_IC.cm + '</span><span data-fd="share" data-id="' + esc(p.id) + '" title="转发给通讯录里的人">' + FD_IC.send + '</span></div>' +
       '<div class="fd-lks"><em data-lkn="' + esc(p.id) + '" data-base="' + p.lk + '">' + fdNum(p.lk + (p.liked ? 1 : 0)) + '</em> 赞</div>' +
-      (p.tx ? '<div class="fd-cap' + (full ? '' : ' clamp') + '"><b>' + esc(fdAu(pid, p)) + '</b> ' + fdRich(pid, p.tx) + '</div>' : '') + fdTags(pid, p);
+      (p.tx ? '<div class="fd-cap' + (full ? '' : ' clamp') + '"><b' + fdUserAttr(pid, p.au, p.me) + '>' + esc(fdAu(pid, p)) + '</b> ' + fdRich(pid, p.tx) + '</div>' : '') + fdTags(pid, p);
     if (!full) {
       if (n) h += '<div class="fd-more">查看全部 ' + fdNum(n) + ' 条评论</div>';
-      h += p.cm.slice(-2).map(function (c) { return '<div class="fd-pc"><b>' + esc(fdAu(pid, c)) + '</b> ' + fdRich(pid, c.tx) + '</div>'; }).join('');
+      h += p.cm.slice(-2).map(function (c) { return '<div class="fd-pc"><b' + fdUserAttr(pid, c.au, c.me) + '>' + esc(fdAu(pid, c)) + '</b> ' + fdRich(pid, c.tx) + '</div>'; }).join('');
     }
     return h + '<div class="fd-tm fd-igt">' + esc(fdWhen(p)) + '</div></div>';
   }
@@ -9616,11 +9658,11 @@
       return '<div class="fd-card fd-th" data-fd="open" data-id="' + esc(p.id) + '">' +
         '<div class="fd-tt">' + (p.bd ? '<span class="fd-bd">' + esc(p.bd) + '</span>' : '') + esc(p.ti || fdOneLine(p.tx, 30)) + '</div>' +
         (p.tx ? '<div class="fd-sn">' + esc(fdOneLine(p.tx, 60)) + '</div>' : '') +
-        '<div class="fd-meta"><span class="fd-mau">' + esc(fdAu(pid, p)) + '</span><span>' + p.cm.length + ' 回复</span><span>最后回复 ' + esc(fdWhen(last)) + '</span>' + faButton(pid, p) + '</div></div>';
+        '<div class="fd-meta"><span class="fd-mau"' + fdUserAttr(pid, p.au, p.me) + '>' + esc(fdAu(pid, p)) + '</span><span>' + p.cm.length + ' 回复</span><span>最后回复 ' + esc(fdWhen(last)) + '</span>' + faButton(pid, p) + '</div></div>';
     }).join('');
   }
   function fdFloor(pid, n, au, me, op, tx, when, extra) {
-    return '<div class="fd-card fd-floor"><div class="fd-hd">' + fdAv(au, me, 'sm', pid) + '<div class="fd-who"><div class="fd-nm">' + esc(me ? fdMe(pid).nm : au) +
+    return '<div class="fd-card fd-floor"><div class="fd-hd">' + fdAv(au, me, 'sm', pid) + '<div class="fd-who"><div class="fd-nm"' + fdUserAttr(pid, au, me) + '>' + esc(me ? fdMe(pid).nm : au) +
       (me ? '<span class="fd-me">我</span>' : '') + (op ? '<span class="fd-op">楼主</span>' : '') + '</div><div class="fd-tm">' + esc(when) + '</div></div>' +
       '<span class="fd-fn">' + n + '楼</span></div><div class="fd-tx">' + fdRich(pid, tx) + '</div>' + (extra || '') + '</div>';
   }
@@ -9663,10 +9705,11 @@
     if (d.mode === 'me') { var me = fdMe(pid); pic = me.av ? cu(me.av) : fdHostAv(); }
     else if (d.c) pic = cu(d.c.avatar);
     else if (d.mode === 'auto') pic = safeUrl(coverPath());
-    var av = '<i class="fd-fav"' + (pic ? ' style="background-image:url(\'' + esc(pic) + '\')"' : '') + '>' + (pic ? '' : esc((String(d.label).match(/[A-Za-z0-9一-龥]/) || ['★'])[0])) + '</i>';
+    var attr = fdUserAttr(pid, d.name, d.mode === 'me');
+    var av = '<i class="fd-fav"' + attr + (pic ? ' style="background-image:url(\'' + esc(pic) + '\')"' : '') + '>' + (pic ? '' : esc((String(d.label).match(/[A-Za-z0-9一-龥]/) || ['★'])[0])) + '</i>';
     var who = d.mode === 'me' ? '我' : d.mode === 'auto' ? '卡的主角' : d.name;
     var h = '<div class="fd-ftop2"><div class="fd-fbg"></div>' + av +
-      '<div class="fd-fid"><b>' + esc(fdOneLine(d.label, 12)) + '<span>超话</span></b>' +
+      '<div class="fd-fid"><b' + attr + '>' + esc(fdOneLine(d.label, 12)) + '<span>超话</span></b>' +
       '<div class="fd-fst">帖子 ' + fdNum(fdLog(seed, 'tz', 800, 600000) + n) + '<i></i>粉丝 ' + fdNum(fdLog(seed, 'fs', 3000, 2600000)) + '</div>' +
       '<span class="fd-fwho" data-fd="idol">被粉的人：' + esc(who) + ' ▾</span></div>' +
       '<span class="fd-sign' + (signed ? ' on' : '') + '" data-fd="sign">' + (signed ? '已签到 · ' + (+sg.n || 1) + '天' : '签到') + '</span></div>';
@@ -9697,13 +9740,13 @@
   function fdFanCard(pid, p, full) {
     var self = fdFanSelf(p), nm = fdAu(pid, p);
     var h = '<div class="fd-card fd-fp' + (self ? ' self' : '') + '"' + (full ? '' : ' data-fd="open" data-id="' + esc(p.id) + '"') + '>' +
-      '<div class="fd-hd">' + fdAv(p.au, p.me, '', pid) + '<div class="fd-who"><div class="fd-nm">' + esc(nm) + (p.me ? '<span class="fd-me">我</span>' : '') + fdFanBadge(nm, self) + '</div>' +
+      '<div class="fd-hd">' + fdAv(p.au, p.me, '', pid) + '<div class="fd-who"><div class="fd-nm"' + fdUserAttr(pid, p.au, p.me) + '>' + esc(nm) + (p.me ? '<span class="fd-me">我</span>' : '') + fdFanBadge(nm, self) + '</div>' +
       '<div class="fd-tm">' + esc(fdWhen(p)) + '</div></div>' + (p.bd ? '<span class="fd-fz">' + esc(p.bd) + '</span>' : '') + '</div>' +
       (p.ti ? '<div class="fd-ftt">' + esc(p.ti) + '</div>' : '') +
       (p.tx ? '<div class="fd-tx' + (full ? '' : ' clamp') + '">' + fdRich(pid, p.tx) + '</div>' : '') +
       (p.img ? fdFanImg(pid, p, nm, full) : '') + fdTags(pid, p);
     if (!full && p.cm.length) {
-      h += '<div class="fd-fcm">' + p.cm.slice(0, 2).map(function (c) { return '<p><b>' + esc(fdAu(pid, c)) + '</b>' + esc(fdOneLine(c.tx, 60)) + '</p>'; }).join('') +
+      h += '<div class="fd-fcm">' + p.cm.slice(0, 2).map(function (c) { return '<p><b' + fdUserAttr(pid, c.au, c.me) + '>' + esc(fdAu(pid, c)) + '</b>' + esc(fdOneLine(c.tx, 60)) + '</p>'; }).join('') +
         (fdCmN(p) > 2 ? '<p class="more">共 ' + fdNum(fdCmN(p)) + ' 条评论 ›</p>' : '') + '</div>';
     }
     return h + '<div class="fd-ft"><span data-fd="share" data-id="' + esc(p.id) + '">' + FD_IC.rp + '<em>转发</em></span><span' + (full ? ' data-fd="focus"' : '') + '>' + FD_IC.cm + '<em>' + fdNum(fdCmN(p)) + '</em></span>' + fdLikeBtn(p) + '</div></div>';
@@ -9712,7 +9755,7 @@
     if (!p.cm.length) return '';
     return '<div class="fd-card fd-cms"><div class="fd-ch">评论 ' + fdNum(fdCmN(p)) + (p.cn ? '<span>按热度</span>' : '') + '</div>' + p.cm.map(function (c) {
       var op = c.me ? p.me : (!p.me && c.au === p.au), nm = fdAu(pid, c), self = fdFanSelf(c);
-      return '<div class="fd-cm' + (self ? ' self' : '') + '">' + fdAv(c.au, c.me, 'sm', pid) + '<div class="fd-cb"><div class="fd-cn">' + esc(nm) +
+      return '<div class="fd-cm' + (self ? ' self' : '') + '">' + fdAv(c.au, c.me, 'sm', pid) + '<div class="fd-cb"><div class="fd-cn"' + fdUserAttr(pid, c.au, c.me) + '>' + esc(nm) +
         (op ? '<span class="fd-op">楼主</span>' : '') + fdFanBadge(nm, self) + '</div>' +
         '<div class="fd-ct">' + fdRich(pid, c.tx) + '</div><div class="fd-tm">' + esc(fdWhen(c)) + (c.wait ? ' · 等回复' : '') + '</div></div></div>';
     }).join('') + '</div>';
@@ -9863,6 +9906,13 @@
   }
 
   // ─── 点击：整屏一个监听，看 data-fd ───
+  function fdVisit(pid, screen, key) {
+    if (currentScreen === screen && currentChatId === key) return;
+    var w = $('fd-wrap'), top = w ? w.scrollTop : 0;
+    if (currentScreen === 'feed') FD_SCROLL[pid] = top;
+    else FD_FROM.push({ screen: currentScreen, key: currentChatId, top: top });
+    showScreen(screen, key);
+  }
   function fdAct(pid, postId, act, id, el) {
     if (act === 'desk') showScreen('desk');
     else if (act === 'home') showScreen('home');                        // 朋友圈：‹ 回聊天 app 的会话列表
@@ -9872,17 +9922,34 @@
     else if (act === 'msend') mmSend(pid);
     else if (act === 'mretry') fdRetry(pid, id);
     else if (act === 'feed') showScreen('feed', pid);
+    else if (act === 'back') {
+      var from = FD_FROM.pop();
+      if (from) { FD_KEEP = from.top; showScreen(from.screen, from.key); }
+      else showScreen('feed', pid);
+    }
+    else if (act === 'user' || act === 'chat' || act === 'recent') {
+      var name = el.getAttribute('data-u');
+      if (!name || !FEED_APPS[pid] || FEED_APPS[pid].circle) return;
+      if (act === 'user') fdVisit(pid, 'feeduser', pid + ':' + encodeURIComponent(name));
+      else if (act === 'recent') fdUserPosts(pid, name);
+      else if (name !== userName()) {
+        var c = contactByName(name) || ensureDynContact(name);
+        if (c) showScreen('chat', c.id);
+      }
+    }
     else if (act === 'new') showScreen('feednew', pid);
     else if (act === 'me') showScreen('feedme', pid);                  // 12-03：我的名片
     else if (act === 'me-av') fdMeMode(pid, el);
     else if (act === 'me-save') fdMeSave(pid);
     else if (act === 'me-saveall') fdMeSave(pid, true);
     else if (act === 'refresh') fdRefresh(pid);
+    else if (act === 'search') { var q = $('fd-q'); if (q) fdRefresh(pid, q.value); }
+    else if (act === 'hotq') fdRefresh(pid, el.getAttribute('data-q') || '');
     else if (act === 'sign') fdFanSign(pid);                            // 12-05 超话：签到 / 分区 / 被粉的人
     else if (act === 'tab') { FD_FANTAB = id; fdRedraw(); }
     else if (act === 'idol') { FD_IDOLPICK = !FD_IDOLPICK; fdRedraw(); }
     else if (act === 'idolset') fdFanSetIdol(pid, id);
-    else if (act === 'open') { var w = $('fd-wrap'); if (w) FD_SCROLL[pid] = w.scrollTop; showScreen('feedpost', pid + ':' + id); }
+    else if (act === 'open') fdVisit(pid, 'feedpost', pid + ':' + id);
     else if (pid === 'forum' && act === 'forum-arm') faMark(id);
     else if (pid === 'forum' && act === 'forum-undo') faUndo();
     else if (act === 'like') fdLike(pid, id);
@@ -9924,9 +9991,10 @@
     FD_KEEP = null;
   }
 
-  // ══════ 三个屏：列表 feed(pid) / 帖子 feedpost('pid:帖子id') / 发帖 feednew(pid) ══════
+  // ══════ 列表 / 主页 / 帖子 / 发帖 / 名片 ══════
   registerScreen('feed', function (pid) {
     var a = FEED_APPS[pid]; if (!a) { showScreen('desk'); return; }
+    FD_FROM = [];
     if (!(body() && body().querySelector('.fd-app'))) setTimeout(function () { fdAutoKick(pid); }, 600);   // 从别处打开（不是原地重画）：上次没冲完 / 出错停下的接着冲（12-11）
     if (a.circle) { mmScreen(pid); return; }                           // 朋友圈：自己那一套样子
     var f = fdData(pid), busy = !!(FD_JOB && FD_JOB.key === pid), fail = FD_FAIL[pid];
@@ -9935,7 +10003,10 @@
         '<div class="tk-gear fd-nb' + (busy ? ' on' : '') + '" data-fd="refresh" title="刷新">↻</div>') +
       '<div class="fd-wrap" id="' + NS + '-fd-wrap">';
     if (pid === 'fan') h += fdFanTop(pid);
-    if (busy) h += fdState('正在刷新' + a.name + '…', 'busy');
+    var topic = busy && FD_JOB.ep === FD_EPOCH && FD_JOB.topic, disabled = busy ? ' disabled' : '';
+    h += '<div class="fd-search">' + FD_IC.search + '<input id="' + NS + '-fd-q" placeholder="搜一搜：想看大家聊什么" autocomplete="off" enterkeyhint="search" value="' + esc(topic || '') + '"' + disabled + '>' +
+      '<button type="button" data-fd="search"' + disabled + '>搜</button></div>';
+    if (busy) h += fdState(topic ? '正在搜「' + topic + '」…' : '正在刷新' + a.name + '…', 'busy');
     else if (fail) h += fdState(fail, 'bad', 'retry', '再试一次');
     if (a.hot && f.hot.length) h += fdHotHtml(f.hot);
     var ps = pid === 'fan' && FD_FANTAB ? f.posts.filter(function (p) { return p.bd === FD_FANTAB; }) : f.posts;
@@ -9945,7 +10016,30 @@
     h += '</div></div>';
     body().innerHTML = h;
     fdBind(pid, '');
+    var q = $('fd-q');
+    if (q) q.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); fdRefresh(pid, q.value); }
+    });
     fdPlaceScroll(pid, pid);
+  });
+
+  registerScreen('feeduser', function (key) {
+    var k = String(key || ''), cut = k.indexOf(':'), pid = k.slice(0, cut), a = FEED_APPS[pid], name = '';
+    if (cut < 1 || !a) { showScreen('desk'); return; }
+    try { name = decodeURIComponent(k.slice(cut + 1)); } catch (e) {}
+    if (!name || a.circle || !FD_LIST[pid]) { showScreen('feed', pid); return; }
+    var c = contactByName(name), jobKey = 'user:' + pid + ':' + name, busy = FD_JOB && FD_JOB.key === jobKey;
+    var posts = fdData(pid).posts.filter(function (p) { return !p.me && p.au === name; });
+    var h = '<div class="' + fdAppCls(pid) + '">' + fdNav('TA的主页', FD_FROM.length ? 'back' : 'feed') + '<div class="fd-wrap" id="' + NS + '-fd-wrap">' +
+      '<div class="fd-card fd-user"><div class="fd-hd">' + fdAv(name, false, 'lg', pid) + '<div class="fd-who"><div class="fd-nm">' + esc(name) + '</div>' +
+      (c && c.relation ? '<div class="fd-rel">' + esc(c.relation) + '</div>' : '') + '<div class="fd-tm">在' + esc(a.name) + '的主页</div></div></div>' +
+      '<div class="fd-user-btns">' + (name === userName() ? '' : '<button class="fd-btn pri" data-fd="chat" data-u="' + esc(name) + '">私聊</button>') +
+      '<button class="fd-btn" data-fd="recent" data-u="' + esc(name) + '"' + (busy ? ' disabled' : '') + '>' + (busy ? '正在翻 TA 的主页…' : '看看 TA 最近发的') + '</button></div></div>';
+    if (FD_FAIL[jobKey]) h += fdState(FD_FAIL[jobKey], 'bad');
+    h += posts.length ? FD_LIST[pid](pid, posts) : fdState('TA 在这里还没发过东西。点「看看 TA 最近发的」翻一翻。', 'wait');
+    body().innerHTML = h + '</div></div>';
+    fdBind(pid, '');
+    fdPlaceScroll(jobKey, '');
   });
 
   registerScreen('feedpost', function (key) {
@@ -9954,7 +10048,7 @@
     if (a.circle) { showScreen('feed', pid); return; }                 // 朋友圈没有详情页
     var p = fdFind(pid, postId); if (!p) { showScreen('feed', pid); return; }
     var busy = !!(FD_JOB && FD_JOB.key === k), fail = FD_FAIL[k], waitCm = fdWaitCm(p);
-    var h = '<div class="fd-app fd-' + pid + '">' + fdNav(a.detail, 'feed') + '<div class="fd-wrap" id="' + NS + '-fd-wrap">' + FD_VIEW[pid](pid, p);
+    var h = '<div class="fd-app fd-' + pid + '">' + fdNav(a.detail, FD_FROM.length ? 'back' : 'feed') + '<div class="fd-wrap" id="' + NS + '-fd-wrap">' + FD_VIEW[pid](pid, p);
     if (busy) h += fdState(FD_JOB.what === 'react' ? '大家正在赶来' + a.cmWord + '…' : '正在等回复…', 'busy');
     else if (fail) h += fdState(fail, 'bad', 'retry', '再试一次');
     else if (p.wait) h += fdState('还没有人' + a.cmWord + '。', 'wait', 'retry', '叫大家来看看');
@@ -10081,11 +10175,25 @@
     '@keyframes ' + NS + '-fdspin{to{transform:rotate(360deg)}}',
     // 状态条：忙 / 没成 / 在等
     P + ' .fd-state{display:flex;align-items:center;gap:9px;padding:9px 12px;border-radius:12px;background:var(--paper);font-size:12px;line-height:1.45;color:var(--ink2);border:1px solid rgba(120,80,40,.10)}',
-    P + ' .fd-state span{flex:1;min-width:0}',
+    P + ' .fd-state span{flex:1;min-width:0;overflow-wrap:anywhere}',
     P + ' .fd-state.bad{color:#b5424f;background:rgba(255,244,244,.94);border-color:rgba(181,66,79,.22)}',
     P + ' .fd-spin{width:14px;height:14px;flex:none;border-radius:50%;border:2px solid rgba(0,0,0,.10);border-top-color:var(--fd-acc);animation:' + NS + '-fdspin .8s linear infinite}',
     P + ' .fd-btn{flex:none;height:28px;padding:0 12px;border-radius:14px;border:0;background:var(--fd-acc);color:#fff;font-size:12px;font-family:inherit;cursor:pointer;white-space:nowrap}',
     P + ' .fd-btn:active{transform:scale(.97)}',
+    // 搜一搜 / TA 的主页
+    P + ' .fd-search{display:flex;align-items:center;gap:6px;padding:0 4px 0 11px;height:34px;border:1px solid var(--line);border-radius:18px;background:var(--paper);color:var(--ink3)}',
+    P + ' .fd-search:focus-within{border-color:var(--fd-acc)}',
+    P + ' .fd-search input{flex:1;min-width:0;padding:0;border:0;outline:none;background:transparent;color:var(--ink);font:inherit;font-size:12px}',
+    P + ' .fd-search input::placeholder{color:var(--ink3)}',
+    P + ' .fd-search button{flex:none;border:0;border-left:1px solid var(--line);padding:2px 12px;background:transparent;color:var(--fd-acc);font:inherit;font-size:13px;cursor:pointer}',
+    P + ' [data-fd="user"],' + P + ' .fd-hr{cursor:pointer}',
+    P + ' .fd-av.lg{width:56px;height:56px;font-size:22px}',
+    P + ' .fd-user .fd-nm{font-size:16px;white-space:normal;overflow-wrap:anywhere}',
+    P + ' .fd-rel{font-size:12px;color:var(--ink2);margin:3px 0;overflow-wrap:anywhere}',
+    P + ' .fd-user-btns{display:flex;gap:8px;margin-top:12px}',
+    P + ' .fd-user-btns .fd-btn{flex:1 1 auto;min-width:0;height:auto;min-height:30px;padding:5px 8px;white-space:normal}',
+    P + ' .fd-user-btns .fd-btn:not(.pri){border:1px solid var(--line);background:var(--paper);color:var(--ink)}',
+    P + ' .fd-user-btns button:disabled,' + P + ' .fd-search button:disabled{opacity:.6;cursor:default}',
     P + ' .fd-empty{display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;padding:22px 16px}',
     P + ' .fd-empty i{width:48px;height:48px;border-radius:14px;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,.18)}',
     P + ' .fd-empty b{font-size:14px;color:var(--ink)}',
