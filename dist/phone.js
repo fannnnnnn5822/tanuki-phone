@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.27.0';
+  var VERSION = '1.28.0';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -13693,12 +13693,12 @@
   //  · 原样搬的（index.html）：九种模式的包络（MODES）、五个阶段（STAGES）、累积公式、满值锁（hi）与「临界」「冲刺」按阶段解锁、
   //    冲刺后减速（applyDashSlow）、贴上 / 拿起（setHold）、限时、生成期间冻结剧情时间、频率换算 hzOf、手机马达（HAP）、声波模拟（AUD）、
   //    设备页的样子（作用对象三档、圆环、波形、阶段条、模式网格、滑杆、芯片、酒红的「TA 拿着遥控器」、请求停下、电源区），
-  //    装置形态六种（DEV）、单模式手感（MODE_FEEL）、世界书里那几段写法（④⑤⑦⑧⑨⑪ 和男性 / 忍耐版），
+  //    装置形态七种（DEV）、单模式手感（MODE_FEEL）、世界书里那几段写法（④⑤⑦⑧⑨⑪ 和男性 / 忍耐版），
   //    「TA 拿着遥控器」那一档的决策格式和求停规则（decidePrompt / applyToyDirective / settleBeg）。
   //  · 界面主题（2.1.0 c36aebc → 2.2.0 bb19ece → 2.2.1 c7b2b1e，只管样子，不碰累积、模式和给正文的那一段）：
   //    - 顶栏 ⚙ 左边一颗主题键，点开是他 2.2.0 的弹出菜单（不占纵向地方）：奶白微震（默认；里面一条 ☀ 奶白 / ☾ 黑夜）、拟声词、简约。设备页和设置页都有，一点就换，换完菜单收起。
   //      点外面 / 按 Esc 收起；整屏重画（来回复、切档）时也收起。
-  //    - 奶白微震 / 黑夜：圆环换成「真机」——照装置形态画的六种装置（他的 TH_DEV_SVGS，奶白下换成樱粉配色），开着时跟着频率发颤、发烫变色、一圈圈往外的涟漪，
+  //    - 奶白微震 / 黑夜：圆环换成「真机」——照装置形态画的七种装置（他的 TH_DEV_SVGS，奶白下换成樱粉配色），开着时跟着频率发颤、发烫变色、一圈圈往外的涟漪，
   //      下面大字读数 +「贴式 · 8.2 Hz 发烫微颤」。黑夜 = 他 2.1.0 的「微震台」（深色底），2.2.0 起归到奶白微震下面当黑夜模式。奶白是整页糖果粉白浅色（设置页一起换）。
   //    - 拟声词：搏动的水晶心 + 漫画集中线 + 他画的 15 张日系拟声贴图（webp 原样内嵌，TY_SFX_IMG）+「理智残量 / 快感蓄积」两条；到顶时整屏一闪、连弹三张贴图。
   //    - 简约 = 原来那只圆环。波形按主题换画法（简约照旧；别的是平滑丝缎波 + 波峰光点，拟声词往上飘小心心）。
@@ -13722,7 +13722,7 @@
   //    从聊天记录猜候选人名、自更新、悬浮球、全屏 / 窗口、反应流页。
   //  · 存哪：这一局（作用对象、谁、装置形态、身体、档位、累积…）在聊天变量 phoneData().toy；
   //    口味（露骨描写、TA 乖乖停手、冻结、推荐频率、按键震动、跟随震动、声波）和界面主题在浏览器本地 tanuki_phone_toy，所有卡通用，不进卡、不进聊天。
-  //  · 定时器：装置关着时什么都不跑（例外：点一下 / 摸一下装置的那圈涟漪和发烫，rAF 跑不到一秒、播完就停）；开着时物理 4 Hz（setInterval），
+  //  · 定时器：装置关着时只留真玩具连接的心跳和看门狗、点按涟漪的短动画；开着时物理 4 Hz（setInterval），
   //    只有这个 app 的屏幕亮着时才用 rAF 画（≤30 帧，主题动画也在这一帧里画）。拟声词的集中线只在开着时转（CSS），贴图是一次性的 CSS 动画，播完自己删。
   //    离开这个屏幕 → rAF 自己停；停机 / 换聊天（CHAT_CHANGED）/ 脚本卸载（pagehide、unload）/ 被新实例接管（单例租约换人）→ 全停，涟漪清掉，声音上下文关掉。
   // ══════════════════════════════════════
@@ -13777,8 +13777,8 @@
     edge: '一直顶在高位再整块撤走，瞬间的落空感最难熬。',
     rush: '无铺垫直冲顶点的爆发式拉满，到顶后切回温和模式并大幅放慢后续累积。'
   };
-  var TY_DEV_ORDER = ['patch', 'insert', 'suck', 'plug', 'clamp', 'ring'];
-  var TY_DEV = {
+  var TY_DEV_ORDER = ['patch', 'insert', 'suck', 'plug', 'clamp', 'ring', 'cup'];
+  var TY_SHAPES = {
     patch: { name: '贴式', note: '贴着皮肤，几乎无声，外人看不出来。默认这一种。',
       desc: '__WEARER__身上戴着一枚小巧的遥控震动装置，贴着皮肤、几乎无声，只有__WEARER__自己感觉得到，外人看不出来。',
       feel: ['装置贴在皮肤外面，震感从贴着的那一小块往外漫：强度低时只有表面发麻，强度上去才一路酸到小腹深处、腿根。', '它不在体内，没有"顶到"这回事；身体的反应是想躲又躲不开——并腿、挪重心，反而把它压得更实。'],
@@ -13802,9 +13802,13 @@
     ring: { name: '震动环', note: '男性向，套在根部。一般配合「男性身体」。',
       desc: '__WEARER__根部套着一枚小巧的遥控震动环，藏在衣服底下、几乎无声，只有__WEARER__自己感觉得到，外人看不出来。',
       feel: ['重心在根部和会阴：往上沿着整根传，往后沉到尾椎；充血之后环勒得更紧，越有反应越难受，也越明显。', '想调整又不能当着人伸手，只能换坐姿、往前倾、拿东西挡在腿上。'],
-      tip: '套在根部，重心在根部和会阴，充血后勒得更紧；顶点之后照男性身体写不应期。' }
+      tip: '套在根部，重心在根部和会阴，充血后勒得更紧；顶点之后照男性身体写不应期。' },
+    cup: { name: '飞机杯', note: '男性向，整根套在里面；会震的、会收紧的、自己会上下套弄的都算。一般配合「男性身体」。',
+      desc: '__WEARER__整根套在一只遥控飞机杯里，靠震动、收紧和上下套弄工作，几乎无声，只有__WEARER__自己感觉得到。',
+      feel: ['整根被裹着：震感从头部一路传到根部；强度上去时，里面像在一下下收紧、往下捋，不是表面发麻。', '它跟着身体走：想往前顶、想夹腿、想躲开，都被它带着；顶点之后照男性身体写不应期，还开着就只剩酸胀难受。'],
+      tip: '整根套在里面，从头部传到根部，强度上去像一下下收紧往下捋；顶点之后照男性身体写不应期。' }
   };
-  function tyDev() { return Object.prototype.hasOwnProperty.call(TY_DEV, TY.dev) ? TY_DEV[TY.dev] : TY_DEV.patch; }
+  function tyDev() { return Object.prototype.hasOwnProperty.call(TY_SHAPES, TY.dev) ? TY_SHAPES[TY.dev] : TY_SHAPES.patch; }
   // ④ 强度档位 × 身体反应：f 女 / m 男 / pf、pm 忍耐（露骨描写关掉时）。综合强度与阶段，取更高一档
   var TY_TIER_NAME = ['轻', '中', '重', '极限'];
   var TY_TIERS = {
@@ -13855,17 +13859,23 @@
   // 主题动画的瞬态（他的 TH_FX）：rub 摸出来的热度、peak 到顶的闪光、waves 装置涟漪、floats 拟声词波形上飘的小心；都按真实时间衰减
   var TYFX = { rub: 0, pressed: false, peak: 0, lastTs: 0, lastSfx: 0, lastWave: 0, lastRubSfx: 0, waves: [], floats: [], cvs: {} };
   // 口味：浏览器本地，所有卡通用
-  var TY_PREF_DEF = { explicit: true, begDocile: true, freezeOnGen: true, recFreq: true, hapticTap: true, hapticFollow: false, audio: false };
+  var TY_PREF_DEF = { explicit: true, begDocile: true, freezeOnGen: true, recFreq: true, hapticTap: true, hapticFollow: false, audio: false, real: false };
+  function tyRealUrl(s) {
+    if (typeof s !== 'string' || !/^wss?:\/\/[^\s/?#]+[^\s#]*$/i.test(s)) return false;
+    try { var u = new URL(s); return !!u.hostname && !u.username && !u.password; } catch (e) { return false; }
+  }
   // 界面主题（他 2.2.1）：theme = pink（奶白微震）/ sfx（拟声词）/ minimal（简约），night = 奶白微震的黑夜模式；
   // themeV = 2 = 玩家在这一版以后亲手选过。没有这个标记的旧存档（以前只存了口味）一律奶白微震——他 2.2.1 修的就是旧存档把新默认盖掉
   var TY_THEME_KEYS = ['pink', 'sfx', 'minimal'];
   var TY_LOOK_NAMES = { pink: '奶白微震', device: '奶白微震 · 黑夜', sfx: '拟声词', minimal: '简约' };
   function tyPrefs() {
-    var r = Object.assign({}, TY_PREF_DEF, { theme: 'pink', night: false, themeV: 0 });
+    var r = Object.assign({}, TY_PREF_DEF, { realCap: 60, realUrl: 'ws://127.0.0.1:12345', theme: 'pink', night: false, themeV: 0 });
     try {
       var o = JSON.parse(VIEW.localStorage.getItem(TY_PREF_KEY) || 'null');
       if (o && typeof o === 'object') {
         Object.keys(TY_PREF_DEF).forEach(function (k) { if (typeof o[k] === 'boolean') r[k] = o[k]; });
+        if (typeof o.realCap === 'number' && o.realCap >= 5 && o.realCap <= 100) r.realCap = o.realCap;
+        if (tyRealUrl(o.realUrl)) r.realUrl = o.realUrl;
         if (o.themeV === 2) {
           var t = o.theme === 'hud' || o.theme === 'hypno' || o.theme === 'device' ? 'pink' : o.theme;   // 他拿掉的失控HUD → 奶白微震；device 是黑夜
           if (TY_THEME_KEYS.indexOf(t) !== -1) { r.theme = t; r.night = o.night === true || o.theme === 'device'; r.themeV = 2; }
@@ -13921,7 +13931,7 @@
       n.target = r.target === 'char' || r.target === 'user' ? r.target : 'self';
       n.holder = str(r.holder, 40);
       n.here = r.here === 'with' ? 'with' : 'away';
-      n.dev = Object.prototype.hasOwnProperty.call(TY_DEV, r.dev) ? r.dev : 'patch';
+      n.dev = Object.prototype.hasOwnProperty.call(TY_SHAPES, r.dev) ? r.dev : 'patch';
       n.body = r.body === 'male' ? 'male' : 'female';
       n.mode = tyModeExists(r.mode) ? r.mode : 'wave';
       n.prevMode = tyModeExists(r.prevMode) && r.prevMode !== 'rush' ? r.prevMode : 'wave';
@@ -13996,6 +14006,238 @@
     close: function () { var c = this.ctx; this.ctx = this.osc = this.gain = this.lfo = null; if (c) { try { c.close(); } catch (e) {} } }   // 原版不关，换聊天会攒一堆
   };
 
+  // 真玩具：只在手动连接后工作，急停独立于剧情和聊天。
+  var TY_DEV = (function () {
+    var d = { state: 'idle', devices: [], paused: false, value: 0, playing: null };
+    var ws = null, seq = 0, ping = 0, watch = 0, zero = 0;
+    var samples = [], since = 0, fed = 0, sent = 0, wearing = false, lastMotion = -Infinity;
+    function log(err) { console.log('[狸猫机·TOY·LINK] 真玩具：', err); }
+    // 后台恢复时，物理循环可能比看门狗先醒。
+    function checkFeed(now) {
+      if ((d.value > 0 || d.playing) && now - fed >= 2500) { d.stop(); since = null; }
+    }
+    function send(key, payload) {
+      if (!ws || ws.readyState !== 1) return false;
+      var msg = {};
+      msg[key] = Object.assign({ Id: ++seq }, payload);
+      try { ws.send(JSON.stringify([msg])); return true; }
+      catch (e) { log(e); finish('failed'); return false; }
+    }
+    function endPlay(done) {
+      var run = d.playing;
+      if (!run) return;
+      clearTimeout(run.timer); d.playing = null;
+      run.resolve(!!done);
+    }
+    function clearStroke(dev) {
+      clearTimeout(dev.timer); dev.timer = 0;
+    }
+    function resetOutput(done) {
+      clearTimeout(zero); zero = 0; samples = [];
+      d.devices.forEach(function (dev) { clearStroke(dev); dev.until = 0; dev.back = false; });
+      if (d.value > 0) lastMotion = Date.now();
+      d.value = 0; endPlay(done);
+    }
+    function finish(state) {
+      var old = ws;
+      ws = null;
+      clearInterval(ping); clearInterval(watch); resetOutput();
+      ping = watch = 0;
+      d.state = state; d.devices = [];
+      if (old && old.readyState < 2) { try { old.close(); } catch (e) { log(e); } }
+      if (!tyLeaseLost()) tyRealPaint();
+    }
+    d.stop = function (close, done) {
+      if (!ws) return;
+      var playing = d.playing;
+      resetOutput(done);
+      if (d.state === 'ready') send('StopAllDevices');
+      if (close) finish('idle');
+      else if (playing) { d.ramp(); tyRealPaint(); }
+      else tyRealValue();
+    };
+    d.ramp = function () {
+      if (!TYP.real || d.state !== 'ready') return;
+      since = Date.now(); samples = [];
+      wearing = TY.target === 'self' || TY.target === 'user';
+    };
+    d.pause = function () {
+      if (!TYP.real || d.state !== 'ready') return;
+      d.paused = !d.paused;
+      if (d.paused) d.stop(); else d.ramp();
+      tyRealPaint();
+    };
+    function remove(index) {
+      d.devices = d.devices.filter(function (dev) {
+        if (dev.index !== index) return true;
+        clearStroke(dev); return false;
+      });
+    }
+    function add(raw) {
+      if (!raw || typeof raw.DeviceIndex !== 'number' || raw.DeviceIndex < 0 || raw.DeviceIndex % 1 !== 0) return;
+      var m = raw.DeviceMessages || {}, name = raw.DeviceDisplayName, index = raw.DeviceIndex;
+      if (typeof name !== 'string' || !name.trim()) name = raw.DeviceName;
+      var dev = { index: index, name: typeof name === 'string' && name.trim() || '设备 ' + index, scalars: [], rotations: [], vectors: [], can: [], until: 0 };
+      if (Array.isArray(m.ScalarCmd)) m.ScalarCmd.forEach(function (f, i) {
+        if (f && (f.ActuatorType === 'Vibrate' || f.ActuatorType === 'Oscillate')) dev.scalars.push({ Index: i, ActuatorType: f.ActuatorType });
+      });
+      if (Array.isArray(m.RotateCmd)) m.RotateCmd.forEach(function (f, i) {
+        if (f && typeof f === 'object' && !Array.isArray(f)) dev.rotations.push({ Index: i, Clockwise: true });
+      });
+      if (Array.isArray(m.LinearCmd)) m.LinearCmd.forEach(function (f, i) {
+        if (f && typeof f === 'object' && !Array.isArray(f)) dev.vectors.push({ Index: i });
+      });
+      if (dev.scalars.length) dev.can.push('vibrate');
+      if (dev.rotations.length) dev.can.push('rotate');
+      if (dev.vectors.length) dev.can.push('stroke');
+      remove(index); d.devices.push(dev);
+      d.ramp();
+    }
+    function receive(msg) {
+      if (!msg || !ws) return;
+      if (msg.Error) {
+        log(msg.Error);
+        if (d.state === 'connecting') finish('failed');
+        return;
+      }
+      if (d.state === 'connecting') {
+        if (!msg.ServerInfo || msg.ServerInfo.Id !== 1) return;
+        var ms = msg.ServerInfo.MaxPingTime, socket = ws;
+        d.state = 'ready'; sent = -100; d.ramp();
+        if (typeof ms === 'number' && ms > 0 && isFinite(ms)) ping = setInterval(function () { if (ws === socket) send('Ping'); }, ms / 2);
+        send('RequestDeviceList');
+      } else if (msg.DeviceList && Array.isArray(msg.DeviceList.Devices)) {
+        d.devices.forEach(clearStroke); d.devices = []; msg.DeviceList.Devices.forEach(add);
+        send('StartScanning');
+      } else if (msg.DeviceAdded) add(msg.DeviceAdded);
+      else if (msg.DeviceRemoved) remove(msg.DeviceRemoved.DeviceIndex);
+      else return;   // Ok、ScanningFinished 不改变设备
+      if (!d.devices.some(function (dev) { return dev.can.length; })) resetOutput();
+      else if (d.value > 0) d.devices.forEach(stroke);
+      tyRealPaint();
+    }
+    d.info = function () {
+      var toys = d.devices.filter(function (dev) { return dev.can.length; }).map(function (dev) {
+        return { name: dev.name, can: dev.can.slice() };
+      });
+      return { on: !!(TYP.real && d.state === 'ready' && ws.readyState === 1 && toys.length), toys: toys, paused: d.paused, playing: !!d.playing };
+    };
+    d.connect = function () {
+      if (!TYP.real || ws || tyLeaseLost()) return;
+      var socket;
+      try { socket = new VIEW.WebSocket(TYP.realUrl); } catch (e) { log(e); finish('failed'); return; }
+      ws = socket; seq = 0; d.state = 'connecting'; tyRealPaint();
+      socket.onopen = function () {
+        if (ws === socket) send('RequestServerInfo', { ClientName: TY_APP, MessageVersion: 3 });
+      };
+      socket.onmessage = function (ev) {
+        if (ws !== socket) return;
+        var list;
+        try { list = JSON.parse(ev.data); } catch (e) { log(e); return; }
+        if (Array.isArray(list)) list.forEach(receive);
+      };
+      socket.onerror = function () { if (ws === socket) finish('failed'); };
+      socket.onclose = function () { if (ws === socket) finish(d.state === 'ready' ? 'closed' : 'failed'); };
+      watch = setInterval(function () {
+        if (ws !== socket) return;
+        if (tyLeaseLost()) { tyTeardown(true); return; }
+        checkFeed(Date.now());
+      }, 1000);
+    };
+    // 每台各走各的半程。过零不折返，重新有值也得等这半程走完。
+    function stroke(dev) {
+      if (!dev.vectors.length || dev.timer || !d.value) return;
+      var now = Date.now(), wait = dev.until - now;
+      if (!TYP.real || tyLeaseLost()) { d.stop(true); return; }
+      checkFeed(now);
+      var v = d.playing ? playLevel(d.playing, now) : Math.min(d.value, TYP.realCap / 100);
+      if (!v) return;
+      if (wait <= 0) {
+        wait = Math.round(1500 - 1100 * v);
+        dev.vectors.forEach(function (vec) { vec.Duration = wait; vec.Position = dev.back ? 0 : 0.3 + 0.7 * v; });
+        if (!send('LinearCmd', { DeviceIndex: dev.index, Vectors: dev.vectors })) return;
+        dev.back = !dev.back; dev.until = now + wait;
+      }
+      dev.timer = setTimeout(function () { dev.timer = 0; stroke(dev); }, wait);
+    }
+    function write(v) {
+      var active = false;
+      for (var i = 0; i < d.devices.length; i++) {
+        var dev = d.devices[i];
+        if (dev.scalars.length) {
+          dev.scalars.forEach(function (s) { s.Scalar = v; });
+          if (!send('ScalarCmd', { DeviceIndex: dev.index, Scalars: dev.scalars })) return;
+          active = true;
+        }
+        if (dev.rotations.length) {
+          dev.rotations.forEach(function (r) { r.Speed = v; });
+          if (!send('RotateCmd', { DeviceIndex: dev.index, Rotations: dev.rotations })) return;
+          active = true;
+        }
+        if (dev.vectors.length) active = true;
+      }
+      if (!active) return;
+      sent = Date.now();
+      if (d.value > 0 && !v) lastMotion = sent;
+      d.value = v; d.devices.forEach(v ? stroke : clearStroke); tyRealValue();
+    }
+    // 卡里的 app 按实时时间走，后台醒来不补放错过的段。
+    function playLevel(run, now) {
+      while (now >= run.until) {
+        if (run.index === run.steps.length - 1) return null;
+        run.until += run.steps[++run.index].ms;
+      }
+      // 第一拍取前 100 毫秒的平均值，最短的一段也有输出。
+      var ramp = run.cold ? tyClamp((now - run.start) / 1000, 0.05, 1) : 1;
+      return run.steps[run.index].level * (TYP.realCap / 100) * ramp;
+    }
+    function playTick() {
+      if (!TYP.real || tyLeaseLost()) { d.stop(true); return; }
+      var now = Date.now();
+      checkFeed(now);
+      var run = d.playing;
+      if (!run) return;
+      fed = now;
+      var v = playLevel(run, now), wait = 100 - (now - sent);
+      if (v === null) { d.stop(false, true); return; }
+      if (wait <= 0 && v !== d.value) write(v);
+      if (d.playing) run.timer = setTimeout(playTick, Math.min(wait > 0 ? wait : 100, run.until - now));
+    }
+    d.play = function (steps, owner) {
+      return new Promise(function (resolve) {
+        var now = Date.now();
+        checkFeed(now); endPlay(false);
+        clearTimeout(zero); zero = 0;
+        d.playing = { owner: owner, steps: steps, resolve: resolve, start: now, cold: !d.value && now - lastMotion >= 10000,
+          index: 0, until: now + steps[0].ms };
+        fed = now; playTick(); tyRealPaint();
+      });
+    };
+    d.stopPlay = function (owner) {
+      if (d.playing && d.playing.owner === owner) d.stop();
+    };
+    d.fire = function (env, hz) {
+      if (!TYP.real || d.state !== 'ready' || d.paused || d.playing) return;
+      if (tyLeaseLost()) { d.stop(true); return; }
+      var now = Date.now(), player = TY.target === 'self' || TY.target === 'user';
+      checkFeed(now);
+      if (player !== wearing || since === null) d.ramp();
+      fed = now;
+      if (!player) { if (d.value > 0) d.stop(); return; }
+      samples.push({ at: now, v: env });
+      while (samples[0].at <= now - 400) samples.shift();
+      if (zero) return;
+      if (hz > 3) env = samples.reduce(function (sum, s) { return sum + s.v; }, 0) / samples.length;
+      var cap = TYP.realCap / 100, v = tyClamp(env * cap * tyClamp((now - since) / 3000, 0, 1), 0, cap);
+      if (v === d.value || (v > 0 && d.value <= cap && Math.abs(v - d.value) < 0.02)) return;
+      // 节流期间的过零也要送到，急停则直接走全停。
+      var wait = 100 - (now - sent);
+      if (wait <= 0) write(v);
+      else if (!v) zero = setTimeout(function () { zero = 0; write(0); }, wait);
+    };
+    return d;
+  })();
+
   // ─── 物理（原样搬：累积 / 阶段 / 满值锁 / 冲刺 / 限时 / 生成期间冻结）───
   function tyPushAro(d) {
     if (!TY.hold || d <= 0) return;                    // 拿起来了：不涨
@@ -14046,7 +14288,7 @@
       if (TY.aro >= 99.5 && !TY.hi) {
         TY.aro = 100; TY.stage = 5;
         tyEnterHi();
-        if (m.oneShot) { TY_HAP.fire(TY.env, tyHz()); tyDashDone(); return; }
+        if (m.oneShot) { if (TYP.real) TY_DEV.fire(TY.env, tyHz()); TY_HAP.fire(TY.env, tyHz()); tyDashDone(); return; }
         TY_HAP.burst();
         tyThPeak();
         TY.peak++;
@@ -14056,6 +14298,7 @@
       if (TY.hi && TY.aro < 99) TY.hi = false;
       if (TY.limit > 0 && TY.t >= TY.limit * 60) { tyStop('限时结束'); return; }
     }
+    if (TYP.real) TY_DEV.fire(TY.env, tyHz());
     if (DOC.hidden) { TY_HAP.kill(); TY_AUD.update(0, tyHz()); return; }
     TY_HAP.fire(TY.env, tyHz());
     TY_AUD.update(TY.env, tyHz());
@@ -14068,10 +14311,13 @@
     if (TY.on && now - _ty.saveAt > 10000) { _ty.saveAt = now; tySave(); }
   }
   // 单例租约换人了（同一页面里另一份狸猫机接管）：这一份的装置全停
-  function tyLeaseLost() { try { return typeof cleanup === 'function' && VIEW.__tanukiPhoneLease && VIEW.__tanukiPhoneLease !== cleanup; } catch (e) { return false; } }
+  function tyLeaseLost() {
+    if (TYP.real && typeof _live === 'boolean' && !_live) return true;
+    try { return typeof cleanup === 'function' && VIEW.__tanukiPhoneLease && VIEW.__tanukiPhoneLease !== cleanup; } catch (e) { return false; }
+  }
   function tyTick() {
     if (!TY.on) { tyHaltLoop(); return; }
-    if (tyLeaseLost() || !tyEnabled()) { tyTeardown(); return; }
+    if (tyLeaseLost() || !tyEnabled()) { tyTeardown(true); return; }
     tyStep();
     if (TY.on && !_ty.raf && tyVisible()) tyWake();
   }
@@ -14094,7 +14340,8 @@
     if (_ty.raf) { try { VIEW.cancelAnimationFrame(_ty.raf); } catch (e) {} _ty.raf = 0; }
     _ty.lastPhys = 0;
   }
-  function tyHalt() {
+  function tyHalt(close) {
+    TY_DEV.stop(close);
     tyFxReset();
     tyHaltLoop();
     clearTimeout(_ty.injT); _ty.injT = 0; clearTimeout(_ty.slideT); _ty.slideT = 0; clearTimeout(_ty.toastT); _ty.toastT = 0;
@@ -14102,9 +14349,9 @@
     TY.on = false; TY.env = 0;
   }
   // 换聊天 / 卸载 / 被接管：全停、不往（新）聊天里写任何东西，在途的回复作废
-  function tyTeardown() {
+  function tyTeardown(close) {
     _ty.epoch++;
-    tyHalt();
+    tyHalt(close);
     TY_AUD.close();
     TY = tyFresh();
     _ty.busy = ''; _ty.note = null; _ty.strict = false; _ty.dom = null; _ty.hist = []; _ty.genBusy = false; _ty.draft = ''; _ty.thPop = false; TYFX.cvs = {};
@@ -14196,6 +14443,7 @@
   function tyStartSilent() {
     if (TY.on) return false;
     TY.on = true;
+    TY_DEV.ramp();
     TY.beg = 0; TY.t = 0; TY.clock = 0; TY.aro = 0; TY.stage = 1; TY.hi = false; TY.slow = 1; TY.stopReason = '';
     TY.used = true; TY.worn = true; TY.stopFloor = -1;
     _ty.lastPhys = 0; _ty.modeSig = '';
@@ -14218,6 +14466,7 @@
   }
   function tyStop(reason, silent, act) {
     if (!TY.on) return;
+    if (!TY_DEV.playing) TY_DEV.stop();
     TY.on = false;
     TY.stopReason = reason || '手动关闭';
     TY.lastEvent = '装置停止（' + TY.stopReason + '）';
@@ -14586,7 +14835,7 @@
     if (look === 'device') return TY.on ? m + '律动' : '待机静息';
     return 'waveform';
   }
-  // 六种装置图（他的 TH_DEV_SVGS）；奶白下换樱粉 / 魅红配色（TA 拿着遥控器 = 魅红）；渐变 id 加上手机的前缀，免得和酒馆页面里别的撞
+  // 七种装置图（他的 TH_DEV_SVGS）；奶白下换樱粉 / 魅红配色（TA 拿着遥控器 = 魅红）；渐变 id 加上手机的前缀，免得和酒馆页面里别的撞
   function tyDevSvg(look) {
     var svg = TY_DEV_SVGS[TY.dev] || TY_DEV_SVGS.patch, u = TY.target === 'user';
     if (look === 'pink') svg = svg.replace(/#9b3d9d/gi, u ? '#f4729a' : '#ffa0cc').replace(/#(53135e|4e1258)/gi, u ? '#b81f4d' : '#e5488f')
@@ -14808,6 +15057,70 @@
       : (TYP.begDocile || TY.beg >= TY.begNeed) ? '已经求了 ' + TY.beg + ' 次 · TA 该松口了' : '已经求了 ' + TY.beg + ' 次 · TA 还没答应';
     return [t, s];
   }
+  // 连接变化只更新文字和列表，保留正在拖的滑杆、正在改的地址。
+  function tyRealValue() {
+    var el = tyEl('real-value');
+    if (el) el.textContent = '现在 ' + Math.round(TY_DEV.value * 100) + '%';
+  }
+  function tyRealPaint() {
+    var status = tyEl('real-status');
+    if (!status || !TYP.real) return;
+    var state = TY_DEV.state, ready = state === 'ready', list = TY_DEV.devices;
+    var names = list.map(function (dev) { return dev.name; }).join('、');
+    var msg = '先打开 Intiface Central，连好玩具，点 Start Server，再点「连接」。';
+    if (state === 'connecting') msg = '正在连 Intiface Central…';
+    else if (ready) msg = names ? '已连上 · ' + names : '已连上，还没有玩具：在 Intiface Central 里连上玩具，这里会自己出现。';
+    else if (state === 'failed') msg = '连不上 ' + TYP.realUrl + '\nIntiface Central 开着吗？点了 Start Server 吗？\nChrome 问能不能访问本地网络时，点允许。\n苹果的 Safari 连不了本机，换 Chrome 或 Edge。';
+    else if (state === 'closed') msg = '和 Intiface Central 断开了，玩具已经停了。';
+    status.textContent = msg;
+    tyEl('real-link').textContent = ready || state === 'connecting' ? '断开' : '连接';
+    var labels = { vibrate: '震', rotate: '转', stroke: '套弄' };
+    tyEl('real-list').innerHTML = list.map(function (dev) {
+      var can = dev.can.map(function (k) { return labels[k]; }).join('、');
+      return '<div>' + esc(dev.name) + (can ? ' · ' + can : '<small>这台不支持</small>') + '</div>';
+    }).join('');
+    tyEl('real-bar').hidden = !ready;
+    var title = TY_DEV.info().toys.map(function (toy) { return toy.name; }).join('、') || '还没有能动的玩具';
+    tyEl('real-name').textContent = TY_DEV.playing ? '「' + TY_DEV.playing.owner.name + '」在放' : title;   // 屏幕窄：app 在放时只写是谁在放
+    tyEl('real-pause').textContent = TY_DEV.paused ? '继续' : '立刻停';
+    tyEl('real-pause').classList.toggle('danger', !TY_DEV.paused);
+    tyRealValue();
+  }
+  function tyRealMount() {
+    var box = tyEl('real-box');
+    if (!TYP.real) { box.innerHTML = ''; tyEl('real-bar').hidden = true; return; }
+    var id = NS + '-ty-real-';
+    box.innerHTML = '<div class="ty-real-link"><span role="status" id="' + id + 'status"></span><button class="ty-chip on" data-ty="real-link" id="' + id + 'link"></button></div>' +
+      '<label class="ty-ctl"><div class="row"><span>最大强度</span><b id="' + id + 'cap-val">' + TYP.realCap + '%</b></div>' +
+      '<input type="range" id="' + id + 'cap" min="5" max="100" value="' + TYP.realCap + '"></label>' +
+      '<div class="ty-real-list" id="' + id + 'list"></div>' +
+      '<button class="ty-real-url" id="' + id + 'url" title="修改服务器地址">' + esc(TYP.realUrl) + '</button>' +
+      '<input class="ty-real-edit" id="' + id + 'edit" type="url" aria-label="服务器地址" autocomplete="off" spellcheck="false" hidden>' +
+      '<div class="ty-hint">只有你戴着时，真玩具才跟着 TOY·LINK 动。你允许的卡里 app 也能单独让玩具动，随时可按「立刻停」。</div>';
+    var cap = tyEl('real-cap'), url = tyEl('real-url'), edit = tyEl('real-edit');
+    tySliderPaint(cap);
+    cap.addEventListener('input', function () {
+      var v = +cap.value;
+      if (!(v >= 5 && v <= 100)) return;
+      TYP.realCap = v; tyPrefSave(); tySliderPaint(cap);
+      tyEl('real-cap-val').textContent = v + '%';
+    });
+    url.addEventListener('click', function () {
+      url.hidden = true; edit.hidden = false; edit.value = TYP.realUrl; edit.focus(); edit.select();
+    });
+    edit.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); edit.blur(); }
+    });
+    edit.addEventListener('blur', function () {
+      var v = edit.value.trim();
+      if (tyRealUrl(v) && v !== TYP.realUrl) {
+        TYP.realUrl = v; tyPrefSave(); url.textContent = v;
+        if (TY_DEV.state === 'failed') { TY_DEV.state = 'idle'; tyRealPaint(); }
+      }
+      edit.hidden = true; url.hidden = false;
+    });
+    tyRealPaint();
+  }
   function tyRender() {
     tyEnsure();
     var c = tyContact(), X = c ? c.name : '', user = TY.target === 'user', self = TY.target === 'self', busy = !!_ty.busy;
@@ -14822,6 +15135,8 @@
         tyThBtn(look) + '<button class="ty-barbtn" data-ty="set" aria-label="设置" title="设置">⚙</button></header>' + tyThPop(look) +
       '<div class="ty-tgtbar' + (TY.on ? ' locked' : '') + '"><span class="ty-tgt-ind"></span>' +
         tg('char', '你拿着遥控器', '装置在 TA 身上') + tg('user', 'TA 拿着遥控器', '装置在你身上') + tg('self', '自己玩', '装置遥控都在你') + '</div>' +
+      '<div class="ty-real-bar" id="' + NS + '-ty-real-bar" hidden>真玩具 · <span id="' + NS + '-ty-real-name"></span> · <b id="' + NS + '-ty-real-value"></b>' +
+        '<button class="ty-chip" id="' + NS + '-ty-real-pause" data-ty="real-pause"></button></div>' +
       '<main class="ty-stage" id="' + NS + '-ty-stage">';
     // 谁：佩戴对象 / 操控者 / 我自己
     var who = self ? '遥控器：<b>我自己</b>' : (user ? '操控者：' : '佩戴对象：') + (X ? '<b>' + esc(X) + '</b>' : '<b>还没选人</b>');
@@ -14861,7 +15176,9 @@
     h += '<section class="ty-panel"><h3>联动</h3><div class="ty-chips">' +
       '<button class="ty-chip' + (TYP.hapticTap ? ' on' : '') + '" data-ty="pref" data-v="hapticTap" title="切模式、启停、换人戴时震一下">按键震动</button>' +
       '<button class="ty-chip' + (TYP.hapticFollow ? ' on' : '') + '" data-ty="pref" data-v="hapticFollow" title="装置运行时按实时频率一直震">跟随震动</button>' +
-      '<button class="ty-chip' + (TYP.audio ? ' on' : '') + '" data-ty="pref" data-v="audio">声波模拟</button></div>' +
+      '<button class="ty-chip' + (TYP.audio ? ' on' : '') + '" data-ty="pref" data-v="audio">声波模拟</button>' +
+      '<button class="ty-chip' + (TYP.real ? ' on' : '') + '" data-ty="pref" data-v="real" aria-pressed="' + TYP.real + '">真玩具</button></div>' +
+      '<div class="ty-real-box" id="' + NS + '-ty-real-box"></div>' +
       '<div class="ty-hint">' + (TY_HAP.ok() ? '<b>按键震动</b>是操作手感；<b>跟随震动</b>是运行时按频率一直震——手机马达分辨不出频率，实际是断续的哒哒声，费电，默认关着。' : '<b>这台设备拿不到马达。</b>iOS / Safari 没有震动接口；想要手感就打开「声波模拟」，用低频声代替。') + '</div>';
     if (!self) h += '<div class="ty-row"><span>' + esc(X || 'TA') + ' 在</span>' + [['with', '你身边'], ['away', '别处']].map(function (x) { return '<button class="ty-chip' + (TY.here === x[0] ? ' on' : '') + '" data-ty="here" data-v="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>';
     if (TY.target === 'char') h += '<div class="ty-row"><button class="ty-chip ty-cut" data-ty="cut">✍ 写入正文</button><small>只往酒馆输入框填一句，你自己点发送</small></div>';
@@ -14881,6 +15198,7 @@
     var st = tyEl('stage'); if (st && keep) st.scrollTop = keep;
     var root = DOC.getElementById(NS + '-ty');
     root.addEventListener('click', tyClick);
+    if (TYP.real) tyRealMount();
     tyThKeys(root); tyHeroBind(root, look);
     ['freq', 'pow', 'dur'].forEach(function (k) { var el = tyEl(k); if (el) { el.addEventListener('input', function () { tySlide(k, +el.value); }); tySliderPaint(el); } });
     var said = tyEl('said'); if (said) said.addEventListener('input', function () { _ty.draft = said.value; });
@@ -15049,6 +15367,17 @@
     if (k === 'take') { tySetHold(false); return; }
     if (k === 'mode') { tySetMode(v); return; }
     if (k === 'dur') { if (TY.target === 'user') return; TY.limit = +v; TY.lastEvent = TY.limit === 0 ? '取消限时' : '限时 ' + TY.limit + ' 分钟'; var d = tyEl('dur'); if (d) { d.value = TY.limit; tySliderPaint(d); } tyDurChips(); tyPaint(true); tySave(); return; }
+    if (k === 'real-link') {
+      if (TY_DEV.state === 'ready' || TY_DEV.state === 'connecting') TY_DEV.stop(true); else TY_DEV.connect();
+      return;
+    }
+    if (k === 'real-pause') { TY_DEV.pause(); return; }
+    if (k === 'pref' && v === 'real') {
+      if (TYP.real) TY_DEV.stop(true);
+      tyPrefSet(v, !TYP.real);
+      el.classList.toggle('on', TYP.real); el.setAttribute('aria-pressed', String(TYP.real));
+      tyRealMount(); return;
+    }
     if (k === 'pref') {
       tyPrefSet(v, !TYP[v]);
       if (v === 'hapticTap') { if (TYP.hapticTap) TY_HAP.tap([0, 40, 60, 40]); else TY_HAP.kill(); }
@@ -15083,7 +15412,7 @@
       '<main class="ty-stage">' +
       '<section class="ty-panel"><h3>装置<span class="ty-tag off">跟着这个聊天</span></h3>' +
         '<div class="ty-field col"><div class="lb"><b>装置形态</b><small>' + esc(dv.note) + '</small></div><div class="ty-chips">' +
-          TY_DEV_ORDER.map(function (k) { return '<button class="ty-chip' + (TY.dev === k ? ' on' : '') + '" data-ty="dev" data-v="' + k + '"' + (TY.on ? ' disabled' : '') + '>' + TY_DEV[k].name + '</button>'; }).join('') + '</div></div>' +
+          TY_DEV_ORDER.map(function (k) { return '<button class="ty-chip' + (TY.dev === k ? ' on' : '') + '" data-ty="dev" data-v="' + k + '"' + (TY.on ? ' disabled' : '') + '>' + TY_SHAPES[k].name + '</button>'; }).join('') + '</div></div>' +
         '<div class="ty-field"><div class="lb"><b>身体反应</b><small>女性：没有不应期，一波刚落下一波能接上，顶点之后更敏感。<br>男性：顶点是一次性释放，之后有不应期，继续刺激只会变成酸胀难受。</small></div><button class="ty-mini" data-ty="body">' + (TY.body === 'male' ? '男性' : '女性') + '</button></div>' +
       '</section>' +
       '<section class="ty-panel"><h3>描写<span class="ty-tag off">这台设备 · 所有卡</span></h3>' +
@@ -15118,7 +15447,7 @@
       var k = el.getAttribute('data-ty'), v = el.getAttribute('data-v') || '';
       if (k === 'back') { showScreen('toy'); return; }
       if (k === 'pref') { tyPrefSet(v, !TYP[v]); if (v === 'explicit') tyInjSoon(); tySetRender(); return; }
-      if (k === 'dev') { if (TY.on) return; TY.dev = TY_DEV[v] ? v : 'patch'; tySave(); if (TY.used) tyInjSoon(); tySetRender(); return; }
+      if (k === 'dev') { if (TY.on) return; TY.dev = TY_SHAPES[v] ? v : 'patch'; tySave(); if (TY.used) tyInjSoon(); tySetRender(); return; }
       if (k === 'body') { TY.body = TY.body === 'male' ? 'female' : 'male'; tySave(); if (TY.used) tyInjSoon(); tySetRender(); return; }
       if (k === 'reset') { if (phoneConfirm('把装置复位？累积、阶段、临界次数都从头算。')) tyReset(); tySetRender(); return; }
       if (k === 'off') { if (phoneConfirm('把装置关掉并收起来？正文里不再提它。')) tyTakeOff(); tySetRender(); return; }
@@ -15139,7 +15468,7 @@
     TY.actions = []; TY.peakSeen = TY.peak;
     tySave(); tyInjSoon();
   }
-  function tyUnload() { try { tyTeardown(); } catch (e) {} }
+  function tyUnload() { try { tyTeardown(true); } catch (e) {} }
   try {
     eventOn(tavern_events.CHAT_CHANGED, function () { tyTeardown(); });
     if (tavern_events.GENERATION_STARTED) eventOn(tavern_events.GENERATION_STARTED, function (type, opt, dry) { tyGenStart(dry === true); });
@@ -15172,14 +15501,15 @@
   registerScreen('toy', tyRender);
   registerScreen('toySet', tySetRender);
 
-  // ─── 主题用的图（原样搬自他 2.2.1 的 index.html）：六种装置（TH_DEV_SVGS）、拟声词的 15 张贴图（TH_SFX_IMG，webp 内嵌，约 79 KB）和抽签池 ───
+  // ─── 主题用的图（原样搬自他 2.2.1 的 index.html）：七种装置（TH_DEV_SVGS）、拟声词的 15 张贴图（TH_SFX_IMG，webp 内嵌，约 79 KB）和抽签池 ───
   var TY_DEV_SVGS = {
     patch: '<svg viewBox="0 0 120 120"><defs><linearGradient id="tdB" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9b3d9d"/><stop offset="1" stop-color="#53135e"/></linearGradient><linearGradient id="tdH" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff6ca8"/><stop offset="1" stop-color="#c41e66"/></linearGradient><linearGradient id="tdG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f2e0c4"/><stop offset="1" stop-color="#a88a66"/></linearGradient></defs><path d="M35 64 C24 69,17 81,23 92 C29 104,54 103,70 91 C78 85,83 78,86 72" fill="none" stroke="url(#tdB)" stroke-width="15" stroke-linecap="round"/><g transform="translate(46 58) rotate(-24)"><path d="M0 -10 C12 -13,24 -17,39 -17 C55 -17,64 -9,64 0 C64 9,55 17,39 17 C24 17,12 13,0 10 Z" fill="url(#tdB)"/><path class="hot-coat" d="M0 -10 C12 -13,24 -17,39 -17 C55 -17,64 -9,64 0 C64 9,55 17,39 17 C24 17,12 13,0 10 Z" fill="url(#tdH)" opacity="0"/><path d="M-11 -9.5 Q-13 0 -11 9.5 L2 10.5 Q4 0 2 -10.5 Z" fill="url(#tdG)"/><circle class="led" cx="-4.5" cy="0" r="2.2" fill="#ffe4ef"/></g></svg>',
     insert: '<svg viewBox="0 0 120 120"><defs><linearGradient id="tdB" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#9b3d9d"/><stop offset="1" stop-color="#4e1258"/></linearGradient><linearGradient id="tdH" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff6ca8"/><stop offset="1" stop-color="#c41e66"/></linearGradient><linearGradient id="tdG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f2e0c4"/><stop offset="1" stop-color="#a88a66"/></linearGradient></defs><path d="M60 16 C76 16,84 36,82 58 C80 76,70 86,60 86 C50 86,40 76,38 58 C36 36,44 16,60 16 Z" fill="url(#tdB)"/><path class="hot-coat" d="M60 16 C76 16,84 36,82 58 C80 76,70 86,60 86 C50 86,40 76,38 58 C36 36,44 16,60 16 Z" fill="url(#tdH)" opacity="0"/><rect x="52" y="83" width="16" height="8" rx="4" fill="url(#tdG)"/><path d="M60 91 C60 104,46 108,42 104 C38 100,48 92,60 94" fill="none" stroke="url(#tdB)" stroke-width="5" stroke-linecap="round"/><circle class="led" cx="60" cy="87" r="2.2" fill="#ffe4ef"/></svg>',
     suck: '<svg viewBox="0 0 120 120"><defs><linearGradient id="tdB" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#9b3d9d"/><stop offset="1" stop-color="#4e1258"/></linearGradient><linearGradient id="tdH" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff6ca8"/><stop offset="1" stop-color="#c41e66"/></linearGradient><linearGradient id="tdG" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#f2e0c4"/><stop offset="1" stop-color="#a88a66"/></linearGradient></defs><path d="M46 26 C64 20,86 30,90 52 C94 74,82 96,60 100 C40 103,28 88,30 70 C32 56,32 32,46 26 Z" fill="url(#tdB)"/><path class="hot-coat" d="M46 26 C64 20,86 30,90 52 C94 74,82 96,60 100 C40 103,28 88,30 70 C32 56,32 32,46 26 Z" fill="url(#tdH)" opacity="0"/><ellipse cx="44" cy="40" rx="13" ry="10" transform="rotate(-24 44 40)" fill="#240728" stroke="url(#tdG)" stroke-width="3"/><circle class="led" cx="68" cy="72" r="3" fill="#ffe4ef"/></svg>',
     plug: '<svg viewBox="0 0 120 120"><defs><linearGradient id="tdB" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9b3d9d"/><stop offset="1" stop-color="#4e1258"/></linearGradient><linearGradient id="tdH" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff6ca8"/><stop offset="1" stop-color="#c41e66"/></linearGradient><linearGradient id="tdG" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#f2e0c4"/><stop offset="1" stop-color="#a88a66"/></linearGradient></defs><path d="M60 14 C72 28,86 48,82 68 C78 82,68 86,66 94 L76 102 C78 106,74 110,60 110 C46 110,42 106,44 102 L54 94 C52 86,42 82,38 68 C34 48,48 28,60 14 Z" fill="url(#tdB)"/><path class="hot-coat" d="M60 14 C72 28,86 48,82 68 C78 82,68 86,66 94 L76 102 C78 106,74 110,60 110 C46 110,42 106,44 102 L54 94 C52 86,42 82,38 68 C34 48,48 28,60 14 Z" fill="url(#tdH)" opacity="0"/><polygon points="60,96 68,103 60,109 52,103" fill="url(#tdG)"/></svg>',
     clamp: '<svg viewBox="0 0 120 120"><defs><linearGradient id="tdB" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9b3d9d"/><stop offset="1" stop-color="#4e1258"/></linearGradient><linearGradient id="tdH" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff6ca8"/><stop offset="1" stop-color="#c41e66"/></linearGradient><linearGradient id="tdG" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#f2e0c4"/><stop offset="1" stop-color="#a88a66"/></linearGradient></defs><path d="M30 42 C30 86,90 86,90 42" fill="none" stroke="url(#tdG)" stroke-width="2.6" stroke-dasharray="4 3"/><rect x="20" y="24" width="20" height="32" rx="9" fill="url(#tdB)"/><rect class="hot-coat" x="20" y="24" width="20" height="32" rx="9" fill="url(#tdH)" opacity="0"/><rect x="80" y="24" width="20" height="32" rx="9" fill="url(#tdB)"/><rect class="hot-coat" x="80" y="24" width="20" height="32" rx="9" fill="url(#tdH)" opacity="0"/><circle cx="30" cy="40" r="4" fill="url(#tdG)"/><circle cx="90" cy="40" r="4" fill="url(#tdG)"/></svg>',
-    ring: '<svg viewBox="0 0 120 120"><defs><linearGradient id="tdB" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#9b3d9d"/><stop offset="1" stop-color="#4e1258"/></linearGradient><linearGradient id="tdH" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff6ca8"/><stop offset="1" stop-color="#c41e66"/></linearGradient><linearGradient id="tdG" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#f2e0c4"/><stop offset="1" stop-color="#a88a66"/></linearGradient></defs><circle cx="60" cy="68" r="34" fill="none" stroke="url(#tdB)" stroke-width="14"/><circle class="hot-coat" cx="60" cy="68" r="34" fill="none" stroke="url(#tdH)" stroke-width="14" opacity="0"/><rect x="44" y="18" width="32" height="22" rx="11" fill="url(#tdB)" stroke="url(#tdG)" stroke-width="2"/><rect class="hot-coat" x="44" y="18" width="32" height="22" rx="11" fill="url(#tdH)" opacity="0"/><circle class="led" cx="60" cy="29" r="3" fill="#ffe4ef"/></svg>'
+    ring: '<svg viewBox="0 0 120 120"><defs><linearGradient id="tdB" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#9b3d9d"/><stop offset="1" stop-color="#4e1258"/></linearGradient><linearGradient id="tdH" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff6ca8"/><stop offset="1" stop-color="#c41e66"/></linearGradient><linearGradient id="tdG" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#f2e0c4"/><stop offset="1" stop-color="#a88a66"/></linearGradient></defs><circle cx="60" cy="68" r="34" fill="none" stroke="url(#tdB)" stroke-width="14"/><circle class="hot-coat" cx="60" cy="68" r="34" fill="none" stroke="url(#tdH)" stroke-width="14" opacity="0"/><rect x="44" y="18" width="32" height="22" rx="11" fill="url(#tdB)" stroke="url(#tdG)" stroke-width="2"/><rect class="hot-coat" x="44" y="18" width="32" height="22" rx="11" fill="url(#tdH)" opacity="0"/><circle class="led" cx="60" cy="29" r="3" fill="#ffe4ef"/></svg>',
+    cup: '<svg viewBox="0 0 120 120"><defs><linearGradient id="tdB" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#9b3d9d"/><stop offset="1" stop-color="#4e1258"/></linearGradient><linearGradient id="tdH" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff6ca8"/><stop offset="1" stop-color="#c41e66"/></linearGradient><linearGradient id="tdG" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#f2e0c4"/><stop offset="1" stop-color="#a88a66"/></linearGradient></defs><path d="M32 24 C32 43 39 53 35 76 L34 92 C34 107 86 107 86 92 L85 76 C81 53 88 43 88 24 C88 9 32 9 32 24 Z" fill="url(#tdB)"/><path class="hot-coat" d="M32 24 C32 43 39 53 35 76 L34 92 C34 107 86 107 86 92 L85 76 C81 53 88 43 88 24 C88 9 32 9 32 24 Z" fill="url(#tdH)" opacity="0"/><ellipse cx="60" cy="24" rx="24" ry="9" fill="#240728" opacity="0.35"/><ellipse cx="60" cy="24" rx="18" ry="6" fill="#240728"/><path d="M34 88 C37 100 83 100 86 88 L86 98 C83 112 37 112 34 98 Z" fill="url(#tdG)"/><circle cx="60" cy="79" r="5" fill="url(#tdG)"/><circle class="led" cx="60" cy="79" r="2.4" fill="#ffe4ef"/></svg>'
   };
   var TY_SFX_POOL = {
     low: ['E56', 'E57', 'E21', 'E23', 'E80'],
@@ -15289,6 +15619,17 @@
     '& .ty-chip.danger{border-color:rgba(255,120,90,.48);color:#ffb9a3}', '& .ty-chip.ty-cut{color:var(--hot-2);border-color:var(--hot-a45);background:var(--hot-a12);font-weight:600}',
     '& .ty-row{display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin-top:10px;font-size:11px;color:var(--dim)}', '& .ty-row small{font-size:10px;color:var(--dim-2)}',
     '& .ty-hint{font-size:10.5px;color:var(--dim-2);line-height:1.65;margin-top:8px}', '& .ty-hint b{color:var(--dim)}',
+    // 真玩具：急停留在滚动区外，上限永远由玩家调。
+    '& .ty-real-bar,& .ty-real-link{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--text)}',
+    '& .ty-real-bar{flex:none;position:relative;z-index:2;margin:0 10px 6px;padding:3px 5px 3px 10px;border-radius:12px;background:var(--hot-a12);white-space:nowrap}',
+    '& .ty-real-bar span{min-width:0;overflow:hidden;text-overflow:ellipsis}', '& .ty-real-bar b{font-variant-numeric:tabular-nums}',
+    '& .ty-real-bar button,& .ty-real-link button{flex:none;margin-left:auto;min-width:56px;font-weight:600}',
+    '& .ty-real-box:not(:empty){margin-top:10px;padding:10px;border:1px solid var(--line-2);border-radius:12px;background:var(--card);overflow-wrap:anywhere}',
+    '& .ty-real-link{line-height:1.55;margin-bottom:10px;white-space:pre-line}', '&.tgt-user .ty-real-box input[type=range]{opacity:1;pointer-events:auto}',
+    '& .ty-real-list>div{display:flex;align-items:center;gap:6px;padding:5px 0;border-top:1px solid var(--line);font-size:11px}',
+    '& .ty-real-list small{flex:none;margin-left:auto;color:var(--dim)}',
+    '& .ty-real-url,& .ty-real-edit{display:block;width:100%;padding:5px 0;text-align:left;color:var(--dim);font:11px/1.5 monospace;overflow-wrap:anywhere}',
+    '& .ty-real-edit{box-sizing:border-box;border:0;border-bottom:1px solid var(--hot);background:transparent;color:var(--text)}',
     // 关于
     '& .ty-about{display:flex;align-items:center;gap:10px;margin-top:14px;padding:11px 12px;border-radius:14px;border:1px solid var(--cyan-a40);background:linear-gradient(160deg,var(--cyan-a08),rgba(238,222,242,.02))}',
     '& .ty-about-logo{width:30px;height:30px;flex:none}', '& .ty-about-logo svg{width:30px;height:30px;display:block;overflow:visible}',
@@ -31004,7 +31345,7 @@
     $('b-import').addEventListener('click', moveImportPick);
     $('b-clear').addEventListener('click', async function () {
       if (!phoneConfirm('清空这个聊天里的全部手机记录？\n聊天记录、通话记录、动态，连同钱包（余额和收支）、翻糖、外卖订单、小游戏（没散的局和战绩）、小狸Live 里的话、同城、狸猫魔爪、情趣衣橱穿着的衣服、带着的玩具和收藏、时光胶囊、养的猫、人物小卡、浏览器的记录、开放权限和查岗记录、卡里的 app 存的东西都会清掉。')) return;
-      await updatePhone(function (p) { Object.keys(p).forEach(function (k) { if (/^(h_|q_|f_|u_|feed_)/.test(k) || /^(wallet|shop|swipe|food|games|watch|cards|cardFail|toy|calls|board|news|paw|boudoir|xd|xh|xhl|xok|xc|xokImg|xokVoice|alt|web|perm|permLog|permNext|memo)$/.test(k)) delete p[k]; }); });   // memo：TA 们的备忘录（12-12，桌面小卡）   // xd / xh / xhl / xok / xc / xokImg / xokVoice：卡里的 app（§11）；alt：小号（1.21.11）   // calls：通话记录（§4v）；board：小黑板（§8k）；shop：拿掉的购物 app 在老存档里留的，顺手清掉
+      await updatePhone(function (p) { Object.keys(p).forEach(function (k) { if (/^(h_|q_|f_|u_|feed_)/.test(k) || /^(wallet|shop|swipe|food|games|watch|cards|cardFail|toy|calls|board|news|paw|boudoir|xd|xh|xhl|xok|xc|xokImg|xokVoice|xokToy|alt|web|perm|permLog|permNext|memo)$/.test(k)) delete p[k]; }); });   // memo：TA 们的备忘录（12-12，桌面小卡）   // xd / xh / xhl / xok / xc / xokImg / xokVoice / xokToy：卡里的 app（§11）；alt：小号（1.21.11）   // calls：通话记录（§4v）；board：小黑板（§8k）；shop：拿掉的购物 app 在老存档里留的，顺手清掉
       await updatePhone(function (p) { delete p.tarot; });   // 塔罗（§4t）的抽牌记录
       await updatePhone(function (p) { delete p.capsule; });   // 时光胶囊（§4cp）
       await updatePhone(function (p) { delete p.pet; });   // 一起养三花（§4pt）
@@ -35802,7 +36143,7 @@
   }
 
   // ══════════════════════════════════════
-  //  §11  卡里的 app：给作者开的接口（1.16.0；接口第 2 版 1.23.0）
+  //  §11  卡里的 app：给作者开的接口（1.16.0；接口第 2 版 1.23.0；第 3 版加真玩具）
   //  Fan 12-04：「就是我们做好接口和说明文档，别个自己去外面AI 造脚本，一起放在脚本里面就可以起作用对吗」→「好的开始吧」
   //  作者拿 docs/给AI的开发说明.md 去问外面的 AI（网页版 Claude / DeepSeek / Gemini…），把写出来的整段代码放进卡的酒馆助手脚本
   //  （和狸猫机放在一起，或者全局脚本），打开开关，手机桌面上就多一个 app；导出卡时脚本跟着走。手机里不做代码编辑器、不做骨架。
@@ -35813,7 +36154,7 @@
   //  对外的名字（都在酒馆页面 window.parent 上；名字里没有 tanuki_phone，测试卡改名时不动它们，两种打包一样）：
   //    TanukiPhoneApps   队列（数组）。作者脚本：(window.parent.TanukiPhoneApps = window.parent.TanukiPhoneApps || []).push(app)
   //                      先装哪个都行：手机醒来时把队列里的都收下；醒着时数组的 push 换成醒着那份的，push 一下马上收。
-  //    TanukiPhone       { api: 2, version, registerApp(app), unregisterApp(id), apps() }：醒着那份手机挂上，歇了就拿掉
+  //    TanukiPhone       { api: 3, version, registerApp(app), unregisterApp(id), apps() }：醒着那份手机挂上，歇了就拿掉
   //    __tanukiPhoneExt  所有份手机共用的登记处 { v, apps: { id: 条目 }, order, live, seq, chat }：全局一份、卡里一份时谁醒着谁画。
   //                      条目里的 phone（交给作者的那个对象）只做转交：转给现在醒着的那份（live.run），所以换了一份醒着也照样能用
   //  app 的 id 在手机里叫 'x_' + id（桌面排列、设置里点灭、单独换图标都按它存），和自带的 app 永远不撞；图标包里的图按作者的 id 找。
@@ -35822,6 +36163,7 @@
   //    xhl { id: { text, at, fl, sws } } 最近一次用掉的那件（带着它的那一楼翻页 / 删掉时退回去）；xok { id: 1 } 这个聊天里允许它找 AI。
   //    第 2 版加的：xc { id: { text, at } } 一直挂着的状态（story.setContext）；xokImg { id: 1 } 允许它画图；xokVoice { id: 1 } 允许它念出来。
   //    它画的图进相册的单子（album），那一条带 xapp: id（image.get 只认自己画的）。
+  //    第 3 版加的：xokToy { id: 1 } 允许它控制真玩具。第一次要在 app 里问，允许整个聊天后也能在后台放。
   //  浏览器本地：VAR_NS + '_x_' + id（app 自己存的，每台设备一份）。
   //  「让这件事发生」和同城 / 狸猫魔爪是同一套（nwArm / nwFilter / nwOnStart / nwOnReceived）：injectPrompts in_chat 深度 0，手机自己找 AI 时不带，
   //    正文这一轮拼到了、新楼落地才算用掉；每个 app 同一时间挂一件，新的顶掉旧的。
@@ -35830,7 +36172,7 @@
   //    用玩家的画图设置画一张（进相册）、用玩家的语音念一段、读人物档案。画图和念出来和找 AI 一样：要 app 开着、玩家刚点过，第一次由手机问。
   //  给 AI 的开发说明整份带在下面 EXT_AI_DOC 里（断网也能复制）：改 docs/给AI的开发说明.md 以后跑 _dev/sync_api_doc.py 同步过来。
   // ══════════════════════════════════════
-  var EXT_API = 2;
+  var EXT_API = 3;
   var EXT_HUB = '__tanukiPhoneExt', EXT_Q = 'TanukiPhoneApps', EXT_PUB = 'TanukiPhone';
   var EXT_ID_RE = /^[a-z][a-z0-9_-]{1,19}$/;
   // 不给作者用的 id：现在自带的 app 和手机自己的几个名字。定死在 v1：以后再加自带的 app 也不会把已经有的卡里的 app 顶掉（手机里本来就隔着 'x_'）
@@ -35849,9 +36191,10 @@
   var EXT_PIC_NOTE = 200, EXT_SAY_MAX = 300, EXT_PERSONA_MAX = 8000;
   var EXT_SKIP_TYPES = ['extension', 'first_message', 'command', 'quiet', 'impersonate'];
   var EXT_ASYNC = ['ui.confirm', 'ui.pickContact', 'chat.stash', 'chat.receive', 'ai.ask', 'story.happen', 'story.cancel', 'story.setContext', 'data.set',
-    'worldbook.list', 'image.draw', 'image.get', 'voice.speak', 'persona'];
+    'worldbook.list', 'image.draw', 'image.get', 'voice.speak', 'persona', 'toy.play', 'toy.stop'];
   // 第 2 版才有的：醒着的那份手机要是老版本（第 1 版），这几样不转给它
   var EXT_V2 = ['chat.receive', 'story.setContext', 'story.context', 'worldbook.list', 'vars.get', 'image.draw', 'image.get', 'voice.speak', 'voice.stop', 'persona'];
+  var EXT_V3 = ['toy.state', 'toy.play', 'toy.stop'];
   var EXT_DOC_URL = 'https://github.com/' + SCRIPT_REPO + '/blob/main/docs/' + encodeURIComponent('自己做app') + '.md';
   // _xReady：这一节的变量都初始化好了（前面的代码可能更早调到这里的函数）；_xs：现在开着的那一页；_xrt：每个 app 找 AI 的状态（只在这一份里）
   var _xReady = false, _xs = null, _xrt = {}, _xRedrawT = 0, _xReopen = '', _xChatT = 0;
@@ -36011,6 +36354,7 @@
     if (!e || e.gone) return;
     var H = extHub(), wasOpen = !!(_xs && _xs.e === e);
     e.gone = true;
+    extToyStop(e);
     if (wasOpen) extCloseScreen(replacing ? 'replaced' : 'gone');
     if (!replacing) {
       if (H.apps[e.id] === e) delete H.apps[e.id];
@@ -36134,6 +36478,7 @@
     var m = why || '狸猫机现在没在跑（这张卡关掉了手机，或者手机的脚本没开）';
     if (EXT_ASYNC.indexOf(name) !== -1) { try { return (VIEW.Promise || Promise).reject(extErr('off', m)); } catch (x) { return undefined; } }
     if (name === 'contacts' || name === 'groups' || name === 'recentStory') return [];
+    if (name === 'toy.state') return { on: false, toys: [], paused: false, playing: false };
     if (name === 'data.all') return {};
     if (name === 'story.pending' || name === 'ai.laterPending' || name === 'story.context') return '';
     if (name === 'ui.toast' || name === 'ai.later' || name === 'ai.cancelLater' || name === 'local.set' || name === 'close' || name === 'refreshBadge' || name === 'css' || name === 'voice.stop') return false;
@@ -36146,6 +36491,7 @@
         var l = H.live, a = Array.prototype.slice.call(arguments);
         if (l && typeof l.run === 'function') {
           if (EXT_V2.indexOf(name) !== -1 && !((l.api || 1) >= 2)) return extOffline(name, '在跑的狸猫机版本太老，没有这一样（要 1.23.0 或更新）');
+          if (EXT_V3.indexOf(name) !== -1 && !((l.api || 1) >= 3)) return extOffline(name, '在跑的狸猫机版本太老，真玩具要接口第 3 版');
           return l.run(e, name, a);
         }
         return extOffline(name);
@@ -36162,6 +36508,7 @@
       local: { get: f('local.get'), set: f('local.set') },
       worldbook: { list: f('worldbook.list') }, vars: { get: f('vars.get') },                  // 第 2 版
       image: { draw: f('image.draw'), get: f('image.get') }, voice: { speak: f('voice.speak'), stop: f('voice.stop') }, persona: f('persona'),
+      toy: { state: f('toy.state'), play: f('toy.play'), stop: f('toy.stop') },                         // 第 3 版
       on: function (ev, fn) {
         ev = String(ev == null ? '' : ev);
         if (EXT_EVENTS.indexOf(ev) === -1 || typeof fn !== 'function') { console.warn('[狸猫机] 卡里的 app「' + e.name + '」：phone.on 认这几个事件 ' + EXT_EVENTS.join(' / ') + '，第二个要是函数'); return false; }
@@ -36218,6 +36565,9 @@
         case 'image.get': return extImgGet(e, a[0]);
         case 'voice.speak': return extSpeak(e, a[0], a[1]);
         case 'voice.stop': return extSpeakStop(e);
+        case 'toy.state': return extToyState();
+        case 'toy.play': return extToyPlay(e, a[0]);
+        case 'toy.stop': extToyStop(e); return Promise.resolve();
         case 'persona': return extPersona(a[0]);
         case 'data.get': return extDataGet(e.id, a[0]);
         case 'data.set': return extDataSet(e.id, a[0], a[1]);
@@ -36799,11 +37149,61 @@
 
   // ─── 画图 / 念出来要的那一下：和找 AI 一样，要 app 开着、玩家刚在 app 里点过（每点一下各最多一次）；第一次由手机问玩家（各存各的允许）───
   function extTapFresh(S, R, k, now) { return !!S.tap && now - S.tap <= EXT_TAP_MS && S.tap > (R[k] || 0); }
-  async function extPermit(S, e, key, title, text, deny) {
-    var ok = phoneData()[key]; if (ok && typeof ok === 'object' && ok[e.id]) return;
+  function extPermitted(e, key) {
+    var ok = phoneData()[key];
+    return ok && typeof ok === 'object' && Object.prototype.hasOwnProperty.call(ok, e.id) && ok[e.id];
+  }
+  async function extPermit(S, e, key, title, text, deny, chat) {
+    if (extPermitted(e, key)) return;
     var k = await extSheet(S, { title: title, text: text, icon: APPS[e.key] ? iconHtml(APPS[e.key], true) : '', btns: [['once', '允许这一次', true], ['chat', '这个聊天里都允许'], ['no', '不允许']], dflt: 'no' });
     if (k !== 'once' && k !== 'chat') throw extErr('denied', deny);
-    if (k === 'chat') await updatePhone(function (p) { var x = p[key] && typeof p[key] === 'object' && !Array.isArray(p[key]) ? p[key] : {}; x[e.id] = 1; p[key] = x; });
+    if (k === 'chat') await updatePhone(function (p) {
+      if (chat && extChatSig() !== chat) return;
+      var x = p[key] && typeof p[key] === 'object' && !Array.isArray(p[key]) ? p[key] : {};
+      x[e.id] = 1; p[key] = x;
+    });
+  }
+
+  // ─── 真玩具（第 3 版）：允许跟聊天走，播放归登记的那一份脚本 ───
+  function extToyDevice() { return typeof TY_DEV !== 'undefined' && TY_DEV.info ? TY_DEV : null; }
+  function extToyState() {
+    var dev = extToyDevice();
+    return dev ? dev.info() : extOffline('toy.state');
+  }
+  function extToyStop(e) {
+    var dev = extToyDevice();
+    if (dev) dev.stopPlay(e);
+  }
+  function extToyReady() {
+    var state = extToyState();
+    if (!state.on) throw extErr('off', '还没连真玩具：打开 TOY·LINK →「联动」→「真玩具」连上');
+    if (state.paused) throw extErr('paused', '玩家按了立刻停');
+  }
+  function extToySteps(input) {
+    var steps = [], total = 0, bad = extErr('bad', '请给 1 到 20 段数字强度，每段 100 到 60000 毫秒');
+    var n = Array.isArray(input) && input.length;
+    if (!n || n > 20) throw bad;
+    for (var i = 0; i < n; i++) {
+      var step = input[i] || {}, level = step.level, ms = step.ms;
+      if (typeof level !== 'number' || !isFinite(level) || typeof ms !== 'number' || !(ms >= 100 && ms <= 60000)) throw bad;
+      steps.push({ level: Math.max(0, Math.min(1, level)), ms: ms }); total += ms;
+    }
+    if (total > 60000) throw extErr('long', '一次最多放 1 分钟');
+    return steps;
+  }
+  function extToyPlay(e, input) {
+    var steps;
+    try { steps = extToySteps(input); extToyReady(); } catch (er) { return Promise.reject(er); }
+    var dev = extToyDevice();
+    if (extPermitted(e, 'xokToy')) return dev.play(steps, e);
+    var S = _xs, chat = extChatSig();
+    if (!S || S.e !== e || !extScreenOn(S) || !isOpen()) return Promise.reject(extErr('closed', '第一次要在 app 开着的时候问玩家'));
+    return extPermit(S, e, 'xokToy', '「' + e.name + '」想让你的玩具动起来',
+      '用你在 TOY·LINK 里连上的真玩具，强度不超过你设的上限，一次最多 1 分钟；TOY·LINK 顶上的「立刻停」随时能停。这个 app 是卡的作者加的，不是狸猫机自带的。', '玩家没允许这一次让玩具动起来', chat).then(function () {
+      if (!_live || extEntry(e.id) !== e || extChatSig() !== chat) return false;
+      extToyReady();
+      return dev.play(steps, e);
+    });
   }
 
   // ─── 画一张（image.draw）：用玩家在相册里设好的画图接口、现在的画风和反向词、存着的长相，和相册拍照同一条路（alRender：
@@ -37249,7 +37649,7 @@
   // ─── 给 AI 的开发说明（作者向导里「复制」用；_dev/sync_api_doc.py 从 release-staging/docs/给AI的开发说明.md 生成，别在这里手改）───
   // >>> EXT_AI_DOC
   var EXT_AI_DOC = [
-    '# 狸猫机 app 开发说明（给 AI 看的 · 接口第 2 版 · 狸猫机 1.23.0 起）',
+    '# 狸猫机 app 开发说明（给 AI 看的 · 接口第 3 版 · 狸猫机 1.28.0 起）',
     '',
     '你要帮我（一位写角色卡的作者）给「狸猫机」写一个 app。这份说明就是你需要的全部信息：先读完，再照它写。',
     '',
@@ -37264,6 +37664,7 @@
     '- 一整段 JavaScript，能直接粘进脚本。不是 HTML 文件，不要 `<script>` 标签。',
     '- 写成 ES5 最稳：`var`、`function`、字符串拼接。不用 import / export、不用打包工具、不引外部库。',
     '- 只有一个文件，整段包在 `(function () { ... })();` 里，变量都放在里面。',
+    '- 看不见的字（零宽空格、回车这些）在正则和字符串里写成转义：`/\\u200b/g`、`\'\\r\'`。直接放进去的看不见的字，作者复制粘贴时常常被吃掉，剩下的 `//g` 会被当成注释，整段代码就跑不起来了。',
     '- 不发网络请求（fetch、XMLHttpRequest、外部脚本、外部字体都不要）。需要 AI 就用 `phone.ai.ask`，要画图用 `phone.image.draw`。图片可以用 https 地址或 data URL。',
     '- 界面上的字、给 AI 的要求，都用作者跟你说话的语言写。',
     '- 代码控制在 600 行以内。',
@@ -37279,6 +37680,7 @@
     '- 脚本关掉、换卡时，app 自己会从桌面上消失；再打开又回来。改了代码保存（脚本重载）= 换成新的那一份。',
     '- 手机版本太老（没有这个接口）时什么都不会发生，也不报错。要判断就看 `window.parent.TanukiPhone`：有它就是 1.16.0 以后的手机在跑，`TanukiPhone.api` 是接口版本（现在是 2）。',
     '- 第 2 版（1.23.0）加的几样，见第 6 节开头。玩家的手机可能还是第 1 版：用它们之前先看 `phone.api >= 2`，不够就把那个按钮藏起来，或者换成第 1 版能做的。',
+    '- 第 3 版（1.28.0）加了 `phone.toy`（真玩具）。用之前先看 `phone.api >= 3`。',
     '',
     '## 4. app 的定义',
     '',
@@ -37382,6 +37784,13 @@
     '  - 和画图一样：玩家点了按钮之后、app 开着；第一次手机先问「〈app 名〉想用你的语音念一段」。玩家离开这个 app 就停。`phone.voice.stop()` → true / false：停下这个 app 正在念的。',
     '  - `e.code`：`nocfg` 玩家没配语音；`muted` 玩家设了这个人不出声；`contact` 通讯录里没有这个人；`empty` 文字是空的；`denied` `tap` `closed`；`fail` 没念出来。',
     '- 这两样的按钮上写清楚用的是什么，比如「画一张（用一次画图额度）」「念给我听（用语音额度）」。',
+    '- `phone.toy`（第 3 版，狸猫机 1.28.0 起）：让**玩家自己**连在 TOY·LINK 上的真玩具动起来（玩家用 Intiface Central 连的蓝牙玩具：跳蛋、震动棒、会震或会套弄的飞机杯…）。玩家没连，什么都不会动。',
+    '  - `phone.toy.state()` → `{ on, toys: [{ name, can }], paused, playing }`：`on` 是玩家连着、至少有一台能动；`can` 里是 `\'vibrate\'` 震、`\'rotate\'` 转、`\'stroke\'` 套弄；`paused` 是玩家按着「立刻停」；`playing` 是现在有 app 在放。',
+    '  - `phone.toy.play([{ level: 0..1, ms }, …])` → Promise<true | false>：一段一段按顺序放。`level` 是强度（0 停、1 最强），`ms` 是这一段多久（100 到 60000）。最多 20 段，加起来最多 1 分钟。放完 resolve `true`；被打断（玩家按「立刻停」、断开、换聊天、`stop()`、另一次 `play` 顶掉）resolve `false`。实际强度不会超过玩家自己设的上限；套弄的玩具按强度决定套多深、多快。',
+    '  - 第一次用时手机先问玩家「〈app 名〉想让你的玩具动起来」，这时 app 要开着（不用玩家刚点过）。玩家选了「这个聊天里都允许」以后，app 不开着也能放，比如在 `phone.on(\'floor\', …)` 里照正文发生的事让玩具动一下。',
+    '  - `phone.toy.stop()` → Promise：停下这个 app 正在放的。',
+    '  - `e.code`：`off` 玩家没连真玩具（`e.message` 告诉玩家去哪儿连）；`paused` 玩家按着立刻停；`closed` 第一次要问玩家、但 app 没开着；`denied` 玩家不允许；`bad` `long` 参数不对。',
+    '  - 玩具只认玩家本人，做成「TA 拿着遥控器」「剧情里发生了什么，玩家手上的玩具跟着动」都行。强度从低往高走，一次放几秒到几十秒就够；不用循环和定时器一遍遍 `play`。页面上放一个明显的「停」按钮（调 `phone.toy.stop()`）；`state().on` 是 false 时，玩具相关的按钮藏起来，或者写「先在 TOY·LINK 里连上真玩具」。',
     '',
     '  ```js',
     '  btn.onclick = function () {',
@@ -37406,7 +37815,7 @@
     '- `phone.css(样式)`：见上面「样式」。',
     '- `phone.refreshBadge()`：马上重算一次桌面图标上的数字（会调你的 `badge()`）。',
     '- `phone.close()`：回桌面。',
-    '- `phone.id`：你的 app id；`phone.api`：接口版本（2；老手机是 1）。',
+    '- `phone.id`：你的 app id；`phone.api`：接口版本（3；老手机是 1 或 2）。',
     '- 你的代码出错时，手机在你的页面里显示「这个 app 出错了」和错误信息，别的地方照常能用；浏览器控制台里能看到详细的报错。',
     '',
     '## 7. 规矩',
@@ -37416,7 +37825,7 @@
     '3. 界面都写在 `screen.el` 里；提示和确认用 `phone.ui`（不用 `alert` / `confirm` / `prompt`）。',
     '4. id、class 的名字随便起（Shadow DOM 隔开了）；手机自己界面上的 class 别拿来用，以后可能会变。',
     '5. 字少、按钮大、手指好点；给玩家看的字放进 HTML 之前先转义（`&` `<` `>` `"`）。',
-    '6. 写完自己查一遍：最后那行登记在；没有存档时 `open` 也不会出错；找 AI 的按钮上写着「消耗 1 次回复」，画图、念出来的按钮上写着用的额度；用了第 2 版的东西先看过 `phone.api >= 2`；没有轮询的定时器；`worldbook.list` 只在 `init` 和换聊天时读；`setContext` 的字短；异步回来以后先看 `screen.isOpen()`。',
+    '6. 写完自己查一遍：最后那行登记在；没有存档时 `open` 也不会出错；找 AI 的按钮上写着「消耗 1 次回复」，画图、念出来的按钮上写着用的额度；用了第 2 版的东西先看过 `phone.api >= 2`，用了 `phone.toy` 先看过 `phone.api >= 3`、页面上有「停」；没有轮询的定时器；`worldbook.list` 只在 `init` 和换聊天时读；`setContext` 的字短；异步回来以后先看 `screen.isOpen()`。',
     '7. 接口不够用的时候，可以请狸猫机开放新接口。作者要的东西这份说明里没有（比如直接改正文、替玩家直接发消息、联网），就照这份说明里有的接口来做：手机自己的元素、变量、内部函数会随更新变，绕过接口去碰它们，手机一更新 app 就坏，还可能弄乱玩家的存档。先用现有的接口把能做的部分做好，做不到的那一块直接告诉作者，再替作者写一段「接口需求」：这个 app 想做什么、缺的是哪一样（想要的名字、给它什么、拿回什么）、为什么现有的几样不够。作者把这段发给狸猫机的作者，请狸猫机开放新接口：发在 https://github.com/fannnnnnn5822/tanuki-phone/issues ，或者在手机里点 设置 →「给作者报错」。',
     '',
     '**省着用：正文的长度、玩家的额度、手机的速度**',
