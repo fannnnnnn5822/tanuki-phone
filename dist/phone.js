@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.31.0';
+  var VERSION = '1.32.0';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -687,6 +687,16 @@
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   function $(id) { return DOC.getElementById(NS + '-' + id); }
   function bqbToText(t) { return t.replace(/<bqb>(.*?)<\/bqb>/g, '(表情:$1)'); }
+  // 12-20 Fan：「设置里面的不要发送表情包，就是NPC不会主动发送表情包的设置开关」——设置「表情包：会发 / 不发」（cfg.npcStk，默认会发）。
+  //   不发：给 AI 的说明里不提表情包（私聊、群聊、小号、↻ 重新回、小游戏里顺手发的、正文来信的格式行、口味「多发表情包」）；小游戏「只能发表情包」照常。
+  //   AI 还是写了的：NPC 那一句里的表情包拿掉，剩下的字照发，只剩表情包的整条不收（parseNpcLine / applyInbox / gmAsk）。
+  //   你自己发的、记录里已经有的不动。开着时什么都不变（给 AI 的、读回来的都和以前一个字不差）
+  function npcStkOn() { return cfg.npcStk !== false; }
+  // 会被认成表情包的写法：<bqb>名字</bqb>、[表情包|名字]、[表情包：名字]、【表情：名字】、(表情:名字)、（表情包：名字）、光秃秃的 [表情包]，连着前后的空格一起拿
+  var NPC_STK_RE = /(?:[ \t\u3000]*(?:<bqb>[\s\S]*?<\/bqb>|[\[【［(（]\s*表情包?\s*(?:[|｜:：][^\]】］)）\n]{0,40})?[\]】］)）])[ \t\u3000]*)+/g;
+  function npcStkHas(t) { return String(t == null ? '' : t).search(NPC_STK_RE) !== -1; }
+  // 拿掉表情包剩下的字（夹在中间的留一个空格，前后的空白去掉）；整句只有表情包就是 ''
+  function npcStkStrip(t) { return String(t == null ? '' : t).replace(NPC_STK_RE, ' ').trim(); }
   // 一条消息 → 喂给模型 / 回灌主线用的一行文字（红包、语音都翻成人话）
   function msgToText(m) {
     if (m.kind === 'redpacket') return '[发了一个' + packetName() + ' ¥' + cnyAmt(m.amount) + (m.note ? '，留言：' + m.note : '') + (m.opened ? '（已被领取）' : '') + ']';
@@ -906,8 +916,9 @@
   // cardAuto：人物小卡跟着剧情阶段自动更新（§8d；关了只亮小点，玩家自己点「更新小卡」）
   // plotN：最近几楼读原文（§8s）；plotOld：更早的剧情也读摘要 / 记忆表格 / 酒馆总结（默认开）
   // plotV：12-02 起默认从 8 楼改成 12 楼（Fan：「手机读多少主线太少了，多一点」）。老设置里存着 8（旧默认）的读进来当 12，4 当 8，别的照旧
-  var PLOTN_CHOICES = [8, 12, 20, 30], PLOTN_DEFAULT = 12;
-  var DEFAULT_CFG = { apiurl: '', key: '', model: '', source: 'openai', temperature: 1.1, inject: true, floor: true, sync: true, preset: false, presetName: '', plotN: PLOTN_DEFAULT, plotV: 2, plotOld: true, ball: true, fold: false, inline: true, cardAuto: true };
+  // night：夜间模式（12-20 Fan：「好像没有做夜间模式」）。'off' 关（默认）· 'on' 开 · 'auto' 跟着系统的深色（prefers-color-scheme）；对所有卡都一样
+  var PLOTN_CHOICES = [8, 12, 20, 30], PLOTN_DEFAULT = 12, NIGHT_MODES = ['off', 'on', 'auto'];
+  var DEFAULT_CFG = { apiurl: '', key: '', model: '', source: 'openai', temperature: 1.1, inject: true, floor: true, sync: true, preset: false, presetName: '', plotN: PLOTN_DEFAULT, plotV: 2, plotOld: true, ball: true, fold: false, inline: true, cardAuto: true, npcStk: true, night: 'off' };   // npcStk：手机里的人发不发表情包（12-20，见 npcStkOn）
   function promptSourceName(s) { return typeof s === 'string' ? s.trim().slice(0, 200) : ''; }
   function loadCfg() {
     try {
@@ -917,6 +928,7 @@
         if (o.plotV !== 2) { var pn = parseInt(o.plotN, 10); o.plotN = !(pn > 0) || pn === 8 ? PLOTN_DEFAULT : Math.max(8, pn); o.plotV = 2; }
         o.presetName = promptSourceName(o.presetName);
         o.fold = false; o.inline = true;                            // 这两项不再能选（见上面 12-05）
+        if (NIGHT_MODES.indexOf(o.night) === -1) o.night = 'off';    // 夜间模式：不认识的值（手改坏的、以后的新值）一律当关
         return Object.assign({}, DEFAULT_CFG, o);
       }
     } catch (e) {}
@@ -1803,6 +1815,24 @@
     return visibleRect().h - 90;
   }
   function isNarrow() { var vp = visibleRect(); return vp.w > 0 && vp.w < 500; }
+  // ─── 夜间模式（12-20 Fan：「好像没有做夜间模式」：晚上开着手机太亮，以前只有「阅读」自己有夜间）───
+  //   cfg.night：'off' 关 · 'on' 开 · 'auto' 跟着系统（酒馆那一页的 prefers-color-scheme，系统一换马上跟着换）。
+  //   开着时面板根上挂 tk-night，颜色全在 §4夜 的 .tk-night 规则里盖（CSS 变量 + 写死的浅色底）；关着时一条规则都不生效，和以前一模一样
+  var _nightMq = null, nightBound = null;
+  function nightMq() { if (_nightMq === null) { try { _nightMq = VIEW.matchMedia ? VIEW.matchMedia('(prefers-color-scheme: dark)') : false; } catch (e) { _nightMq = false; } } return _nightMq; }
+  function nightPref() { return NIGHT_MODES.indexOf(cfg.night) !== -1 ? cfg.night : 'off'; }
+  function nightOn() { var v = nightPref(); if (v === 'on') return true; if (v !== 'auto') return false; var m = nightMq(); return !!(m && m.matches); }
+  function nightApply() { var pn = DOC.getElementById(NS + '-panel'); if (pn) pn.classList.toggle('tk-night', nightOn()); }
+  function nightBind(on) {
+    var m = nightMq(); if (!m) return;
+    if (on && !nightBound) {
+      nightBound = function () { if (nightPref() === 'auto') nightApply(); };
+      try { m.addEventListener('change', nightBound); } catch (e) { try { m.addListener(nightBound); } catch (e2) {} }   // 老 Safari 只有 addListener
+    } else if (!on && nightBound) {
+      try { m.removeEventListener('change', nightBound); } catch (e) { try { m.removeListener(nightBound); } catch (e2) {} }
+      nightBound = null;
+    }
+  }
 
   // ─── 拖动：位置存 parent localStorage，恢复时夹回视口 ───
   var POS_PANEL = 'tanuki_phone_panel_pos';
@@ -2602,7 +2632,8 @@
   async function ppBlock() {
     var c = ppCfg(); if (!c.on) return '';
     var rows = ppBooksFor(c); if (!c.use && !rows.length && !c.taste.length) return '';
-    var taste = PP_TASTES.filter(function (x) { return c.taste.indexOf(x.id) !== -1; }).map(function (x) { return '- ' + x.t; }).join('\n');
+    // 设置「表情包：不发」（12-20）：口味「多发表情包」勾着也不带
+    var taste = PP_TASTES.filter(function (x) { return c.taste.indexOf(x.id) !== -1 && (x.id !== 'stk' || npcStkOn()); }).map(function (x) { return '- ' + x.t; }).join('\n');
     if (taste) taste = '【聊天口味】私聊、群聊、小号聊天时用。最要紧的永远是每个人自己的性格和说话方式，下面这些只在合这个人性格时带上，对不上就照人设来：\n' + taste;
     var s = ppSeg(c), books = await ppReadBooks(rows), parts = s ? [s.t] : [];
     books.forEach(function (r) { if (r.text) parts.push(r.text); });
@@ -2620,7 +2651,13 @@
   }
   function ppTasteInfo(c) {
     var a = PP_TASTES.filter(function (x) { return c.taste.indexOf(x.id) !== -1; });
-    return (a.length ? '已选：' + a.map(function (x) { return x.n + '（' + x.d + '）'; }).join(' · ') : '不选就照平常的样子聊') + (c.on ? '' : ' · 现在关着，不带');
+    return (a.length ? '已选：' + a.map(function (x) { return x.n + '（' + x.d + '）'; }).join(' · ') + (c.taste.indexOf('stk') !== -1 && !npcStkOn() ? '（发表情包关着，这条不带）' : '') : '不选就照平常的样子聊') + (c.on ? '' : ' · 现在关着，不带');
+  }
+  // 设置里点了「表情包」那张卡（12-20）：口味里「多发表情包」那颗跟着变暗 / 亮回来，「已选」那行跟着改；正在写的那段不动
+  function ppStkFill() {
+    var ts = $('pp-tastes'), el = $('pp-taste-info'), p = ts && ts.querySelector('[data-taste="stk"]');
+    if (p) p.classList.toggle('tk-pp-dim', !npcStkOn());
+    if (el) el.textContent = ppTasteInfo(ppCfg());
   }
   function ppSummary(c) {
     if (!c.on) return '关着';
@@ -2665,7 +2702,7 @@
     return '<p>所有卡通用，手机找 AI 写东西时一起带上。</p>' +
       '<div class="tk-pills" id="' + NS + '-pp-on"><span class="tk-pill' + (c.on ? ' on' : '') + '" data-v="on">带上</span><span class="tk-pill' + (c.on ? '' : ' on') + '" data-v="off">不带</span></div>' +
       '<div class="tk-f"><label>聊天口味（可以多选）</label><div class="tk-pills" id="' + NS + '-pp-tastes">' +
-        PP_TASTES.map(function (x) { return '<span class="tk-pill' + (c.taste.indexOf(x.id) !== -1 ? ' on' : '') + '" data-taste="' + x.id + '" title="' + esc(x.d) + '">' + esc(x.n) + '</span>'; }).join('') + '</div>' +
+        PP_TASTES.map(function (x) { return '<span class="tk-pill' + (c.taste.indexOf(x.id) !== -1 ? ' on' : '') + (x.id === 'stk' && !npcStkOn() ? ' tk-pp-dim' : '') + '" data-taste="' + x.id + '" title="' + esc(x.d) + '">' + esc(x.n) + '</span>'; }).join('') + '</div>' +
         '<p class="tk-hint" id="' + NS + '-pp-taste-info">' + esc(ppTasteInfo(c)) + '</p></div>' +
       '<div class="tk-f"><label for="' + NS + '-pp-sel">自己写的一段</label><select id="' + NS + '-pp-sel"' + (_ppNew ? ' disabled' : '') + '>' + opt('', '不用') +
         (c.list.length ? '<optgroup label="自己写的">' + c.list.map(function (x) { return opt('p:' + x.id, x.n); }).join('') + '</optgroup>' : '') +
@@ -2835,7 +2872,8 @@
     P + ' .tk-ppcard .tk-pp-toggle i{flex:none;margin-left:6px;font-size:13px;font-style:normal;color:var(--ink3)}',
     P + ' .tk-ppcard .tk-pp-toggle[aria-expanded="true"] i{transform:rotate(90deg)}',
     P + ' .tk-ppcard .tk-pp-body{display:flex;flex-direction:column;gap:8px;min-width:0}',
-    P + ' .tk-ppcard.shut .tk-pp-body{display:none}'
+    P + ' .tk-ppcard.shut .tk-pp-body{display:none}',
+    P + ' .tk-ppcard .tk-pill.tk-pp-dim{opacity:.42}'   // 设置「表情包：不发」时的「多发表情包」（12-20）：还能点，只是这时候不带
   );
 
   // ─── 三处存放 ───
@@ -3239,6 +3277,7 @@
     // 12-13 新消息提示：玩家在设置里选了「不提示」（cfg.badge === false）→ 桌面 / dock 图标、悬浮球、聊天列表上的红色数字都不画，球也不亮（syncBadge）、不震、不探出来（noteArrival）；消息照收、未读照记
     //   张伟：「很多时候当消息穿插用的，强迫症快死了」；Fan：「设置里面搞一个没有消息数量角标的设置」「不提示新消息」
     var pn = DOC.getElementById(NS + '-panel'); if (pn) pn.classList.toggle('tk-nobd', cfg.badge === false);
+    nightApply();   // 夜间模式（12-20）：和上面一样是对所有卡的设置，跟着一起补上
     var b = DOC.getElementById(NS + '-ball'); if (!b) return;
     b.classList.toggle('tk-nobd', cfg.badge === false);
     b.style.display = ballHidden() ? 'none' : '';
@@ -5332,7 +5371,7 @@
         '【输出规则】\n' +
         '- 只写' + n + '发出的新消息，1～4 条按情绪和话题波动（不要每次都一样多），每条一行，只写消息内容\n' +
         '- 每条不超过 35 字，像真人打字，不复述对方的话\n' +
-        '- 想发表情包时单独一行写 <bqb>表情包名</bqb>，可选：' + stickerHint(30, chatText) + '\n' +
+        (npcStkOn() ? '- 想发表情包时单独一行写 <bqb>表情包名</bqb>，可选：' + stickerHint(30, chatText) + '\n' : '') +   // 12-20 设置「表情包：不发」：小号也不提
         RICH_RULES.replace(/\{\{user\}\}/g, '对方') +
         '- 不要角色名前缀、不要时间戳、不要旁白动作、不要括号里的心理描写\n') +
       '【务必直接输出，严禁在开头输出"好的"等废话。】';
@@ -11966,8 +12005,10 @@
   }
   function vgTd2AnsAsk(name, c) {
     c = c || {};
-    return '{{user}} 递给 ' + name + ' 一张' + vgTdKind(c.k) + '牌：「' + String(c.x || '').replace(/（我的名字）/g, '{{user}}') + '」（牌面上的「你」是 ' + name + '，「我」是 {{user}}）。让 ' + name + ' 照自己的人设接牌：真心话就答，大冒险就照做（用手机上能发的东西做：文字、[发送了照片：……]' + (gmHasStk() ? '、表情包' : '') + '）。' +
-      name + ' 也可以不接：不接就第一条只写「不接」两个字' + (gmHasStk() ? '，然后连发三张表情包认罚' : '') + '。';
+    // 12-20 设置「表情包：不发」：TA 接牌、认罚都不提表情包（和这张卡没有表情包时一样，不接就只写「不接」）
+    var stk = gmHasStk() && npcStkOn();
+    return '{{user}} 递给 ' + name + ' 一张' + vgTdKind(c.k) + '牌：「' + String(c.x || '').replace(/（我的名字）/g, '{{user}}') + '」（牌面上的「你」是 ' + name + '，「我」是 {{user}}）。让 ' + name + ' 照自己的人设接牌：真心话就答，大冒险就照做（用手机上能发的东西做：文字、[发送了照片：……]' + (stk ? '、表情包' : '') + '）。' +
+      name + ' 也可以不接：不接就第一条只写「不接」两个字' + (stk ? '，然后连发三张表情包认罚' : '') + '。';
   }
   function vgTd2Ctx(name, g) {
     var pre = '（小游戏「真心话大冒险」：轮流来，一个人选真心话或大冒险，另一个人出题；第 ' + (g.n || 1) + ' 轮。', c = g.card || {};
@@ -12355,7 +12396,8 @@
     else if (sp.stkOnly) r += '- 只写 ' + name + ' 发的表情包，' + sp.n + ' 张，每张单独一行写 <bqb>表情包名</bqb>，不写任何文字\n';
     else if (sp.picOnly) r += '- 只写 ' + name + ' 发的照片，' + sp.n + ' 张，每张单独一行写 [发送了照片：……]，方括号里用文字把画面描述出来，不写任何别的字\n';
     else r += '- 只写 ' + name + ' 发出的新消息，' + sp.n + ' 条，每条一行，只写消息内容；每条不超过 35 字，像真人打字\n';
-    if (sp.stk && gmHasStk() && !sp.one) r += '- ' + (sp.stkOnly ? '表情包清单（名字要一字不差）：' + STICKER_NAMES.join('、') : '想发表情包时单独一行写 <bqb>表情包名</bqb>，可选：' + stickerHint(30)) + '\n';
+    // 12-20 设置「表情包：不发」：别的游戏里「想发表情包时…」不带；「只能发表情包」（stkOnly / stkAll）本来就要表情包，照常
+    if (sp.stk && gmHasStk() && !sp.one && (sp.stkOnly || sp.stkAll || npcStkOn())) r += '- ' + (sp.stkOnly ? '表情包清单（名字要一字不差）：' + STICKER_NAMES.join('、') : '想发表情包时单独一行写 <bqb>表情包名</bqb>，可选：' + stickerHint(30)) + '\n';
     if (sp.pic && !sp.picOnly && !sp.one) r += '- 想发照片时单独一行写 [发送了照片：……]，方括号里用文字把画面描述出来\n';
     r += '- 不要角色名前缀、不要时间戳、不要旁白动作、不要括号里的心理描写\n';
     return r;
@@ -12443,6 +12485,8 @@
       raw = await phoneGenerate(await gmPrompt(c, G, !!_gm.strict[cid]), { feature: '小游戏（' + c.name + '）', app: 'games', chat: c.id });
       if (gen !== _gm.gen) return;                                       // 生成期间换了聊天：这一句是上一个聊天的
       var L = gmLines(raw, c);
+      // 12-20 设置「表情包：不发」：游戏里 TA 顺手发的表情包拿掉（字留着；一条不剩就照「TA 没接话」那条路）；「只能发表情包」照常
+      if (G.t !== 'mute' && !npcStkOn()) L = L.filter(function (x) { return x.k !== 'stk'; });
       var r = await gmMutate(cid, gid, function (X) {
         if (!X.wait) { gmPushAll(X, L); return { ok: true }; }            // 已经不欠了（比如你先点了「过」）：话照样摆出来
         var out = { ok: false };
@@ -31087,6 +31131,7 @@
     DOC.body.appendChild(ball);
 
     var panel = DOC.createElement('div'); panel.id = NS + '-panel';
+    if (nightOn()) panel.classList.add('tk-night');   // 夜间模式（12-20）：一放上页面就是深色，不先亮一下
     panel.innerHTML =
       '<div class="tk-screen">' +
         '<img class="tk-wall" alt="" data-i="0">' +
@@ -31120,6 +31165,7 @@
       try { VIEW.addEventListener('resize', vvBound); } catch (e) {}
       try { VIEW.addEventListener('orientationchange', vvBound); } catch (e) {}
     }
+    nightBind(true);   // 夜间模式「跟着系统」：系统换深色 / 浅色时跟着换（收摊时拿掉）
     if (!clockTimer) clockTimer = setInterval(tick, 30000);
     syncBadge();
   }
@@ -31330,6 +31376,10 @@
           '<p>平板、电脑上看着小，就放大一点：字、气泡、按钮一起变大。只存在这台浏览器里，平板和电脑各调各的；手机上本来就铺满屏幕，不用调。</p>' +
           '<div class="tk-pills" id="' + NS + '-size">' + SIZE_CHOICES.map(function (n) { return '<span class="tk-pill' + (sizePref() === n ? ' on' : '') + '" data-v="' + n + '">' + n + '%</span>'; }).join('') + '</div>' +
           '<p class="tk-hint" id="' + NS + '-sizenote" hidden></p></div>') +
+        // 夜间模式（12-20 Fan：「好像没有做夜间模式」）：三个胶囊，点了马上换、马上存
+        '<div class="tk-card"><h3>夜间模式</h3>' +
+          '<p>晚上看着太亮，就换成深色，壁纸也压暗一点。选「跟着系统」，电脑或手机换成深色时它也跟着换。这一项对所有卡都一样。</p>' +
+          '<div class="tk-pills" id="' + NS + '-night">' + [['off', '关'], ['on', '开'], ['auto', '跟着系统']].map(function (x) { return '<span class="tk-pill' + (nightPref() === x[0] ? ' on' : '') + '" data-v="' + x[0] + '">' + x[1] + '</span>'; }).join('') + '</div></div>' +
         myLookCardHtml() +   // 我的默认外观（12-08）：所有卡都用的一套外观
         phoneCardHtml() +
         '<div class="tk-card"><h3>手机专用 API</h3>' +
@@ -31355,6 +31405,11 @@
           '<div class="tk-f" id="' + NS + '-pr-pick"' + (c.preset === true ? '' : ' style="display:none"') + '>' +
             '<label for="' + NS + '-pr-name">用哪套预设</label><select id="' + NS + '-pr-name">' + presetOptions(c.presetName) + '</select>' +
             '<p class="tk-hint" id="' + NS + '-pr-info"></p></div>' +
+        '</div>' +
+        // 12-20 Fan：「设置里面的不要发送表情包，就是NPC不会主动发送表情包的设置开关」（cfg.npcStk，见 npcStkOn）；点一下就存，和悬浮球那几张一样
+        '<div class="tk-card"><h3>表情包</h3>' +
+          '<div class="tk-pills"><span class="tk-pill' + (c.npcStk !== false ? ' on' : '') + '" id="' + NS + '-nst-on">会发</span><span class="tk-pill' + (c.npcStk === false ? ' on' : '') + '" id="' + NS + '-nst-off">不发</span></div>' +
+          '<p class="tk-hint">不发：手机里的人只打字，不主动发表情包。你自己照样能发；小游戏「只能发表情包」照常。</p>' +
         '</div>' +
         ppCardHtml() +   // 手机提示词（12-08，§4b）：玩家写给手机的要求和挂上的世界书，所有卡通用
 
@@ -31397,7 +31452,7 @@
       // 先铺一层现有 cfg：以后新加的开关不会被这里漏掉冲没
       return Object.assign({}, cfg, { apiurl: $('f-url').value.trim(), key: $('f-key').value.trim(), model: $('f-model').value.trim(),
         presetName: promptSourceName($('pr-name').value),
-        source: on ? on.dataset.v : 'openai', temperature: DEFAULT_CFG.temperature, inject: cfg.inject !== false, floor: cfg.floor !== false, plotN: plotN(), plotV: 2 });
+        source: on ? on.dataset.v : 'openai', temperature: DEFAULT_CFG.temperature, inject: cfg.inject !== false, floor: cfg.floor !== false, npcStk: npcStkOn(), plotN: plotN(), plotV: 2 });
     }
     function note(t, cls) { var n = $('note'); n.textContent = t; n.className = 'tk-note ' + (cls || ''); }
     $('b-save').addEventListener('click', function () { saveCfg(readForm()); apisPaint(); note('已保存', 'ok'); });
@@ -31478,6 +31533,14 @@
       });
     });
     szNote();
+    var ntb = $('night');
+    if (ntb) ntb.querySelectorAll('.tk-pill').forEach(function (pl) {
+      pl.addEventListener('click', function () {
+        var f = readForm(); f.night = pl.dataset.v; saveCfg(f);
+        ntb.querySelectorAll('.tk-pill').forEach(function (q) { q.classList.toggle('on', q === pl); });
+        nightApply();
+      });
+    });
     $('ball-on').addEventListener('click', function () { var f = readForm(); f.ball = true; saveCfg(f); $('ball-on').classList.add('on'); $('ball-off').classList.remove('on'); applyOff(); });
     $('ball-off').addEventListener('click', function () { var f = readForm(); f.ball = false; saveCfg(f); $('ball-off').classList.add('on'); $('ball-on').classList.remove('on'); applyOff(); });
     $('bd-on').addEventListener('click', function () { var f = readForm(); f.badge = true; saveCfg(f); $('bd-on').classList.add('on'); $('bd-off').classList.remove('on'); applyOff(); syncBadge(); });
@@ -31510,6 +31573,8 @@
     $('pr-off').addEventListener('click', function () { var f = readForm(); f.preset = false; saveCfg(f); showPreset(); });
     $('pr-name').addEventListener('change', function () { saveCfg(readForm()); showPreset(); });
     showPreset();
+    // 表情包：会发 / 不发（12-20）。正文来信的规矩里那一行格式跟着换（refreshSyncRule），下面「手机提示词」里的口味「多发表情包」跟着变暗 / 亮回来
+    ['on', 'off'].forEach(function (k) { $('nst-' + k).addEventListener('click', function () { var f = readForm(); f.npcStk = k === 'on'; saveCfg(f); $('nst-on').classList.toggle('on', k === 'on'); $('nst-off').classList.toggle('on', k === 'off'); refreshSyncRule(); ppStkFill(); }); });
     $('sy-on').addEventListener('click', function () { var f = readForm(); f.sync = true; saveCfg(f); $('sy-on').classList.add('on'); $('sy-off').classList.remove('on'); refreshSyncRule(); });
     $('sy-off').addEventListener('click', function () { var f = readForm(); f.sync = false; saveCfg(f); $('sy-off').classList.add('on'); $('sy-on').classList.remove('on'); refreshSyncRule(); });
     $('ca-on').addEventListener('click', function () { var f = readForm(); f.cardAuto = true; saveCfg(f); $('ca-on').classList.add('on'); $('ca-off').classList.remove('on'); });
@@ -32390,6 +32455,8 @@
         noteArrival(cid);
         if (i < lines.length - 1) await sleep(pre ? 90 : 350);   // 已经在对比小卡上看过了：快快地排上去
       }
+      // 12-20 设置「表情包：不发」：TA 这一轮只发了表情包、拿掉以后一条不剩 → 和回了个空一样（上面那一句；➤ 照旧能让 TA 再回）
+      if (reply && !adds.length && !npcStkOn() && lines.some(npcStkHas) && viewing(cid)) appendMsg({ sender: 'system', text: c.name + '暂时没回，再发一条试试' }, true);
       var mg = await histMerge(cid, snap, adds, opened);
       replyDone(cid, mg, adds.length);
       if (pl.memo && !al && memoOn(c)) await memoPut(cid, pl.memo, histKey(adds.length ? adds[adds.length - 1] : snap[snap.length - 1]));   // 📝 TA 的备忘录（桌面小卡）；资料页关了的只剥掉不记
@@ -33112,6 +33179,9 @@
     if (MEMO_RE.test(line)) { line = memoTake([line]).lines[0] || ''; if (!line) return null; }   // 📝 备忘（memoTake 没先拿走的，比如别的 app 收的回复）：剥掉，不成气泡
     if (typeof cpWildTake === 'function' && /胶囊开?\s*[|｜:：]/.test(line)) { var wk = cpWildTake([line]); if (wk.n) { line = wk.lines[0] || ''; if (!line) return null; } }   // 时光胶囊（§4cp）：[胶囊|…|…] / [胶囊开|…] / [烧胶囊|…] 不成气泡
     if (typeof ptTake === 'function' && /喂了?猫|猫说|猫礼物|猫记/.test(line)) { var pk0 = ptTake([line]); if (pk0.n) { line = pk0.lines[0] || ''; if (!line) return null; } }   // 一起养三花（§4pt）：[喂猫] / [猫说|…] / [猫礼物|…] / [猫记|…]（12-12 第四批） 不成气泡
+    // 12-20 设置「表情包：不发」：AI 还是写了表情包（<bqb>、[表情包|…]、(表情:…)）——拿掉，剩下的字照常认（红包、语音、文字…），只剩表情包就整行不收
+    //   （私聊、群聊和路人、小号、↻ 重新回、TOY·LINK 里 TA 说的都走这里；引用回复「（回复X的「…」）」后面那半句在上面递归进来，也会拿）
+    if (!npcStkOn() && npcStkHas(line)) { line = npcStkStrip(line); if (!line) return null; }
     if ((m = locLine(line, c))) return m;   // 📍 位置
     if ((m = line.match(/^\(?\s*红包\s*\+?\s*(\d+(?:\.\d+)?)\s*(?:[|｜:：]\s*(.*?))?\s*\)?$/)) ||
         (m = line.match(/^\[\s*红包\s*[|｜]\s*(\d+(?:\.\d+)?)\s*(?:[|｜]\s*(.*?))?\s*\]$/))) {
@@ -33647,7 +33717,7 @@
       '【输出规则】\n' +
       '- 只写' + c.name + '发出的新消息，1～4 条按情绪和话题波动（不要每次都一样多），每条一行，只写消息内容\n' +
       '- 每条不超过 35 字，像真人打字，不复述{{user}}的话\n' +
-      '- 想发表情包时单独一行写 <bqb>表情包名</bqb>，可选：' + stickerHint(30, ctx + '\n' + chatText) + '\n' +
+      (npcStkOn() ? '- 想发表情包时单独一行写 <bqb>表情包名</bqb>，可选：' + stickerHint(30, ctx + '\n' + chatText) + '\n' : '') +   // 12-20 设置「表情包：不发」：这一行不带
       RICH_RULES + voiceNudge(c.name, '', c.id) + (typeof vcLangRule === 'function' ? vcLangRule(c.id, c.name, false) : '') +
       (avdWants(c) && _avd.st === 'ok' ? '- ' + c.name + '很少换头像。只有心情、处境或和{{user}}的关系有大变化时（在一起了、分手、吵架、换了工作、过节……），才可以另起一行写：(换头像|新头像是什么样，一句话，照' + c.name + '的性格、年龄、身份和此刻的心情想)\n' : '') +   // 12-11 TA 自己换头像（avdChange）
       // 📝 TA 的备忘录（12-12，桌面小卡）：上一条记下以后又聊了 MEMO_GAP 轮才提一次，所以是隔几轮一条
@@ -33692,7 +33762,7 @@
       '- 输出 ' + cnt + ' 条群成员的新消息（热闹话题可多、冷场可少），每条一行，格式严格为「角色名：消息」\n' +
       '- 不必人人都说话，谁会接这句谁说；可以互相接梗、互相拆台' + (g.open ? '；名单外的人用「昵称：消息」也行' : '') + '\n' +
       '- 每条不超过 35 字，像真人在群里打字\n' +
-      '- 想发表情包写「角色名：<bqb>表情包名</bqb>」，可选：' + stickerHint(20, ctx + '\n' + chatText) + '\n' +
+      (npcStkOn() ? '- 想发表情包写「角色名：<bqb>表情包名</bqb>」，可选：' + stickerHint(20, ctx + '\n' + chatText) + '\n' : '') +   // 12-20 设置「表情包：不发」：群里的人（路人也算）都不提
       '- 红包写「角色名：(红包+金额|留言)」，语音写「角色名：(语音|内容)」，照片写「角色名：(照片|照片上的画面)」，位置写「角色名：[位置|地点|离{{user}}多远]」（多远可以不写），领{{user}}的红包写「角色名：(领取红包)」；只在合适时用\n' +
       voiceNudge('群里的人', '「角色名：(语音|内容)」') + (typeof vcGroupLangRules === 'function' ? vcGroupLangRules(g.members) : '') +
       '- 不要生成{{user}}的消息，不要旁白，不要时间戳\n' +
@@ -33771,11 +33841,12 @@
       (own ? '- 这一轮剧情里如果有人给{{user}}的手机发来消息，照这张卡自己的手机消息格式，写在正文里消息到达的地方。\n'
         : '- 这一轮剧情里如果有人给{{user}}的手机发来消息，在正文里消息到达的地方另起一行写出来，一条消息一行，HH:MM 写这条消息在剧情里发出的时间，跟着剧情往后走、不早于前面已经发出的消息：\n' +
           '[消息|左|发信人|HH:MM]：内容\n' +
-          '- 语音、转账、图片、表情包也是一条一行，写法一样：\n' +
+          // 12-20 设置「表情包：不发」：正文来信也不教表情包那一行（refreshSyncRule 跟着设置重新注入）
+          '- 语音、转账、图片' + (npcStkOn() ? '、表情包' : '') + '也是一条一行，写法一样：\n' +
           '[语音|左|发信人|时长|短/中/长|HH:MM]：说的话\n' +
           '[转账|左|发信人|HH:MM|备注]：￥金额\n' +
           '[图片|左|发信人|HH:MM]：画面\n' +
-          '[表情|左|发信人|表情包名称]\n' +
+          (npcStkOn() ? '[表情|左|发信人|表情包名称]\n' : '') +
           '- 镜头跟着别人时，别人手机上的消息写成一行的话，发信人那一格写「发信人→收信人」：[消息|左|发信人→收信人|HH:MM]：内容\n') +
       SYNC_WHEN +
       // 12-10 Fan：「正文要不要写 u 的消息我们不管」——手机不替正文定{{user}}说不说话，跟着正文里写{{user}}的方式走（模型不认得「预设」这个词，只看得见自己正文怎么写）
@@ -34381,12 +34452,28 @@
     if (it.il === 1) { m.il = 1; m.o = i; }
     return { cid: chatId, m: m };
   }
+  // 正文来信（数据块、正文里的消息行、AI 写的聊天记录）里 NPC 发来的表情包（12-20 设置「表情包：不发」，见 npcStkOn）：
+  //   0＝照常收；1＝拿掉表情包、字留着；2＝整条只有表情包，不收。{{user}}自己的、语音 / 照片 / 转账这些不管；
+  //   这一楼以前就收进手机的那条（打开聊天重读开场白、翻回原来那页）照旧——记录里已经有的不动，只管新来的。
+  //   「[表情] 名字」是正文消息行里手机认不出名字的表情包（inlItem 写的）
+  function npcStkItem(it, mid, d) {
+    if (npcStkOn() || !it || typeof it !== 'object' || it.u === 1 || it.k) return 0;
+    var t = String(it.text || '').slice(0, 500), bare = /^\[表情\] \S/.test(t);
+    if (!bare && !npcStkHas(t)) return 0;
+    var had = Object.keys(d).some(function (k) {
+      return k.indexOf('h_') === 0 && Array.isArray(d[k]) && d[k].some(function (m) { return m && m.fl === mid && m.sender !== 'user' && (m.text === t || m.gt === bqbToText(t)); });
+    });
+    if (had) return 0;
+    return bare || !npcStkStrip(t) ? 2 : 1;
+  }
   async function applyInbox(mid, items, quiet) {
     var byChat = {}, d = phoneData();
     Object.keys(d).forEach(function (k) {                                   // 这楼以前带来过消息的会话
       if (k.indexOf('h_') === 0 && Array.isArray(d[k]) && d[k].some(function (m) { return m && m.fl === mid; })) byChat[k.slice(2)] = [];
     });
     (items || []).forEach(function (it, i) {
+      var sk = npcStkItem(it, mid, d); if (sk === 2) return;                      // 12-20 设置「表情包：不发」：只有表情包的那条不收（也不为它建临时联系人）
+      if (sk === 1) it = Object.assign({}, it, { text: npcStkStrip(it.text) });   // 字和表情包混着：留字（拷一份改，楼层变量里存的那份不动）
       var r = null; try { r = inboxMsgOf(it, mid, i); } catch (e) { console.log('[狸猫机] 一条正文消息没收进来', e); }
       if (r) (byChat[r.cid] = byChat[r.cid] || []).push(r.m);
     });
@@ -35738,6 +35825,7 @@
       try { VIEW.removeEventListener('orientationchange', vvBound); } catch (e) {}
       vvBound = null;
     }
+    nightBind(false);
     phoneOpen = false; _deskEdit = false; _wizTrip = null;
     try { uninjectPrompts([INJ_ID, SYNC_INJ_ID, PERM_INJ_ID]); } catch (e) {}
     try { if (typeof forumDisarm === 'function') forumDisarm(); } catch (e) {}   // 论坛休眠
@@ -37877,6 +37965,269 @@
     P + ' .tk-wz-xtxt{width:100%;height:150px;font:11px/1.45 ui-monospace,Consolas,monospace;border:1px solid var(--line);border-radius:8px;padding:6px;resize:vertical;background:#fff;color:var(--ink)}'
   );
 
+  // ══════════════════════════════════════
+  //  §4夜  夜间模式（12-20 Fan：「好像没有做夜间模式」：晚上开着手机太亮，以前只有「阅读」自己有夜间）
+  //  面板根上挂着 tk-night（nightApply，§3）才生效；关着时这里一条都不中，界面和以前一模一样。
+  //  配色：暖一点的深灰褐，和白天的米色是一套——屏幕底 #1f1c19，顶栏 / 输入栏 #26221f，卡片比底亮一点；
+  //    正文 #ece4da（不用纯白），次要字一级比一级暗，但都在深底上看得清（对比度 ≥ 4.5）；不用纯黑。
+  //  做法：先换面板上的几个变量（--ink --ink2 --ink3 --paper --line，各聊天皮肤的 --c-*），再把写死的浅色底一处处盖掉。
+  //    强调色 --sky 不改（作者的主色写在面板的 style 上，照旧用），另外从它调出两个：--nt-acc 深底上的字和线（调亮）、--nt-fill 实心底配浅色字（调深）。
+  //    自己的气泡：从 --me-bub（默认的粉 / 作者主色 / 商城素款的颜色）取色相，压到同一个暗度，字用同色相的浅色。
+  //  不动的：商城和作者的花样气泡（.tk-skd）、外壳图、液晶外壳（olive_lcd 自己就是一块屏，NX 跳过它）、本来就是深色的 app、阅读自己的「夜间」。
+  //  壁纸照常显示，只压暗一点（brightness），上面的字看得清。
+  // ══════════════════════════════════════
+  (function () {
+    var N = P + '.tk-night', NX = N + ':not(.tk-shell-olive_lcd)';
+    var CS = NX + ' .tk-cs', W = NX + '.tk-wx .tk-cs', A = NX + '.tk-wa .tk-cs', L = NX + '.tk-ln .tk-cs';
+    var BUB = ' .tk-bub:not(.tk-skd):not(.ta-bub):not(.rp)', WBUB = ' .tk-bub:where(:not(.tk-skd):not(.ta-bub):not(.rp))', TBB = ' .tk-bub:not(.stk):not(.rp):not(.ta-bub):not(.tk-skd)';
+    // 自己的气泡：色相跟着 --me-bub，暗度固定（老浏览器不认 oklch(from …) 就用 color-mix 兑深色，颜色淡一点）
+    var ME_BG = 'color-mix(in oklab,var(--me-bub) 40%,#211d1a)', ME_INK = 'color-mix(in oklab,var(--me-bub) 14%,#f3ebe2)';
+    var ME_BG2 = 'oklch(from var(--me-bub) .45 calc(c * .9) h)', ME_INK2 = 'oklch(from var(--me-bub) .935 calc(c * .3) h)';
+    var OK_RCS = '@supports (color:oklch(from red l c h))';
+    // WhatsApp 的涂鸦：白天是深色细线（§4L 的 --wa-doodle），夜里换成浅色细线，照样淡淡一层
+    var dm = APP_CSS.join('\n').match(/--wa-doodle:(url\("data:image\/svg\+xml,[^"]+"\))/), NDOODLE = 'none';
+    if (dm) NDOODLE = dm[1].replace('%236f5d45', '%23e8dccb').replace('stroke-opacity%3D%22.08%22', 'stroke-opacity%3D%22.05%22');
+    // 自己画了一整套浅色纸面的 app（还没细调夜间）：在它们那一页里把变量换回白天的，照旧是浅色、字看得清；壁纸照样压暗。
+    //   卡里的 app（§11，.tk-xwrap 里是作者自己的样式）和聊天里摆着的小游戏棋盘也一样
+    var DAY = '--ink:#2a221a;--ink2:#6a5d50;--ink3:#a2978b;--paper:rgba(255,250,240,.90);--line:rgba(42,34,26,.10);--leaf:#6E9A3A;color-scheme:light;' +
+      '--nt-bar:rgba(250,246,238,.95);--nt-card:#fffaf2;--nt-up:#fff;--nt-pop:#fffaf7;--nt-in:#fff;--nt-bub:#fff;--nt-acc:var(--sky);--nt-fill:var(--sky);--nt-warn:#b5424f';
+    var DAY_SCR = ['swipe', 'food', 'news', 'web', 'games', 'skins', 'toy', 'skit', 'skitpack', 'skititem', 'skitplay', 'skitedit', 'boudoir', 'read', 'readbook', 'readchat', 'album', 'albumpic'];
+    var DAY_SEL = DAY_SCR.map(function (s) { return '[data-scr="' + s + '"]'; }).join(',');
+    var DAYS = N + ' .tk-screen:is(' + DAY_SEL + ') .tk-body', ND = N + ' .tk-screen:not(' + DAY_SEL + ')';
+    APP_CSS.push(
+      // ── 变量 ──
+      N + '{--ink:#ece4da;--ink2:#c5b9ab;--ink3:#a89c8e;--paper:rgba(43,38,34,.92);--line:rgba(236,228,218,.13);' +
+        '--leaf:#a5c97a;color-scheme:dark;' +
+        '--nt-bar:#26221f;--nt-card:#2c2723;--nt-up:#3a342e;--nt-pop:#35302a;--nt-in:#1d1a17;--nt-bub:#322d28;' +
+        '--nt-acc:color-mix(in oklab,var(--sky) 58%,#f1e9df);--nt-fill:color-mix(in oklab,var(--sky) 62%,#1a1714);--nt-warn:#ef8f98}',
+
+      DAYS + ',' + N + ' .tk-xwrap,' + N + ' .gm-board,' + N + ' .gm-panel,' + N + ' .gm-strip,' + N + '.tk-shell-olive_lcd .tk-screen.tk-cs{' + DAY + '}',   // 液晶外壳的聊天页：它自己那块屏的颜色照旧
+
+      // ══ 1. 外壳：屏幕、壁纸、状态栏、顶栏、横杠、提示、确认小卡 ══
+      NX + ' .tk-screen{background:linear-gradient(160deg,#2b3440 0%,#2e3424 28%,#25211d 52%,#3a2b2d 76%,#2c2935 100%);border-color:rgba(0,0,0,.5)}',
+      NX + ' .tk-wall{filter:brightness(.52) saturate(.88)}',
+      N + ' .tk-home{background:#e9e0d5;opacity:.45}',
+      N + ' .tk-nav{border-color:rgba(255,236,214,.07);box-shadow:0 1px 0 rgba(255,236,214,.05) inset,0 3px 10px rgba(0,0,0,.22)}',
+      N + ' .tk-back:hover,' + N + ' .tk-gear:hover,' + N + ' .tk-ib:hover,' + N + ' .tk-plus:hover,' + N + ' .tk-who:hover{background:rgba(255,240,225,.08)}',
+      N + ' .tk-toast{background:rgba(62,54,47,.97);color:#f2eae1;box-shadow:0 0 0 1px rgba(255,236,214,.08),0 6px 18px rgba(0,0,0,.4)}',
+      N + ' .tk-toast.warning,' + N + ' .tk-toast.error{background:rgba(124,42,54,.96)}',
+      N + ' .tk-xask{background:rgba(8,6,5,.5)}',
+      N + ' .tk-xask-card{background:var(--nt-pop);box-shadow:0 -1px 0 rgba(255,236,214,.08),0 -10px 30px rgba(0,0,0,.45)}',
+      N + ' .tk-xask-top b{color:#f0c9e2}',
+      N + ' ::-webkit-scrollbar-thumb{background:rgba(236,228,218,.2)}',
+
+      // ══ 2. 桌面：图标下面的字、大钟、日期胶囊、dock ══
+      N + ' .tk-app>span{color:#f3ece4}',
+      N + ' .tk-dclock{color:#f3ece4}',
+      N + ' .tk-dclock span,' + N + ' .tk-dmemo{background:linear-gradient(135deg,rgba(58,50,44,.62),rgba(44,37,33,.5));border-color:rgba(255,236,214,.16);box-shadow:inset 0 1px 0 rgba(255,236,214,.12),0 4px 14px rgba(0,0,0,.25)}',
+      N + ' .tk-dock{background:linear-gradient(160deg,rgba(62,54,47,.58),rgba(38,33,29,.5));border-color:rgba(255,236,214,.13);box-shadow:inset 0 1px 0 rgba(255,236,214,.12),inset 0 -1px 0 rgba(255,236,214,.04),0 12px 30px rgba(0,0,0,.35)}',
+      '@supports not ((-webkit-backdrop-filter:blur(1px)) or (backdrop-filter:blur(1px))){' + N + ' .tk-dock{background:rgba(44,38,33,.92)}}',
+      N + ' .tk-app>b{border-color:#2c2723}',
+      N + ' .tk-dedone{background:rgba(58,50,44,.92);border-color:rgba(255,236,214,.2);color:#f0c9e2}',   // 桌面排图标时右上角的「完成」
+
+      // ══ 3. 列表、卡片、设置里的那些控件 ══
+      N + ' .tk-item,' + N + ' .tk-card,' + N + ' .tk-empty,' + N + ' .tk-wl,' + N + ' .tk-wl-row,' + N + ' .fd-card,' + N + ' .fd-state{border-color:rgba(255,236,214,.07);box-shadow:0 1px 0 rgba(255,236,214,.04) inset}',
+      N + ' .tk-av{background-color:#3a342e}',
+      N + ' .tk-un{background:#c63f58;color:#fdf3ef}',
+      N + ' .tk-q{background:var(--nt-fill);color:#f4ede4}',
+      N + ' .tk-flush{background:linear-gradient(135deg,color-mix(in oklab,#7BAFD4 55%,#1a1714),var(--nt-fill));color:#f4ede4;box-shadow:0 4px 12px rgba(0,0,0,.3)}',
+      N + ' .tk-cdot{box-shadow:0 0 0 2px var(--nt-card)}',
+      N + ' .tk-pill{background:var(--nt-up);border-color:rgba(236,228,218,.1);color:var(--ink2)}',
+      N + ' .tk-pill.on{background:var(--nt-fill);border-color:var(--nt-fill);color:#f4ede4}',
+      N + ' .tk-btn{background:var(--nt-up);border-color:rgba(236,228,218,.1);color:var(--ink)}',
+      N + ' .tk-btn.pri{background:linear-gradient(135deg,color-mix(in oklab,#7BAFD4 55%,#1a1714),var(--nt-fill));color:#f4ede4;border-color:transparent}',
+      N + ' .tk-btn.warn,' + N + ' .tk-note.bad,' + N + ' .tk-more .tk-tip.bad,' + N + ' .tk-pf-act.warn,' + N + ' .tk-pf-act.warn span,' + N + ' .tk-stk-prev.bad{color:var(--nt-warn)}',
+      N + ' .tk-wz-link{color:#ec9cc4}',
+      N + ' a,' + N + ' .tk-vset .tk-vh a,' + N + ' .tk-vset a{color:var(--nt-acc)}',
+      N + ' .tk-lv-pick .tk-lv-hint{color:#ede5db;text-shadow:0 1px 3px rgba(0,0,0,.6)}',   // 小狸 Live 挑人那页：这行字直接压在壁纸上
+      N + ' .tk-tempbar b{color:var(--nt-acc)}',
+      N + ' .tk-wl-row b.in{color:#8fca9b}',
+      // 输入框、下拉框（白天是白底 + 只认浅色，这里换成嵌进去的深底）
+      N + ' .tk-f input,' + N + ' .tk-f select,' + N + ' .tk-f textarea,' + N + ' .tk-more input,' + N + ' .tk-more textarea,' + N + ' textarea.tk-in,' + N + ' .tk-ctext,' + N + ' .tk-wz-xtxt{' +
+        'background:var(--nt-in)!important;color:var(--ink)!important;-webkit-text-fill-color:var(--ink)!important;border-color:rgba(236,228,218,.14);color-scheme:dark}',
+      N + ' .tk-f input:focus,' + N + ' .tk-f select:focus,' + N + ' .tk-f textarea:focus,' + N + ' textarea.tk-in:focus{border-color:var(--nt-acc)}',
+      N + ' .tk-f select option{background:#2c2723;color:#ece4da}',
+      N + ' .tk-confirm{background:var(--nt-up)}', N + ' .tk-tick{background:var(--nt-in)}',
+      N + ' .tk-pick{background:rgba(0,0,0,.4)}',
+      N + ' .tk-pick-box{background:var(--nt-pop);border-color:rgba(255,236,214,.1);box-shadow:0 10px 28px rgba(0,0,0,.5)}',
+      N + ' .tk-pick-t{color:var(--ink3)}', N + ' .tk-pick-box button{color:var(--ink)}', N + ' .tk-pick-box button:hover{background:rgba(255,240,225,.07)}',
+      N + ' .tk-lv-set,' + N + ' .tk-wad{background:var(--nt-up);color:var(--ink2)}', N + ' .tk-nav .tk-lv-set:hover{background:#463f37;color:var(--ink)}',
+      N + ' .tk-wpeek{background:var(--nt-pop);box-shadow:0 0 0 1px rgba(255,236,214,.08),0 6px 18px rgba(0,0,0,.4)}',
+      N + ' .tk-cstale{background:rgba(198,63,88,.14);border-color:rgba(226,83,106,.3)}',
+      N + ' .tk-wz-xapp{background:linear-gradient(135deg,rgba(58,48,38,.96),rgba(38,44,56,.94))!important}',
+      N + ' .tk-hint.tk-xok{color:#8fca9b}',
+      // 设置页最上面的「作者向导」入口、首页顶上那一行、向导里一行一行（白天是珍珠粉，夜里换成深一点的梅子色）
+      N + ' .tk-wz-entry{background:linear-gradient(135deg,rgba(76,48,64,.94),rgba(56,48,76,.92));border-color:rgba(255,236,214,.08)}',
+      N + ' .tk-wz-entry-t b,' + N + ' .tk-wz-hero>b,' + N + ' .tk-rf-h{color:#f0c9e2}',
+      N + ' .tk-wz-entry-t small,' + N + ' .tk-wz-hero>small,' + N + ' .tk-wz-tx small.tk-wz-note,' + N + ' .tk-rf-lab{color:#cdb2c6}',
+      N + ' .tk-wzoffer{background:rgba(58,50,44,.95);border-color:rgba(255,236,214,.1);box-shadow:0 3px 10px rgba(0,0,0,.3);color:#f0c9e2}',
+      N + ' .tk-wzoffer-go,' + N + ' .tk-rf-no{color:#ec9cc4}', N + ' .tk-wzoffer-x:hover{background:rgba(255,240,225,.08)}',
+      N + ' .tk-wz-hero{background:radial-gradient(120% 90% at 100% 0%,rgba(255,236,214,.08),rgba(255,236,214,0) 55%),linear-gradient(135deg,#4a3040,#3a3350 55%,#2d4240);border-color:rgba(255,236,214,.08);box-shadow:0 8px 22px rgba(0,0,0,.3)}',
+      N + ' .tk-wz-head{background:var(--nt-up);color:#ec9cc4;box-shadow:none}', N + ' .tk-wz-head.same{color:#8fca9b}', N + ' .tk-wz-head.changed{background:#55401f;color:#f0cd8a}',
+      N + ' .tk-wz-row{border-color:rgba(255,236,214,.07);box-shadow:0 1px 0 rgba(255,236,214,.04) inset,0 3px 10px rgba(0,0,0,.2)}',
+      N + ' .tk-wz-n{background:var(--nt-up);color:#ec9cc4;box-shadow:inset 0 0 0 1.5px rgba(236,156,196,.45)}',
+      N + ' .tk-wz-row.done .tk-wz-n{background:linear-gradient(135deg,#984870,#71478f);color:#fbeef5}',
+      N + ' .tk-wz-row.warn .tk-wz-n{background:#7a5320;color:#f6deb4}',
+      N + ' .tk-wz-row.opt .tk-wz-n,' + N + ' .tk-wz-row.info .tk-wz-n{background:var(--nt-up);color:#c4b0bf;box-shadow:inset 0 0 0 1px rgba(196,176,191,.25)}',
+      N + ' .tk-wz-q{background:var(--nt-up);color:#c4b0bf}', N + ' .tk-wz-q[aria-expanded="true"]{background:#a8507c;color:#fbeef5}',
+      N + ' .tk-wz-st{color:#c4b0bf;background:var(--nt-up)}',
+      N + ' .tk-wz-row.done .tk-wz-st,' + N + ' .tk-wz-st.done{color:#9ad1a5;background:rgba(120,200,140,.12)}',
+      N + ' .tk-wz-row.warn .tk-wz-st,' + N + ' .tk-wz-st.warn{color:#e3ba72;background:rgba(214,160,60,.14)}',
+      N + ' .tk-wz-row.todo .tk-wz-st,' + N + ' .tk-wz-st.todo{color:#ec9cc4;background:rgba(236,156,196,.12)}',
+      N + ' .tk-wz-qa{background:rgba(255,240,225,.05)}',
+      N + ' .tk-wz-setup,' + N + ' .tk-wz-warn{background:rgba(214,160,60,.1)}', N + ' .tk-wz-warn p{color:#e9c88e!important}',
+      N + ' .tk-wz-ul.yes li::marker{color:#8fca9b}',
+      // 模型拒绝的小卡、「检查一下能不能用」的结果、报错页
+      N + ' .tk-rf{background:rgba(8,6,5,.5)}',
+      N + ' .tk-rf-card{background:var(--nt-pop);box-shadow:0 -1px 0 rgba(255,236,214,.08),0 -10px 30px rgba(0,0,0,.45)}',
+      N + ' .tk-rf-txt{background:var(--nt-in)}',
+      N + ' .tk-ck-h.ok,' + N + ' .tk-rp-done h3{color:#8fca9b!important}', N + ' .tk-ck-h.bad{color:var(--nt-warn)}',
+      N + ' .tk-ck-tip{background:rgba(236,156,196,.1);border-color:rgba(236,156,196,.25)}', N + ' .tk-ck-tip.ok{background:rgba(120,200,140,.1);border-color:rgba(120,200,140,.25)}',
+
+      // ══ 4. 资料页 / 群资料 ══
+      N + ' .tk-pf-hero{background:linear-gradient(160deg,color-mix(in srgb,var(--pf-acc,#8a7d70) 14%,rgba(43,38,34,.94)),var(--paper) 62%)}',
+      N + ' .tk-pf-av .tk-av{box-shadow:0 4px 12px rgba(0,0,0,.35),0 0 0 3px rgba(236,228,218,.22)}',
+      N + ' .tk-pf-badge{background:#e9e0d5;color:#2a221a;box-shadow:0 0 0 2px var(--nt-card)}',
+      N + ' .tk-pf-tags span{background:rgba(255,240,225,.07);border-color:rgba(255,236,214,.1)}',
+      N + ' .tk-pf-tags span.tmp{background:rgba(214,160,60,.16);color:#e3ba72}',
+      N + ' .tk-pf-stats{background:rgba(255,240,225,.035)}', N + ' .tk-pf-stats span{color:var(--ink2)}',
+      N + ' .tk-pf-ctext{background:rgba(255,240,225,.05);border-bottom-color:rgba(255,240,225,.05)}',
+      N + ' .tk-pf-act:hover{background:rgba(255,240,225,.05)}',
+      N + ' .tk-pf-tg{background:#4a433c}', N + ' .tk-pf-tg i{background:#e9e0d5}',
+      N + ' .tk-bad,' + N + ' .fd-state.bad{color:var(--nt-warn)}', N + ' .fd-state.bad{background:rgba(198,63,88,.14);border-color:rgba(226,83,106,.3)}',
+      N + ' .tk-fp-foot{background:linear-gradient(180deg,rgba(38,34,31,0),rgba(38,34,31,.96) 30%)}',
+      N + ' .tk-fp-txt em,' + N + ' .tk-fp-row.had .tk-tick{background:rgba(255,240,225,.08)}',
+
+      // ══ 信息流（微博 / 小红书 / Instagram / 论坛 / 超话）：主色当字用时调亮，当底用时调深；搜索框、页签、表单 ══
+      N + ' .fd-search button{color:color-mix(in oklab,var(--fd-acc) 60%,#f1e9df)}',
+      N + ' .fd-btn,' + N + ' .fd-ftabs span.on,' + N + ' .fd-form .tk-pill.on,' + N + ' .fd-form .fd-pub{background:color-mix(in oklab,var(--fd-acc) 66%,#1a1714);border-color:transparent;color:#f6eee6}',
+      N + ' .fd-ftabs span{background:var(--nt-up);border-color:rgba(236,228,218,.1)}',
+      N + ' .fd-fcm{background:rgba(124,92,240,.16)}',
+      N + ' .fd-bar input,' + N + ' .fd-form input,' + N + ' .fd-form textarea{background:var(--nt-in)!important;color:var(--ink)!important;-webkit-text-fill-color:var(--ink)!important;border-color:rgba(236,228,218,.14);color-scheme:dark}',
+      // 帖子里的「照片」（还没冲洗出来的那种画出来的底）：压暗，字换浅色
+      N + ' .fd-img{color:#ece4da}', N + ' .fd-img::before{background:rgba(24,20,17,.6)}', N + ' .fd-img>svg{opacity:.6}',
+      N + ' .fd-img span{background:rgba(24,21,18,.6)}', N + ' .fd-img strong{color:#f3ebe2}', N + ' .fd-img .al-dev{opacity:1}',
+      N + ' .fd-img.fd-pho{background:#3a342e}',
+      // ══ 朋友圈 / 动态：白天是一张白纸，夜里是深色的纸；名字那种蓝 / 墨绿调亮，深底上看得清 ══
+      N + ' .fd-moments{--fd-link:#97a9d1}', N + ' .fd-mmk-whatsapp{--fd-link:#5cc8ae}', N + ' .fd-mmk-line{--fd-link:#6acb8a}',
+      N + ' .fd-mmsheet{background:var(--nt-card);box-shadow:0 0 0 1px rgba(255,236,214,.06),0 1px 4px rgba(0,0,0,.3)}',
+      N + ' .fd-mm{border-top-color:rgba(255,236,214,.07)}', N + ' .fd-mm.cmon{background:rgba(255,240,225,.035)}',
+      N + ' .fd-mmt{color:var(--ink)}', N + ' .fd-mmcv{filter:brightness(.82)}',
+      N + ' .fd-mmdots{background:var(--nt-up)}', N + ' .fd-mmdots:active{background:#4a433c}',
+      N + ' .fd-mmpop{background:#4e463e;color:#f2eae1}',
+      N + ' .fd-mmbox{background:var(--nt-up);color:var(--ink)}', N + ' .fd-mmbox::before{border-bottom-color:var(--nt-up)}',
+      N + ' .fd-mmlk+.fd-mmcs{border-top-color:rgba(255,236,214,.08)}', N + ' .fd-mmc[data-fd]:active{background:rgba(255,240,225,.08)}',
+
+      // ══ 5. 聊天：三套皮共用的部分 ══
+      // 不在聊天页的气泡（别的 app 里借用的）和打字中
+      //   （:where 不加分量：各 app 自己给气泡写的样子照旧盖过这里）
+      N + WBUB + '{background:var(--nt-bub);color:var(--ink);box-shadow:0 1px 1px rgba(0,0,0,.25)}',
+      ND + ' .tk-msg.me' + WBUB + '{background:' + ME_BG + ';color:' + ME_INK + '}',   // 小商城（白天那一套）里的气泡样子照旧
+      OK_RCS + '{' + ND + ' .tk-msg.me' + WBUB + '{background:' + ME_BG2 + ';color:' + ME_INK2 + '}}',
+      // 聊天里那几种小卡（分享的动态、照片、读书摘句、时光胶囊）：白天是白 / 米色的纸，夜里换成深色的纸
+      N + ' .tk-chat .tk-bub.fd-shb{background:var(--nt-bub)!important;color:var(--ink)!important;border-color:rgba(255,236,214,.08)}',
+      N + ' .tk-bub.gm-photo{border-color:rgba(236,228,218,.24)}',
+      N + ' .tk-chat .tk-bub.tk-rd-bub{background:#332d27!important;color:#e9dfd2!important;border-color:rgba(255,236,214,.1)}',
+      N + ' .tk-bub.cp-bub:not(.burnt){background:linear-gradient(180deg,#3a3129,#30281f)!important;color:#ecdcc6!important;border-color:rgba(214,170,120,.22)!important}',
+      N + ' .tk-typing{background:var(--nt-bub);box-shadow:none}',
+      N + ' .tk-screen:not(.tk-cs) .tk-chat{background:linear-gradient(180deg,rgba(31,28,25,.62),rgba(31,28,25,.72))}',
+      N + ' .tk-tsep span{background:rgba(255,240,225,.06)}', N + ' .tk-sys span{background:rgba(255,240,225,.07)}',
+      N + ' .tk-rq{background:rgba(255,240,225,.07);color:var(--ink2)}',
+      N + ' .vc-text{background:rgba(255,240,225,.07);color:var(--ink2)}',
+      N + ' .tk-redo:hover i{background:rgba(255,240,225,.1);color:var(--ink)}',
+      '@media (hover:hover){' + N + ' .tk-redo::after{background:var(--nt-pop);color:var(--ink2);box-shadow:0 0 0 1px rgba(255,236,214,.08),0 2px 6px rgba(0,0,0,.35)}}',
+      N + ' .tk-mmenu{background:rgba(66,58,51,.98);box-shadow:0 0 0 1px rgba(255,236,214,.08),0 4px 16px rgba(0,0,0,.45)}',
+      N + ' .tk-mmenu button{color:#f2eae1}',
+      // 多选：圈圈、底下细条
+      N + ' .tk-msel [data-hk]:not(.gm-l)::before,' + N + ' .tk-stk-sel .tk-cell::after{border-color:rgba(236,228,218,.4);background-color:rgba(29,26,23,.8)}',
+      N + ' .tk-msel [data-hk].ms-on:not(.gm-l)::before,' + N + ' .tk-stk-sel .tk-cell.on::after{border-color:var(--ms-on);background-color:var(--ms-on)}',
+      N + ' .tk-msbar .tk-msdel,' + N + ' .tk-stk-bar button[data-stk="del"]{color:#f0868a}',
+      N + ' .tk-msbar .tk-msdel{background:rgba(240,134,138,.13)}', N + ' .tk-msbar .tk-msdel:not(:disabled):hover{background:rgba(240,134,138,.2)}',
+      N + ' .tk-msbar .tk-msdel:disabled{color:rgba(236,228,218,.32);background:rgba(255,240,225,.05)}',
+      N + ' .tk-rqbar .tk-rqx{background:rgba(236,228,218,.12)}',
+      // 输入栏、表情包、＋ 面板
+      N + ' .tk-inbar{border-top-color:var(--line)}',
+      N + ' .tk-send{background:linear-gradient(135deg,color-mix(in oklab,#7BAFD4 55%,#1a1714),var(--nt-fill));color:#f4ede4;box-shadow:0 2px 6px rgba(0,0,0,.3)}',
+      N + ' .tk-send.has::after{border-color:var(--nt-bar)}',
+      N + ' .tk-screen:not(.tk-cs) .tk-stk,' + N + ' .tk-screen:not(.tk-cs) .tk-more{background:rgba(38,34,31,.97)}',
+      N + ' .tk-stk-tab:hover{background:rgba(255,240,225,.06)}',
+      N + ' .tk-cell{background:var(--nt-up);box-shadow:0 1px 2px rgba(0,0,0,.25)}',
+      N + ' .tk-cell.tk-stk-add{background:transparent;border-color:rgba(236,228,218,.28)}',
+      N + ' .tk-cell.tk-stk-add:hover{border-color:var(--nt-acc);color:var(--nt-acc)}',
+      N + ' .tk-stk-pop{background:rgba(8,6,5,.55)}',
+      N + ' .tk-stk-pop .tk-card{background:var(--nt-pop);box-shadow:0 0 0 1px rgba(255,236,214,.08),0 6px 20px rgba(0,0,0,.45)}',
+      N + ' .tk-stk-prev{background:rgba(255,240,225,.05)}',
+      N + ' .tk-more .tk-tab{background:var(--nt-up);border-color:rgba(236,228,218,.1)}',
+      N + ' .tk-more .tk-tab.on{border-color:var(--nt-acc);background:var(--sky-soft)}',
+      N + ' .tk-more .tk-go{background:linear-gradient(135deg,#b0503a,#93342a);color:#f8ece4}',
+      N + ' .tk-more .tk-go.vc{background:linear-gradient(135deg,color-mix(in oklab,#7BAFD4 55%,#1a1714),var(--nt-fill))}',
+      N + ' .tk-more .tk-go.lc{background:linear-gradient(135deg,#3d7a5c,#2c6348)}',
+      // 红包、位置卡
+      N + ' .tk-bub.rp{background:linear-gradient(160deg,#b4533a,#97352a)!important;color:#f8ece4!important;box-shadow:0 3px 10px rgba(0,0,0,.3)!important}',
+      N + ' .tk-bub.rp.opened{background:linear-gradient(160deg,#6f4a3e,#5e3d33)!important}',
+      N + ' .rp-foot{background:rgba(20,16,13,.35);color:#ead7c9}', N + ' .rp-st{opacity:1}',
+      N + ' .tk-bub.loc{background:var(--nt-bub)!important;color:var(--ink)!important;border-color:rgba(255,236,214,.08)}',
+      N + ' .tk-loc-t b{color:var(--ink)}', N + ' .tk-loc-t span{color:var(--ink3)}', NX + ' .tk-loc-map{border-top-color:rgba(255,236,214,.06);filter:invert(.88) hue-rotate(180deg) saturate(.7) brightness(.95)}',   // 小地图翻成深色地图（色相转回来，红色的钉子还是红的）
+
+      // ── 聊天页的外壳（三套皮共用）──
+      CS + ' .tk-x{background:rgba(255,240,225,.12)}', CS + ' .tk-x:hover{background:rgba(255,240,225,.22)}',
+      CS + ' .tk-cnav .tk-back:hover,' + CS + ' .tk-cnav .tk-gear:hover{background:rgba(255,240,225,.08)}',
+      CS + ' .tk-tempbar{background:#3a3226}',
+      CS + ' .tk-ma.tk-mine.ini{background:linear-gradient(140deg,#56606d,#3f4855)}',
+
+      // ══ 微信 ══
+      W + '{--c-bar:#24211e;--c-ink:#ece4da;--c-line:rgba(236,228,218,.08);--c-pg:#191715;--c-wash:rgba(25,23,21,.8);--c-ibar:#24211e;--c-home:rgba(236,228,218,.4)}',
+      W + ' .tk-chat' + BUB + '{background:var(--nt-bub);color:var(--ink)}',
+      W + ' .tk-chat .tk-msg.me' + BUB + '{background:' + ME_BG + ';color:' + ME_INK + '}',
+      OK_RCS + '{' + W + ' .tk-chat .tk-msg.me' + BUB + '{background:' + ME_BG2 + ';color:' + ME_INK2 + '}}',
+      W + ' .tk-chat .tk-sn{color:#a89c8e!important}',
+      W + ' .tk-chat .tk-tsep span,' + W + ' .tk-chat .tk-sys span{color:#a89c8e}',
+      NX + '.tk-wx.tk-wallon .tk-cs .tk-chat .tk-tsep span,' + NX + '.tk-wx.tk-wallon .tk-cs .tk-chat .tk-sys span{background:rgba(44,39,35,.78);color:#b3a799}',
+      W + ' .tk-chat .tk-bub.rp{background:#9c5516!important}', W + ' .tk-chat .tk-bub.rp.opened{background:#6f4f33!important}',
+      W + ' .tk-chat .rp-foot{background:none;border-top-color:rgba(255,236,214,.18);color:#f8ece4}',
+      W + ' .tk-inbar textarea.tk-in{background:#332e29!important}',
+      W + ' .tk-inbar .tk-send{background:#07a556;color:#f4ede4}',
+      W + ' .tk-inbar:has(textarea.tk-in:placeholder-shown) .tk-send:not(.has){background:none;color:#8a8076}',
+      W + ' .tk-inbar .tk-stkb.on{color:#2ec46f}',
+
+      // ══ WhatsApp ══
+      A + '{--c-bar:#221f1c;--c-ink:#ece4da;--c-line:rgba(236,228,218,.07);--c-pg:#1a1816;--c-wash:rgba(26,24,22,.82);--c-img:' + NDOODLE + ';--c-ibar:#221f1c;--c-home:rgba(236,228,218,.4)}',
+      A + ' .tk-cnav .tk-back,' + A + ' .tk-cnav .tk-pfm,' + A + ' .tk-inbar .tk-plus,' + A + ' .tk-inbar .tk-field{background:#322d28;box-shadow:0 1px 2px rgba(0,0,0,.35),0 0 0 .5px rgba(255,236,214,.06)}',
+      A + ' .tk-chat' + BUB + '{background:var(--nt-bub);color:var(--ink);box-shadow:0 1px .5px rgba(0,0,0,.3)}',
+      A + ' .tk-chat .tk-msg.me' + BUB + '{background:' + ME_BG + ';color:' + ME_INK + '}',
+      OK_RCS + '{' + A + ' .tk-chat .tk-msg.me' + BUB + '{background:' + ME_BG2 + ';color:' + ME_INK2 + '}}',
+      A + ' .tk-chat .tk-sn{filter:brightness(1.45)}',   // 群里每人的名字是各自的颜色（写在元素上），夜里整体调亮一点
+      A + ' .tk-chat .tk-mt{color:#a89c8e}',
+      A + ' .tk-chat .tk-msg.me' + TBB + '~.tk-mt{color:rgba(243,235,226,.72)}',
+      A + ' .tk-chat .tk-msg.me .tk-mt::after{background:rgba(243,235,226,.6)}',
+      A + ' .tk-chat .tk-msg.me:has(~.tk-msg:not(.me)) .tk-mt::after{background:#5cc4ef}',
+      A + ' .tk-chat .tk-mb:has(>.stk) .tk-mt{background:rgba(44,39,35,.9);box-shadow:none}',
+      A + ' .tk-chat .tk-mb:has(>.rp) .tk-mt{color:#e6cfc0}',
+      A + ' .tk-chat .tk-tsep span{background:#2d2925;color:#d6cbbe;box-shadow:none}',
+      A + ' .tk-chat .tk-sys span{background:#3a3225;color:#e2d2ae;box-shadow:none}',
+      A + ' .tk-chat .tk-bub.rp{box-shadow:0 1px .5px rgba(0,0,0,.3)!important}',
+      A + ' .tk-inbar .tk-send{background:#16935a;color:#f4ede4}',
+      A + ' .tk-inbar:has(textarea.tk-in:placeholder-shown) .tk-send:not(.has){background:none;color:#8a8076}',
+      A + ' .tk-inbar .tk-stkb.on{color:#2fc07a}',
+
+      // ══ LINE：灰蓝的底换成深一点的石板蓝灰，还认得出是 LINE ══
+      L + '{--c-bar:#262930;--c-ink:#e9e6e1;--c-line:rgba(220,226,238,.08);--c-pg:#20232a;--c-wash:rgba(32,35,42,.86);--c-ibar:#23252b;--c-home:rgba(236,228,218,.4)}',
+      L + ' .tk-chat' + BUB + '{background:#363a43;color:#ece8e2}',
+      L + ' .tk-chat .tk-msg.me' + BUB + '{background:' + ME_BG + ';color:' + ME_INK + '}',
+      OK_RCS + '{' + L + ' .tk-chat .tk-msg.me' + BUB + '{background:' + ME_BG2 + ';color:' + ME_INK2 + '}}',
+      L + ' .tk-chat .tk-typing{background:#363a43}', L + ' .tk-chat .tk-bub.loc{background:#363a43!important}', L + ' .tk-chat .tk-loc-t span{color:#b9bdc6}',
+      L + ' .tk-chat .tk-mt{color:rgba(214,221,234,.72)}',
+      L + ' .tk-chat .tk-sn{color:rgba(214,221,234,.72)!important}',
+      L + ' .tk-chat .tk-tsep span,' + L + ' .tk-chat .tk-sys span{background:rgba(214,221,234,.12);color:#dfe3ea}',
+      L + ' .tk-inbar{border-top-color:rgba(220,226,238,.06)}',
+      L + ' .tk-inbar .tk-plus{color:#d9dce2}',
+      L + ' .tk-inbar .tk-field{background:#30333a}',
+      L + ' .tk-inbar .tk-stkb{color:#a9aeb7}',
+      L + ' .tk-inbar .tk-send{color:#2bd56f}', L + ' .tk-inbar .tk-send.busy{color:#7d828a}',
+      L + ' .tk-inbar .tk-stkb.on{color:#2bd56f}'
+    );
+  })();
+
   try {
     // 新楼 / 翻页 / 删楼 / 换聊天：「让这件事发生」那一件跟着走，再告诉各 app（醒着的那份才做）
     if (tavern_events.GENERATION_STARTED) eventOn(tavern_events.GENERATION_STARTED, function (t, o, d) { if (_xReady) extOnStart(t, o, d); });
@@ -38454,6 +38805,8 @@
       applyInbox: applyInbox, restoreInbox: restoreInbox, purgeInboxAbove: purgeInboxAbove, clearChatOf: clearChatOf, queueRich: queueRich, recallMsg: recallMsg,
       replyPrivate: replyPrivate, replyGroup: replyGroup, appNote: appNote, appNoteBlock: appNoteBlock, notesCfgOf: notesCfgOf, savePlayerCfg: savePlayerCfg,
       stkSel: function () { return _stkSel ? Object.keys(_stkSel).length : -1; },
+      nightOn: function () { return nightOn(); }, nightPref: nightPref,   // 夜间模式（12-20）
+      npcStkOn: npcStkOn, npcStkHas: npcStkHas, npcStkStrip: npcStkStrip, npcStkItem: npcStkItem,   // 12-20 设置「表情包：会发 / 不发」（t_npcstk）
       ppCfg: ppCfg, ppCfgOf: ppCfgOf, ppSave: ppSave, ppBlock: ppBlock, ppBooksFor: ppBooksFor, ppWbRead: ppWbRead, ppWbNames: ppWbNames, PP: { KEY: PP_KEY, LONG: PP_LONG, HEAD: PP_HEAD, NAME_MAX: PP_NAME_MAX, LIST_MAX: PP_LIST_MAX },   // 手机提示词（12-08）
       altOf: altOf, altList: altList, altPrompt: altPrompt, altInjText: altInjText,   // 小号（1.21.11）
       myLook: myLook, myLookOn: function () { return myLookOn(); }, myLookSave: myLookSave, myLookClear: myLookClear, myLookUse: myLookUse, myLookLeftOut: myLookLeftOut, MYLOOK_KEY: MYLOOK_KEY,   // 我的默认外观（12-08）
