@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.30.0';
+  var VERSION = '1.31.0';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -143,6 +143,8 @@
   var STK_MINE_MAX = 1000;
   var _stkW = Promise.resolve();
   var _stkGroup = '';
+  var _stkGhost = 0;   // 12-20 长按松手那一下：手机会补发一个 click，落在刚弹出的小卡上（落在「删掉」上就没确认直接删了），这个时间点之前小卡不认点击
+  var _stkSel = null;   // 12-20 Fan：「增加批量删除表情包功能」。只在「我的」多选时按名字记勾，翻页、重排都不靠下标认图
 
   // ══════════════════════════════════════
   //  §2  工具
@@ -1934,6 +1936,7 @@
     phoneOpen = !!open;
     if (b) b.classList.toggle('open', phoneOpen);
     if (b) b.classList.toggle('tuck', phoneOpen && isNarrow());      // 手机尺寸：面板几乎占满屏，球压在内容上碍事，开着时先藏起来（右上角 ✕ 和底下那条横杠都能合上）
+    if (!open && _stkSel) closeStickers();
     if (!open) { p.style.display = 'none'; _deskEdit = false; if (_deskDrag) deskDragAbort(); snapSoon(2500); return; }
     unsnap();
     if (typeof lkPhoneOpening === 'function') lkPhoneOpening();   // LINK（§4lk）：好朋友的手机占满整屏时先收起来；电脑上是窗口就一起开着
@@ -5461,6 +5464,21 @@
     P + ' .tk-msbar button:focus-visible{outline:2px solid var(--ms-on);outline-offset:2px}',
     '@keyframes ' + NS + '-msin{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}',
     '@media (prefers-reduced-motion:reduce){' + P + ' .tk-msbar{animation:none}}',
+    // 12-20 Fan：「增加批量删除表情包功能」。借聊天多选的白勾和皮肤色，细条放在滚动网格外，窄屏也能一行放下
+    P + ' .tk-stk-foot .tk-wz-link{margin:0;font-size:inherit;line-height:inherit}',
+    P + ' .tk-stk-sel .tk-cell{position:relative;min-width:0;transform:none;user-select:none;-webkit-touch-callout:none}',
+    P + ' .tk-stk-sel .tk-cell::after{content:"";position:absolute;right:4px;top:4px;width:17px;height:17px;box-sizing:border-box;border-radius:50%;' +
+      'border:1.5px solid rgba(0,0,0,.28);background:rgba(255,255,255,.9) center/12px 12px no-repeat;pointer-events:none}',
+    P + ' .tk-stk-sel .tk-cell.on{outline:2px solid var(--ms-on);outline-offset:-2px}',
+    P + ' .tk-stk-sel .tk-cell.on::after{border-color:var(--ms-on);background-color:var(--ms-on);background-image:' + MS_TICK + '}',
+    P + ' .tk-msbar.tk-stk-bar{min-height:34px;padding:2px 10px;gap:6px;font-size:12.5px;white-space:nowrap}',
+    P + ' .tk-stk-bar span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;opacity:.7}',
+    P + ' .tk-stk-bar button{flex:none;padding:8px 5px;color:inherit}',
+    P + ' .tk-stk-bar button[data-stk="del"]{color:#E5484D}',
+    P + ' .tk-stk-bar button[data-stk="del"]:disabled{color:var(--ink3);cursor:default}',
+    P + ' .tk-stk-thumbs{gap:3px;white-space:nowrap}',
+    P + ' .tk-stk-thumbs img{width:28px;height:28px;min-width:0;border-radius:4px}',
+    P + ' .tk-stk-thumbs span{flex:none}',
     // 💬 引用回复（12-11）：长按冒出来的深色小菜单（引用 / 复制 / 多选）；气泡下面那一小块灰底；输入框上面那条小条。
     //   气泡下面那块和「你领取了对方的红包」那种系统行一个底（半透明白 + 灰字），壁纸上也看得清；小条用输入栏自己的底色和字色
     P + ' .tk-mmenu{position:absolute;z-index:30;display:flex;padding:3px;border-radius:10px;background:rgba(38,38,38,.94);box-shadow:0 4px 16px rgba(0,0,0,.22);animation:' + NS + '-mmin .12s ease-out both}',
@@ -31143,7 +31161,7 @@
     if (name !== 'desk') { _deskEdit = false; if (_deskDrag) deskDragAbort(); }
     if (_chatBack && !(name === 'chat' && id === _chatBack.id)) _chatBack = null;
     var fromDesk = currentScreen === 'desk' && name !== 'desk';
-    currentScreen = name; currentChatId = id || null; stickerOpen = false;
+    currentScreen = name; currentChatId = id || null; stickerOpen = false; _stkSel = null;
     markScreen();   // 先挂这页的记号（聊天页的 tk-cs）再画：画的时候量的东西（输入框提示 phFit、↻ 的位置 redoPlace）要按换好皮的排法量（§4L）
     var bd = body(); if (bd) { bd.classList.remove('tk-enter'); if (fromDesk) { void bd.offsetWidth; bd.classList.add('tk-enter'); setTimeout(function () { bd.classList.remove('tk-enter'); }, 220); } }
     if (name === 'home') renderHome();
@@ -31635,9 +31653,10 @@
     $('send').addEventListener('click', sendFn);
     $('stkbtn').addEventListener('click', function () {
       closeMore();
-      stickerOpen = !stickerOpen;
-      $('stk').classList.toggle('open', stickerOpen);
-      $('stkbtn').classList.toggle('on', stickerOpen);
+      if (stickerOpen) { closeStickers(); return; }
+      stickerOpen = true;
+      $('stk').classList.add('open');
+      $('stkbtn').classList.add('on');
     });
     $('plus').addEventListener('click', function () {
       var on = !$('more').classList.contains('open');
@@ -31873,29 +31892,82 @@
         (g.id === 'mine' ? STK_HEART : first[g.id] ? stickerImg(first[g.id]).replace(/ alt="[^"]*"/, ' alt=""') : '') + '</div>';
     }).join('');
     var list = STICKER_NAMES.filter(function (n) { return cur.match(STICKERS[n]); }), isMine = cur.id === 'mine';
-    grid.innerHTML = '<div class="tk-stk-cells">' + (isMine ? '<div class="tk-cell tk-stk-add" role="button" title="加一个表情包" aria-label="加一个表情包">＋</div>' : '') +
+    if (!isMine || !list.length) _stkSel = null;
+    var bar = stk.querySelector('.tk-stk-bar');
+    if (bar) bar.remove();
+    grid.classList.toggle('tk-stk-sel', !!_stkSel);
+    grid.innerHTML = '<div class="tk-stk-cells">' + (isMine && !_stkSel ? '<div class="tk-cell tk-stk-add" role="button" title="加一个表情包" aria-label="加一个表情包">＋</div>' : '') +
       list.map(function (n) { return '<div class="tk-cell" title="' + esc(n) + '" data-n="' + esc(n) + '">' + stickerImg(n) + '</div>'; }).join('') +
-      (isMine ? '<div class="tk-stk-foot">' + (list.length ? '长按可以删掉' : '贴一个图片链接，就能加进来，TA 也会用') + '</div>' : '') + '</div>';
+      (isMine && !_stkSel ? '<div class="tk-stk-foot">' + (list.length ? '长按可以删掉 · <button type="button" class="tk-wz-link" data-stk="start">选几张删掉</button>' : '贴一个图片链接，就能加进来，TA 也会用') + '</div>' : '') + '</div>';
+    if (_stkSel) {
+      bar = DOC.createElement('div'); bar.className = 'tk-msbar tk-stk-bar';
+      bar.innerHTML = '<span aria-live="polite"></span><button type="button" data-stk="all">全选</button>' +
+        '<button type="button" data-stk="exit">算了</button><button type="button" data-stk="del" disabled>删掉</button>';
+      stk.insertBefore(bar, tabs);
+      stkSelSync(null, mine);
+    }
     grid.scrollTop = 0;
   }
+  // 勾选时只改圈和底栏，不重建几百张图，也不把滚动位置拉回最上面。别的窗口删过的名字不算，全选只选看得见的这一批
+  function stkSelSync(action, mine) {
+    var bar = $('stk').querySelector('.tk-stk-bar'), live = Object.create(null), total = 0;
+    (mine || stkMine()).forEach(function (it) { live[it.n] = 1; });
+    // 重画后旧格子可能已经不在了，直接按最新名单清掉失效的勾
+    Object.keys(_stkSel).forEach(function (n) { if (!live[n]) delete _stkSel[n]; });
+    $('grid').querySelectorAll('[data-n]').forEach(function (c) {
+      var n = c.getAttribute('data-n');
+      if (!live[n]) { c.remove(); return; }
+      total++;
+      if (action === 'all') _stkSel[n] = 1;
+      else if (action === 'none') delete _stkSel[n];
+      c.classList.toggle('on', !!_stkSel[n]);
+    });
+    var names = Object.keys(_stkSel), count = names.length, all = count && count === total;
+    bar.querySelector('span').textContent = count ? '已选 ' + count + ' 张' : '点表情包勾选';
+    var btn = bar.querySelector('button');
+    btn.textContent = all ? '全不选' : '全选'; btn.setAttribute('data-stk', all ? 'none' : 'all');
+    bar.querySelector('[data-stk="del"]').disabled = !count;
+    return names;
+  }
+  function stkSelToggle(c) {
+    var n = c.getAttribute('data-n');
+    if (_stkSel[n]) delete _stkSel[n]; else _stkSel[n] = 1;
+    stkSelSync();
+  }
+  function stkSelExit() { _stkSel = null; stkPopClose(); renderStickers(); }
   // 面板上的点击都在这里接（网格每次重画，事件挂在面板上，只挂一次）
   function stkWire(stk) {
-    var timer = null, held = false;
+    var timer = null, held = null, touch = null;
     function cellOf(e) { return e.target && e.target.closest ? e.target.closest('.tk-cell, .tk-stk-tab') : null; }
     function mineOf(e) { var c = cellOf(e); return c && _stkGroup === 'mine' && c.getAttribute('data-n') ? c : null; }
+    function hold(c) {
+      if (held === c || !stk.contains(c)) return;
+      if (touch === c) held = c;   // 同一次长按可能还带出右键菜单和松手的点击，只勾一次
+      if (_stkSel) stkSelToggle(c); else stkDelPop(c.getAttribute('data-n'));
+    }
     stk.addEventListener('click', function (e) {
+      var btn = e.target.closest && e.target.closest('[data-stk]');
+      if (btn) {
+        var k = btn.getAttribute('data-stk');
+        if (k === 'start') { _stkSel = Object.create(null); renderStickers(); }
+        else if (k === 'exit') stkSelExit();
+        else if (k === 'del') stkSelPop();
+        else stkSelSync(k);
+        return;
+      }
       var c = cellOf(e); if (!c) return;
       if (c.classList.contains('tk-stk-tab')) { _stkGroup = c.getAttribute('data-g'); stkPopClose(); renderStickers(); }
       else if (c.classList.contains('tk-stk-add')) stkAddPop();
-      else if (held) held = false;                     // 长按删的那一下，松手不算发
+      else if (held === c) held = null;
+      else if (_stkSel) stkSelToggle(c);
       else sendSticker(c.getAttribute('data-n'));
     });
     stk.addEventListener('touchstart', function (e) {
-      var c = mineOf(e); held = false; clearTimeout(timer);
-      if (c) timer = setTimeout(function () { held = true; stkDelPop(c.getAttribute('data-n')); }, 500);
+      var c = mineOf(e); touch = c; held = null; clearTimeout(timer);
+      if (c) timer = setTimeout(function () { hold(c); }, 500);
     }, { passive: true });
-    ['touchend', 'touchmove', 'touchcancel'].forEach(function (k) { stk.addEventListener(k, function () { clearTimeout(timer); }, { passive: true }); });
-    stk.addEventListener('contextmenu', function (e) { var c = mineOf(e); if (c) { e.preventDefault(); stkDelPop(c.getAttribute('data-n')); } });
+    ['touchend', 'touchmove', 'touchcancel'].forEach(function (k) { stk.addEventListener(k, function () { clearTimeout(timer); if (k === 'touchend' && held) _stkGhost = Date.now() + 450; if (k !== 'touchmove') touch = null; }, { passive: true }); });
+    stk.addEventListener('contextmenu', function (e) { var c = mineOf(e); if (c) { e.preventDefault(); clearTimeout(timer); hold(c); } });
   }
   function stkPopClose() { var s = $('stk'), p = s && s.querySelector('.tk-stk-pop'); if (p) p.parentNode.removeChild(p); }
   // 盖在面板上的小卡：点外面或「算了」收起
@@ -31904,6 +31976,7 @@
     stkPopClose();
     var pop = DOC.createElement('div'); pop.className = 'tk-stk-pop';
     pop.innerHTML = '<div class="tk-card" role="dialog">' + html + '</div>';
+    pop.addEventListener('click', function (e) { if (Date.now() < _stkGhost) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);   // 长按松手补发的那一下不算
     pop.addEventListener('click', function (e) { e.stopPropagation(); if (e.target === pop || (e.target.closest && e.target.closest('[data-k="cancel"]'))) stkPopClose(); });
     stk.appendChild(pop);
     return pop;
@@ -31915,6 +31988,31 @@
     pop.querySelector('[data-k="del"]').addEventListener('click', function () {
       stkPopClose();
       stkMineWith(function (o) { o.items = o.items.filter(function (it) { return !(it && stkCleanName(it.n) === n); }); }).then(renderStickers);
+    });
+  }
+  function stkSelPop() {
+    var sel = _stkSel, names = stkSelSync(), count = names.length;
+    if (!count) return;
+    var pop = stkPop('<h3>删掉选中的 ' + count + ' 张？</h3><div class="tk-stk-prev tk-stk-thumbs">' +
+      names.slice(0, 8).map(function (n) { return stickerImg(n); }).join('') + (count > 8 ? '<span>等 ' + count + ' 张</span>' : '') + '</div>' +
+      '<div class="tk-note">删了要重新贴链接才能加回来。</div>' +
+      '<div class="tk-btns"><button type="button" class="tk-btn" data-k="cancel">算了</button><button type="button" class="tk-btn pri" data-k="del">删掉</button></div>');
+    if (!pop) return;
+    var del = pop.querySelector('[data-k="del"]');
+    del.addEventListener('click', function () {
+      del.disabled = true;
+      // 队列轮到这次写入时，按确认过的名字删，提示只数这次实际删掉的张数
+      var picked = Object.create(null), removed = 0;
+      names.forEach(function (n) { picked[n] = 1; });
+      stkMineWith(function (o) {
+        var before = o.items.length;
+        o.items = o.items.filter(function (it) { return !(it && picked[stkCleanName(it.n)]); });
+        removed = before - o.items.length;
+      }).then(function () {
+        if (_stkSel === sel) stkSelExit();
+        else if (_stkGroup === 'mine') renderStickers();
+        if (removed) phoneToast('success', '删掉了 ' + removed + ' 张'); else phoneToast('info', '选中的几张已经不在了');
+      }, function () { del.disabled = false; phoneToast('warning', '没删掉，再点一次「删掉」'); });
     });
   }
   function stkAddPop() {
@@ -32004,7 +32102,11 @@
     });
     box.focus();
   }
-  function closeStickers() { stickerOpen = false; var s = $('stk'), b = $('stkbtn'); if (s) s.classList.remove('open'); if (b) b.classList.remove('on'); }
+  function closeStickers() {
+    stickerOpen = false; var s = $('stk'), b = $('stkbtn');
+    if (s) s.classList.remove('open'); if (b) b.classList.remove('on');
+    if (_stkSel) stkSelExit();
+  }
   function closeMore() { var m = $('more'), p = $('plus'); if (m) m.classList.remove('open'); if (p) p.classList.remove('on'); }
   function setBusy(on) {
     generating = on; var s = $('send'); if (s) s.classList.toggle('busy', on); if (on) redoRemove(); else syncRedo();
@@ -38351,6 +38453,7 @@
       bbList: function () { return bbList(); }, bbAdd: bbAdd, bbBlock: bbBlock, bbRound: bbRound, BB: { MAX: BB_MAX, CHARS: BB_CHARS, LINE: BB_LINE },
       applyInbox: applyInbox, restoreInbox: restoreInbox, purgeInboxAbove: purgeInboxAbove, clearChatOf: clearChatOf, queueRich: queueRich, recallMsg: recallMsg,
       replyPrivate: replyPrivate, replyGroup: replyGroup, appNote: appNote, appNoteBlock: appNoteBlock, notesCfgOf: notesCfgOf, savePlayerCfg: savePlayerCfg,
+      stkSel: function () { return _stkSel ? Object.keys(_stkSel).length : -1; },
       ppCfg: ppCfg, ppCfgOf: ppCfgOf, ppSave: ppSave, ppBlock: ppBlock, ppBooksFor: ppBooksFor, ppWbRead: ppWbRead, ppWbNames: ppWbNames, PP: { KEY: PP_KEY, LONG: PP_LONG, HEAD: PP_HEAD, NAME_MAX: PP_NAME_MAX, LIST_MAX: PP_LIST_MAX },   // 手机提示词（12-08）
       altOf: altOf, altList: altList, altPrompt: altPrompt, altInjText: altInjText,   // 小号（1.21.11）
       myLook: myLook, myLookOn: function () { return myLookOn(); }, myLookSave: myLookSave, myLookClear: myLookClear, myLookUse: myLookUse, myLookLeftOut: myLookLeftOut, MYLOOK_KEY: MYLOOK_KEY,   // 我的默认外观（12-08）
