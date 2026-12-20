@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.29.0';
+  var VERSION = '1.30.0';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -2490,8 +2490,9 @@
   }
 
   // ─── 手机提示词（12-08，玩家喵喵：「小手机不是也可以挂世界书嘛，不然角色有点超雄压不住」「我现在换卡以后就全部都要重填」）───
-  //  玩家写给手机的要求，所有卡通用：存在全局变量 PP_KEY（不按卡分，换卡还在；不进卡、不进聊天）
-  //    use 选自己写的一段，wbs 按挂上的顺序存书名。每次现读开着的条目，不看关键词。
+  //  玩家写给手机的要求存在全局变量 PP_KEY，口味和自己写的一段所有卡通用。
+  //  12-20 玩家反馈：角色专用的书会带到别的卡。wbs 仍给所有卡带，cwbs 按头像文件名存只给这张卡带的书。
+  //    每次按挂上的顺序现读开着的条目，不看关键词。
   //  进哪（phoneGenerate）：单独一条 system，放在手机自带的说明（或玩家的预设）后面、这一次的任务前面——任务里才是人设、剧情、聊天记录和输出格式。
   //    关着，或者口味、正文和世界书都没内容时不带。
   //    「检查一下能不能用」（opt.once）、从这张卡里找人、人物小卡不带（opt.pp === false：这几样是整理资料，不是写手机里的内容）。
@@ -2507,11 +2508,26 @@
     { id: 'calm', n: '平平淡淡', d: '情绪不一惊一乍', t: '日常的事用平常心回，小抱怨当家常话顺着接。' },
     { id: 'type', n: '打字随意', d: '空格断句、少标点', t: '熟人和年轻人打字随手：空格当逗号，句尾不打句号，偶尔错个字。' },
     { id: 'burst', n: '短句连发', d: '一句拆成几条', t: '长话拆成两三句短的连着发，想到哪句先敲哪句。' },
-    { id: 'sweet', n: '更甜一点', d: '喜欢和想念说出口', t: '关系亲近的人把在乎和想念直接说出口，夸人护短都打直球。' }
+    { id: 'sweet', n: '更甜一点', d: '喜欢和想念说出口', t: '关系亲近的人把在乎和想念直接说出口，夸人护短都打直球。' },
+    // 12-19 Fan 要的两条（Antigravity 4c 起稿，范围收到「对玩家动了心的人」，免得群里配角之间也套上）
+    { id: 'love', n: '主动说情话', d: '找个由头就表白', t: '对玩家动了心的人，聊着日常也会突然冒句情话，半夜发段心里话，或找个由头主动表白。' },
+    { id: 'sour', n: '会吃小醋', d: '酸两句、哄哄就好', t: '对玩家动了心的人，见玩家晚回、提起别人或和人走得近，会酸两句、拐弯问问，哄两句或说清楚就翻篇。' }
   ];
   function ppNewId(taken) { var id; do { id = 's' + Math.random().toString(36).slice(2, 9); } while (taken && taken[id]); return id; }
+  function ppBookNames(books) {
+    var seen = Object.create(null), names = [];
+    books.forEach(function (v) {
+      var name = promptSourceName(v);
+      if (name && !seen[name]) { seen[name] = true; names.push(name); }
+    });
+    return names;
+  }
+  function ppSetCardBooks(c, key, books) {
+    // 头像文件名也可能和对象自带的属性同名，按普通键存。
+    Object.defineProperty(c.cwbs, key, { value: books, enumerable: true, writable: true, configurable: true });
+  }
   function ppCfgOf(o) {
-    var c = { on: true, use: '', wbs: [], list: [], taste: [] };
+    var c = { on: true, use: '', wbs: [], cwbs: {}, list: [], taste: [] };
     if (!o || typeof o !== 'object' || Array.isArray(o)) return c;
     c.on = o.on !== false;
     c.taste = PP_TASTES.filter(function (x) { return Array.isArray(o.taste) && o.taste.indexOf(x.id) !== -1; }).map(function (x) { return x.id; });
@@ -2524,12 +2540,19 @@
     });
     var u = typeof o.use === 'string' ? o.use : '';
     if (u.indexOf('p:') === 0 && ids[u.slice(2)]) c.use = u;
-    var books = Array.isArray(o.wbs) ? o.wbs : [], seen = Object.create(null);
+    var books = Array.isArray(o.wbs) ? o.wbs : [];
     if (u.indexOf('wb:') === 0) books = [u.slice(3)].concat(books);   // 旧存档选的那本
-    books.forEach(function (v) {
-      var name = promptSourceName(v);
-      if (name && !seen[name]) { seen[name] = true; c.wbs.push(name); }
-    });
+    c.wbs = ppBookNames(books);
+    var byCard = o.cwbs;
+    if (Object.prototype.toString.call(byCard) === '[object Object]') {
+      var proto = Object.getPrototypeOf(byCard);
+      // 酒馆传来的普通对象可能来自另一个窗口。
+      if (!proto || Object.getPrototypeOf(proto) === null) Object.keys(byCard).forEach(function (key) {
+        if (!key || key === '_' || key.length > 300 || !Array.isArray(byCard[key])) return;
+        var names = ppBookNames(byCard[key]);
+        if (names.length) ppSetCardBooks(c, key, names);
+      });
+    }
     return c;
   }
   function ppCfg() { try { var v = getVariables({ type: 'global' }) || {}; return ppCfgOf(v[PP_KEY]); } catch (e) { return ppCfgOf(null); } }
@@ -2551,10 +2574,22 @@
     r.text = parts.join('\n\n'); r.n = parts.length; r.len = r.text.length;
     return r;
   }
-  function ppReadBooks(c, onRead) {
-    var names = c.wbs.length ? ppWbNames() : [];
-    return Promise.all(c.wbs.map(function (name, i) {
-      return ppWbRead(name, names).then(function (r) {
+  function ppBooksFor(c, key) {
+    if (key == null) key = cardKey();
+    var seen = Object.create(null), books = c.wbs.map(function (name) {
+      seen[name] = true; return { name: name, card: false };
+    });
+    // 两边都挂着的只读一次，摘下所有卡那份后，这张卡原来挂的还在。
+    var local = key !== '_' && c.cwbs && c.cwbs[key];
+    if (Array.isArray(local)) local.forEach(function (name) {
+      if (!seen[name]) books.push({ name: name, card: true });
+    });
+    return books;
+  }
+  function ppReadBooks(books, onRead) {
+    var names = books.length ? ppWbNames() : [];
+    return Promise.all(books.map(function (book, i) {
+      return ppWbRead(book.name, names).then(function (r) {
         if (onRead) onRead(r, i);
         return r;
       });
@@ -2562,10 +2597,11 @@
   }
   // 这一次要带的那段（phoneGenerate 用）：''＝不带
   async function ppBlock() {
-    var c = ppCfg(); if (!c.on || (!c.use && !c.wbs.length && !c.taste.length)) return '';
+    var c = ppCfg(); if (!c.on) return '';
+    var rows = ppBooksFor(c); if (!c.use && !rows.length && !c.taste.length) return '';
     var taste = PP_TASTES.filter(function (x) { return c.taste.indexOf(x.id) !== -1; }).map(function (x) { return '- ' + x.t; }).join('\n');
     if (taste) taste = '【聊天口味】私聊、群聊、小号聊天时用。最要紧的永远是每个人自己的性格和说话方式，下面这些只在合这个人性格时带上，对不上就照人设来：\n' + taste;
-    var s = ppSeg(c), books = await ppReadBooks(c), parts = s ? [s.t] : [];
+    var s = ppSeg(c), books = await ppReadBooks(rows), parts = s ? [s.t] : [];
     books.forEach(function (r) { if (r.text) parts.push(r.text); });
     var t = parts.join('\n\n'); if (!t) return taste ? PP_HEAD + '\n' + taste : '';
     try { if (typeof substitudeMacros === 'function') t = substitudeMacros(t); } catch (e2) {}
@@ -2586,10 +2622,10 @@
   function ppSummary(c) {
     if (!c.on) return '关着';
     var a = PP_TASTES.filter(function (x) { return c.taste.indexOf(x.id) !== -1; }).map(function (x) { return x.n; });
-    var parts = [], s = ppSeg(c);
+    var parts = [], s = ppSeg(c), count = ppBooksFor(c).length;
     if (a.length) parts.push(a.slice(0, 3).join('、') + (a.length > 3 ? '等 ' + a.length + ' 个' : ''));
     if (s) parts.push(s.n);
-    if (c.wbs.length) parts.push(c.wbs.length === 1 ? '世界书' : c.wbs.length + ' 本世界书');
+    if (count) parts.push(count === 1 ? '世界书' : count + ' 本世界书');
     return parts.join(' + ') || '没设';
   }
   function ppSummaryFill() {
@@ -2605,21 +2641,25 @@
   }
   function ppBooksHtml(c) {
     var names = ppWbNames(), empty = '<p class="tk-hint">酒馆里还没有世界书。</p>';
-    if (!names.length && !c.wbs.length) return empty;
-    var rows = c.wbs.map(function (name, i) {
-      return '<div class="tk-ppwb"><span>' + esc(name) + '<small id="' + NS + '-pp-wbi-' + i + '">' +
-        (names.indexOf(name) === -1 ? '（已不在，这本不带）' : '在读…') + '</small></span>' +
+    var key = cardKey(), books = ppBooksFor(c, key), attached = Object.create(null);
+    if (!names.length && !books.length) return empty;
+    var rows = books.map(function (book, i) {
+      var name = book.name; attached[name] = true;
+      return '<div class="tk-ppwb"><div><span title="' + esc(name) + '">' + esc(name) + '</span><small id="' + NS + '-pp-wbi-' + i + '">' +
+        (names.indexOf(name) === -1 ? '（已不在，这本不带）' : '在读…') + '</small></div>' +
+        (key === '_' || key.length > 300 ? '' : '<button type="button" class="tk-pill' + (book.card ? ' on' : '') + '" data-wbs="' + i + '" title="' +
+          (book.card ? '改成所有卡都带' : '改成只在这张卡带') + '">' + (book.card ? '只这张卡' : '所有卡') + '</button>') +
         '<button type="button" data-wbx="' + i + '" title="摘下这本" aria-label="摘下这本">×</button></div>';
     }).join('');
-    return '<div class="tk-f"><label>世界书（可以挂好几本，每本带上开着的条目）</label>' + rows +
+    return '<div class="tk-f"><label>世界书（每本带上开着的条目，可以只挂在这张卡上）</label>' + rows +
       (names.length ? '<select id="' + NS + '-pp-wb"><option value="">＋ 挂一本世界书</option>' + names.filter(function (name) {
-        return c.wbs.indexOf(name) === -1;
+        return !attached[promptSourceName(name)];
       }).map(function (name) { return '<option value="' + esc(name) + '">' + esc(name) + '</option>'; }).join('') + '</select>' : empty) + '</div>';
   }
   function ppCardInner() {
     var c = ppCfg(), use = c.use, seg = _ppNew ? null : ppSeg(c);
     var opt = function (v, label) { return '<option value="' + esc(v) + '"' + (v === use ? ' selected' : '') + '>' + esc(label) + '</option>'; };
-    return '<p>写给手机的要求，所有卡都用：手机找 AI 写消息、动态、通话这些时一起带上。聊天口味可以多选；自己写的一段、挂上的世界书（可以挂好几本）也一起带上。</p>' +
+    return '<p>所有卡通用，手机找 AI 写东西时一起带上。</p>' +
       '<div class="tk-pills" id="' + NS + '-pp-on"><span class="tk-pill' + (c.on ? ' on' : '') + '" data-v="on">带上</span><span class="tk-pill' + (c.on ? '' : ' on') + '" data-v="off">不带</span></div>' +
       '<div class="tk-f"><label>聊天口味（可以多选）</label><div class="tk-pills" id="' + NS + '-pp-tastes">' +
         PP_TASTES.map(function (x) { return '<span class="tk-pill' + (c.taste.indexOf(x.id) !== -1 ? ' on' : '') + '" data-taste="' + x.id + '" title="' + esc(x.d) + '">' + esc(x.n) + '</span>'; }).join('') + '</div>' +
@@ -2646,7 +2686,7 @@
   function ppInfoFill(afterRead) {
     var c = ppCfg(), s = ppSeg(c), total = $('pp-total'); if (!total) return;
     // 每本读完就填上。重画后丢掉上次的结果。
-    ppReadBooks(c, function (r, i) {
+    ppReadBooks(ppBooksFor(c), function (r, i) {
       if ($('pp-total') !== total) return;
       var row = $('pp-wbi-' + i); if (row) row.textContent = ppBookInfo(r);
     }).then(function (books) {
@@ -2655,7 +2695,7 @@
       books.forEach(function (r) { len += r.len; });
       var warning = ppWarning(len);
       // 没挂书时那段的字数下拉框下面已经写了，合计只在挂了书或太长时出
-      total.textContent = len && (c.wbs.length || warning) ? '合计约 ' + ppAbout(len) + ' 字（自己写的一段 + 挂着的世界书）' + warning : '';
+      total.textContent = len && (books.length || warning) ? '合计约 ' + ppAbout(len) + ' 字（自己写的一段 + 挂着的世界书）' + warning : '';
       if (afterRead) afterRead(c, books, warning);
     });
   }
@@ -2697,9 +2737,11 @@
       var v = String(e.target.value || '');
       if (e.target.id === NS + '-pp-wb' && v) {
         e.target.value = ''; v = promptSourceName(v); if (!v) return;
-        ppSave(function (c) { if (c.wbs.indexOf(v) === -1) c.wbs.push(v); }).then(function () {
+        ppSave(function (c) {
+          if (!ppBooksFor(c).some(function (book) { return book.name === v; })) c.wbs.push(v);
+        }).then(function () {
           ppRedraw(function (c, books) {
-            var r = books[c.wbs.indexOf(v)];
+            var r = books[ppBooksFor(c).findIndex(function (book) { return book.name === v; })];
             return r ? '挂上了「' + v + '」：' + ppBookInfo(r) : '';
           }, 'ok');
         });
@@ -2711,9 +2753,22 @@
     box.addEventListener('keydown', function (e) { if (e.target && (/^(INPUT|TEXTAREA)$/.test(e.target.tagName) || e.target === toggle)) e.stopPropagation(); });   // 打字别被酒馆的快捷键接走
     box.addEventListener('click', function (e) {
       var x = e.target && e.target.closest ? e.target.closest('[data-wbx]') : null;
-      if (x) {
-        var name = ppCfg().wbs[Number(x.getAttribute('data-wbx'))];
-        ppSave(function (c) { c.wbs = c.wbs.filter(function (v) { return v !== name; }); }).then(function () { ppRedraw(); });
+      var scope = e.target && e.target.closest ? e.target.closest('[data-wbs]') : null;
+      if (x || scope) {
+        // 保存会排队，先记住点的是哪张卡、哪本书，免得换卡或重排行号后改错。
+        var key = cardKey(), i = Number(scope ? scope.getAttribute('data-wbs') : x.getAttribute('data-wbx'));
+        var book = ppBooksFor(ppCfg(), key)[i];
+        if (!book || (scope && (key === '_' || key.length > 300))) return;
+        ppSave(function (c) {
+          var local = Array.isArray(c.cwbs[key]) ? c.cwbs[key] : [];
+          var keep = function (name) { return name !== book.name; };
+          // × 两边都摘：同一本在所有卡和这张卡都挂着时，摘完这一行就该不见
+          if (!scope) { c.wbs = c.wbs.filter(keep); ppSetCardBooks(c, key, local.filter(keep)); }
+          else if (book.card) { ppSetCardBooks(c, key, local.filter(keep)); c.wbs.push(book.name); }
+          else { c.wbs = c.wbs.filter(keep); ppSetCardBooks(c, key, local.filter(keep).concat(book.name)); }
+        }).then(function () {
+          ppRedraw(scope ? '「' + book.name + '」' + (book.card ? '改成所有卡都带' : '改成只在这张卡带') : '', 'ok');
+        });
         return;
       }
       var pl = e.target && e.target.closest ? e.target.closest('#' + NS + '-pp-on .tk-pill') : null;
@@ -2761,10 +2816,12 @@
     P + ' .tk-f select:focus{border-color:var(--sky)}', P + ' .tk-f select:disabled{opacity:.55}',
     P + ' .tk-ppcard .tk-f textarea{margin-top:5px}',
     P + ' .tk-ppwb{display:flex;align-items:center;gap:6px;padding:3px 0;font-size:12px;color:var(--ink)}',
-    P + ' .tk-ppwb span{flex:1;min-width:0;overflow-wrap:anywhere}',
-    P + ' .tk-ppwb small{margin-left:5px;font-size:10.5px;color:var(--ink3)}',
-    P + ' .tk-ppwb button{flex:none;width:26px;height:26px;padding:0;border:0;border-radius:50%;background:none;box-shadow:none;color:var(--ink3);font-size:16px;line-height:1;cursor:pointer}',
-    P + ' .tk-ppwb button:hover{background:var(--line);color:var(--ink)}',
+    P + ' .tk-ppwb>div{flex:1;min-width:0}',
+    P + ' .tk-ppwb span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+    P + ' .tk-ppwb small{display:block;overflow-wrap:anywhere;font-size:10.5px;color:var(--ink3)}',
+    P + ' .tk-ppwb .tk-pill{flex:none;width:auto;min-width:0;height:auto;padding:3px 7px;font:inherit;font-size:11px;box-shadow:none}',
+    P + ' .tk-ppwb [data-wbx]{flex:none;width:26px;min-width:0;height:26px;padding:0;border:0;border-radius:50%;background:none;box-shadow:none;color:var(--ink3);font-size:16px;line-height:1;cursor:pointer}',
+    P + ' .tk-ppwb [data-wbx]:hover{background:var(--line);color:var(--ink)}',
     P + ' .tk-pp-total:empty{display:none}',
     P + ' .tk-pp-total,' + P + ' .tk-ppcard .tk-note,' + P + ' #' + NS + '-pr-info{white-space:pre-line;overflow-wrap:anywhere}',
     P + ' .tk-ppcard{min-width:0;max-width:100%;flex-shrink:0}',
@@ -38294,7 +38351,7 @@
       bbList: function () { return bbList(); }, bbAdd: bbAdd, bbBlock: bbBlock, bbRound: bbRound, BB: { MAX: BB_MAX, CHARS: BB_CHARS, LINE: BB_LINE },
       applyInbox: applyInbox, restoreInbox: restoreInbox, purgeInboxAbove: purgeInboxAbove, clearChatOf: clearChatOf, queueRich: queueRich, recallMsg: recallMsg,
       replyPrivate: replyPrivate, replyGroup: replyGroup, appNote: appNote, appNoteBlock: appNoteBlock, notesCfgOf: notesCfgOf, savePlayerCfg: savePlayerCfg,
-      ppCfg: ppCfg, ppCfgOf: ppCfgOf, ppSave: ppSave, ppBlock: ppBlock, ppWbRead: ppWbRead, ppWbNames: ppWbNames, PP: { KEY: PP_KEY, LONG: PP_LONG, HEAD: PP_HEAD, NAME_MAX: PP_NAME_MAX, LIST_MAX: PP_LIST_MAX },   // 手机提示词（12-08）
+      ppCfg: ppCfg, ppCfgOf: ppCfgOf, ppSave: ppSave, ppBlock: ppBlock, ppBooksFor: ppBooksFor, ppWbRead: ppWbRead, ppWbNames: ppWbNames, PP: { KEY: PP_KEY, LONG: PP_LONG, HEAD: PP_HEAD, NAME_MAX: PP_NAME_MAX, LIST_MAX: PP_LIST_MAX },   // 手机提示词（12-08）
       altOf: altOf, altList: altList, altPrompt: altPrompt, altInjText: altInjText,   // 小号（1.21.11）
       myLook: myLook, myLookOn: function () { return myLookOn(); }, myLookSave: myLookSave, myLookClear: myLookClear, myLookUse: myLookUse, myLookLeftOut: myLookLeftOut, MYLOOK_KEY: MYLOOK_KEY,   // 我的默认外观（12-08）
       restoreAuthorCfg: restoreAuthorCfg, cardViewCfg: function () { _author = null; return cardViewCfg(); }, cardBaseCfg: cardBaseCfg, shellSkin: shellSkin, iconPackNow: iconPackNow,
