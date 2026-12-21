@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.32.0';
+  var VERSION = '1.32.1';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -1834,6 +1834,69 @@
     }
   }
 
+  // ─── 横排在电脑上也推得动（12-21 玩家 orz.233：查手机后面的「相册」「藏起来的一格」电脑上滑不动）───
+  //   查手机的栏目、阅读的分类、小剧场、相册这些横排，为了好看把滚动条藏了，手机上手指一划就走；
+  //   电脑上滚轮只会上下滚，又看不见滚动条，后面几格就够不着。整台手机统一补两样：
+  //   鼠标滚轮停在横排上 = 左右推，推到头了滚轮还给外面接着上下滚；鼠标按住横排左右拖也能推，拖过以后松手那一下不算点。
+  //   触屏、触控板本来就能横着推，不插手
+  function hrowOf(el, stop) {
+    for (var n = el; n && n !== stop && n.nodeType === 1; n = n.parentNode) {
+      if (/^(TEXTAREA|INPUT|SELECT)$/.test(n.tagName)) return null;
+      if (n.scrollWidth <= n.clientWidth + 1) continue;
+      var cs = (n.ownerDocument.defaultView || VIEW).getComputedStyle(n);
+      if (cs.overflowX !== 'auto' && cs.overflowX !== 'scroll') continue;
+      if (n.scrollHeight > n.clientHeight + 1 && (cs.overflowY === 'auto' || cs.overflowY === 'scroll')) continue;   // 上下也能滚的是大页面，不是横排
+      return n;
+    }
+    return null;
+  }
+  function hrowWheel(e) {
+    if (e.defaultPrevented || e.ctrlKey || e.shiftKey) return;
+    var dy = e.deltaY;
+    if (!dy || Math.abs(e.deltaX) >= Math.abs(dy)) return;   // 触控板横着划：浏览器自己会推
+    var row = hrowOf(e.target, e.currentTarget); if (!row) return;
+    var max = row.scrollWidth - row.clientWidth;
+    if ((dy < 0 && row.scrollLeft <= 0) || (dy > 0 && row.scrollLeft >= max - 1)) return;
+    e.preventDefault();
+    row.scrollLeft += dy * (e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? row.clientWidth : 1);
+  }
+  var _hdrag = null, _hdragGhost = 0;
+  function hrowDown(e) {
+    _hdrag = null;
+    if (e.pointerType !== 'mouse' || e.button !== 0) return;
+    var row = hrowOf(e.target, e.currentTarget); if (!row) return;
+    _hdrag = { row: row, id: e.pointerId, x: e.clientX, left: row.scrollLeft, moved: false };
+  }
+  function hrowMove(e) {
+    var d = _hdrag; if (!d || e.pointerId !== d.id) return;
+    if (!(e.buttons & 1)) { hrowUp(); return; }
+    var dx = e.clientX - d.x;
+    if (!d.moved) {
+      if (Math.abs(dx) < 6) return;
+      d.moved = true;
+      d.row.classList.add('tk-hdrag');
+      try { d.row.setPointerCapture(d.id); } catch (er) {}
+      try { var sel = DOC.getSelection(); if (sel) sel.removeAllRanges(); } catch (er) {}
+    }
+    d.row.scrollLeft = d.left - dx;
+    e.preventDefault();
+  }
+  function hrowUp() {
+    var d = _hdrag; _hdrag = null; if (!d) return;
+    if (d.moved) { _hdragGhost = Date.now() + 400; d.row.classList.remove('tk-hdrag'); }
+  }
+  function hrowBind(panel) {
+    try { panel.addEventListener('wheel', hrowWheel, { passive: false }); } catch (e) { return; }
+    panel.addEventListener('pointerdown', hrowDown);
+    panel.addEventListener('pointermove', hrowMove);
+    panel.addEventListener('pointerup', hrowUp);
+    panel.addEventListener('pointercancel', hrowUp);
+    panel.addEventListener('dragstart', function (e) { if (_hdrag) e.preventDefault(); });   // 横排里的小图别被当成拖图片
+    panel.addEventListener('click', function (e) {
+      if (Date.now() < _hdragGhost) { _hdragGhost = 0; e.stopImmediatePropagation(); e.preventDefault(); }
+    }, true);
+  }
+
   // ─── 拖动：位置存 parent localStorage，恢复时夹回视口 ───
   var POS_PANEL = 'tanuki_phone_panel_pos';
   function POS_BALL() { return isNarrow() ? 'tanuki_phone_ball_pos_n' : 'tanuki_phone_ball_pos'; }   // 手机/电脑各记各的位置
@@ -2226,6 +2289,7 @@
     P + ' .tk-cell.tk-stk-add{background:transparent;border:1.5px dashed var(--ink3);box-shadow:none;color:var(--ink2);font-size:22px;font-weight:300}',
     P + ' .tk-cell.tk-stk-add:hover{border-color:var(--sky);color:var(--sky);transform:none;box-shadow:none}',
     P + ' .tk-stk-foot{grid-column:1/-1;text-align:center;font-size:11px;color:var(--ink3);padding:4px 6px 2px;line-height:1.4;user-select:none}',
+    P + ' .tk-hdrag,' + P + ' .tk-hdrag *{cursor:grabbing!important;user-select:none;-webkit-user-select:none}',   // 横排被鼠标拖着推的时候
     P + ' .tk-stk-pop{position:absolute;inset:0;z-index:5;background:rgba(25,20,16,.42);display:flex;align-items:center;justify-content:center;padding:8px}',
     P + ' .tk-stk-pop .tk-card{width:100%;max-height:100%;overflow-y:auto;gap:6px;padding:9px 11px;box-shadow:0 6px 20px rgba(0,0,0,.22)}',
     P + ' .tk-stk-prev{height:48px;border-radius:8px;border:1px dashed var(--line);background:rgba(255,255,255,.55);display:flex;align-items:center;justify-content:center;overflow:hidden;font-size:11px;color:var(--ink3)}',
@@ -22346,10 +22410,19 @@
   }
   function pkMount(nav, scr, inner, sheet, back, cls) {
     var old = $('pk-root'), keep = (old && old.getAttribute('data-scr') === scr) ? old.scrollTop : 0;
+    // 栏目那一排推到哪儿也留着（12-21：点了后面的「私密记录」，重画以后那排跳回最左，选中的那格反而看不见了）
+    var oldTabs = old && old.querySelector('.tk-pk-tabs'), sameOne = old && String(old.getAttribute('data-scr')).replace(/:\d+$/, '') === String(scr).replace(/:\d+$/, '');
+    var keepX = oldTabs && sameOne ? oldTabs.scrollLeft : 0;
     body().innerHTML = nav + '<div class="tk-pk-page" id="' + NS + '-pk-page"><div class="tk-pk-root' + (cls ? ' ' + cls : '') + '" id="' + NS + '-pk-root" data-scr="' + esc(scr) + '">' +
       inner + '</div>' + (sheet || '') + '</div>';
     var root = $('pk-root'), page = $('pk-page');
     if (root && keep) root.scrollTop = keep;
+    var tabs = root && root.querySelector('.tk-pk-tabs'), on = tabs && tabs.querySelector('.tk-pk-tab.on');
+    if (tabs) {
+      tabs.scrollLeft = keepX;
+      if (on && on.offsetLeft < tabs.scrollLeft) tabs.scrollLeft = on.offsetLeft - 12;
+      else if (on && on.offsetLeft + on.offsetWidth > tabs.scrollLeft + tabs.clientWidth) tabs.scrollLeft = on.offsetLeft + on.offsetWidth + 12 - tabs.clientWidth;
+    }
     $('pk-back').addEventListener('click', back);
     page.addEventListener('click', pkClick);
     page.addEventListener('keydown', function (e) { if (e.key === 'Escape' && _pk.ask) { _pk.ask = null; pkRerender(); } });
@@ -31153,6 +31226,7 @@
     makeDraggable(ball, ball, POS_BALL, function () { var o = !isOpen(); setOpen(o); if (o) ballGhostArm(); },
       function () { generating = false; currentScreen = homeScreen(); spotSave(); setOpen(false); clearPos(); placeBall(); });   // 长按逃生：下次打开也从首页开始
     makeDraggable(panel, panel.querySelector('.tk-rail'), POS_PANEL, null, null);
+    hrowBind(panel);   // 横排（查手机栏目、阅读分类…）在电脑上用滚轮、鼠标拖也推得动
     $('x').addEventListener('click', function () { setOpen(false); });
     $('homebar').addEventListener('click', function () { if (currentScreen === 'desk' && _deskEdit) { deskExitEdit(); return; } showScreen(homeScreen()); });
 
