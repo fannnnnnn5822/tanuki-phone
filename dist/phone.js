@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.32.1';
+  var VERSION = '1.32.2';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -498,7 +498,12 @@
   var BODY_TAGS = ['content', 'game', '正文'];
   // 思维链 / 规划：整块不读。think / thinking 通用（LENI 写 <Think>）；think_nya~ 小猫之神；Think_block；*planning*（泉此方 konatan_planning~）；
   // *drafting*（诗羽 utaha_drafting~）；wave_plan 我即浪潮；build 图灵 4A
-  var PLAN_TAGS = ['think', 'thinking', 'think_nya~?', 'think_block', '[a-z_]*planning[a-z_~]*', '[a-z_]*drafting[a-z_~]*', 'wave_plan', 'build'];
+  // 12-22 玩家喵喵：手机里冒出一整段「### Phase 1：叙事语境与时间坐标校准…」——她的预设没有正文包裹、思维链的标签不在名单上，读正文时标签拿掉了、里面的字留下，
+  //   手机的 AI 照着学。名单改成认一类：名字里带 think / thought / reasoning / analysis / reflection / planning / drafting，cot、plan，
+  //   中文名里带 思考 / 思维 / 思路 / 推理 / 构思 / 规划 / 草稿 / 分析 的，整块不读
+  var PLAN_TAGS = ['think', 'thinking', 'think_nya~?', 'think_block', '[a-z_]*planning[a-z_~]*', '[a-z_]*drafting[a-z_~]*', 'wave_plan', 'build',
+    '[a-z_]*think[a-z_~]*', '[a-z_]*thought[a-z_~]*', '[a-z_]*reasoning[a-z_~]*', '[a-z_]*analysis[a-z_~]*', '[a-z_]*reflection[a-z_~]*', 'cot', 'plan',
+    '[\\u4e00-\\u9fa5]*(?:思考|思维|思路|推理|构思|规划|草稿|分析)[\\u4e00-\\u9fa5]*'];
   // 吐槽 / 弹幕：整块不读（泉此方 <tucao>、<danmu>）
   var CHATTER_TAGS = ['tucao', 'danmu'];
   // 读正文时整块跳过（不是正文，也不是摘要）：诗羽毒舌 utaha_whisper；MoM 段评 hc（夹在 <content> 里）；泉此方 advice、IzumiEdit；MVU UpdateVariable；
@@ -18587,7 +18592,7 @@
         var last = getLastMessageId();
         for (var i = last; i >= 0 && i >= last - 3; i--) {
           var m = (getChatMessages(String(i)) || [])[0]; if (!m) continue;
-          var t0 = typeof storyClean === 'function' ? storyClean(m.message) : String(m.message || '');
+          var t0 = typeof storyClean === 'function' ? storyClean(storyRegexed(m.message, m.role, last - i)) : String(m.message || '');
           if (t0) lines.unshift((m.role === 'user' ? '{{user}}' : '旁白') + '：' + t0);
           if (m.role !== 'user') break;
         }
@@ -33420,11 +33425,23 @@
   }
   // 最近几楼读原文：有正文包裹（<content> / <game> / <正文>）只读它（几段接起来；只有收尾的读到它为止，只有开头的读到底），
   // 思维链 / 规划 / 吐槽 / 弹幕先整块拿掉，再拿掉选项、留言、段评、小剧场（SKIP_TAGS）、楼号「（第N楼）」、摘要块、注释、围栏（§2 开头 storyDrop：夹着正文收尾标签的不拿）
+  // 折叠起来的思维链（<details><summary>思维链</summary>…）：标题像这些的整块不读（12-22）
+  var STORY_COT_HEAD = /思考|思维|思路|推理|构思|规划|草稿|分析|think|thought|reason|\bcot\b|analy|plan/i;
+  // 酒馆正则里「仅格式提示词」的那些（预设常拿它在发给 AI 之前删掉旧楼的思维链，标签认不出的也删得掉）：读正文前照样过一遍，
+  // 手机读到的就和正文那边的 AI 读到的一样。depth：这一楼离最后一楼几楼（最后一楼 0）。没有这个接口（老版酒馆助手）、出错、过完一个字不剩，用原文
+  function storyRegexed(raw, role, depth) {
+    raw = String(raw || '');
+    try {
+      if (!raw || typeof formatAsTavernRegexedString !== 'function') return raw;
+      var t = formatAsTavernRegexedString(raw, role === 'user' ? 'user_input' : 'ai_output', 'prompt', { depth: Math.max(0, depth | 0) });
+      return typeof t === 'string' && t.trim() ? t : raw;
+    } catch (e) { return raw; }
+  }
   function storyClean(raw) {
     var t = String(raw || '').replace(/<!--\s*qrf-world-simulation-projection:v([12]):start\s*-->[\s\S]*?(?:<!--\s*qrf-world-simulation-projection:v\1:end\s*-->|$)/gi, ' ');
     t = bodyOf(storyDrop(STORY_NOISE_RE, t));
     t = storyDrop(SKIP_RE, t).replace(FLOOR_NO_RE, ' ');
-    return t.replace(STORY_DETAILS_RE, function (a, head, inner) { return STORY_SUM_HEAD.test(storyTags(head)) ? ' ' : a; })
+    return t.replace(STORY_DETAILS_RE, function (a, head, inner) { var h = storyTags(head); return STORY_SUM_HEAD.test(h) || STORY_COT_HEAD.test(h) ? ' ' : a; })
       .replace(STORY_TAG_RE, function (a) { return BODY_CLOSE_RE.test(a.slice(1)) ? a : ' '; })
       .replace(INBOX_RE, ' ').replace(/<!--[\s\S]*?-->/g, ' ')
       .replace(/<tableEdit(?=[\s>])[^>]*>(?:(?!<\/tableEdit\s*>)[\s\S])*$/gi, ' ').replace(/```[\s\S]*?```/g, '')
@@ -33585,11 +33602,15 @@
       var id = m && m.message_id != null ? m.message_id : i, raw = String((m && m.message) || ''), sig = storySig(raw), o = _storyMemo[id];
       if (!o || o.sig !== sig) o = { sig: sig };
       memo[id] = o;
-      return { id: id, role: m && m.role, raw: raw, o: o };
+      return { id: id, role: m && m.role, raw: raw, o: o, at: i };
     });
     _storyMemo = memo;
     var cut = Math.max(0, floors.length - n), recent = floors.slice(cut), older = floors.slice(0, cut);
-    function clean(f) { if (f.o.clean == null) f.o.clean = storyClean(f.raw); return f.o.clean; }
+    function clean(f) {   // 酒馆正则可能按楼的深浅不同：深浅变了重洗
+      var d = floors.length - 1 - f.at;
+      if (f.o.clean == null || f.o.cd !== d) { f.o.clean = storyClean(storyRegexed(f.raw, f.role, d)); f.o.cd = d; }
+      return f.o.clean;
+    }
     var r = { n: n, floors: floors.length, older: older.length, recent: [], now: [], sums: [], tags: {}, fallback: [], plot: [], tables: [], summ: [], bbb: '', acu: null, off: cfg.plotOld === false };
     var rl = [];
     recent.forEach(function (f) {
@@ -37026,7 +37047,7 @@
     if (!(last >= 0)) return [];
     var msgs = []; try { msgs = getChatMessages(Math.max(0, last - n + 1) + '-' + last) || []; } catch (x) { msgs = []; }
     return msgs.map(function (m) {
-      var t = ''; try { t = storyClean(String((m && m.message) || '')); } catch (x) {}
+      var t = ''; try { t = storyClean(storyRegexed((m && m.message) || '', m && m.role, last - (m && m.message_id != null ? Number(m.message_id) : last))); } catch (x) {}
       if (t.length > 1500) t = t.slice(0, 1499) + '…';
       return { id: m && m.message_id != null ? Number(m.message_id) : -1, from: m && m.role === 'user' ? 'user' : 'ai', text: t };
     }).filter(function (x) { return x.text; });
