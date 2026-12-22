@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.32.2';
+  var VERSION = '1.33.0';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -2397,9 +2397,10 @@
   // 12-05 加了 fan（超话：粉丝待的地方，信息流那一套，apps_feed.fragment.js）
   // 12-12 加了 link（好朋友 jackkang 的整台 LINK·OS，§4lk；1.22.30 先是默认不装，Fan：「为什么默认不装啊 默认装上」）
   // 12-12 第二批加了 capsule（时光胶囊，§4cp）
-  var APPS_ADDED_LATER = ['web', 'skit', 'tarot', 'peek', 'paw', 'boudoir', 'live', 'read', 'album', 'fan', 'link', 'capsule', 'pet'];
+  // 12-22 加了 refresh（刷新手机，§4rf）
+  var APPS_ADDED_LATER = ['web', 'skit', 'tarot', 'peek', 'paw', 'boudoir', 'live', 'read', 'album', 'fan', 'link', 'capsule', 'pet', 'refresh'];
   // 12-02 拿掉了 SugarElite 购物（luxury，Fan：「不知道是什么不要了」）：不在这张表里，老设置里写着 luxury 的读进来时自己滤掉
-  var APP_ORDER = ['chat', 'weibo', 'xhs', 'ins', 'forum', 'fan', 'swipe', 'food', 'news', 'web', 'paw', 'games', 'skins', 'toy', 'tarot', 'capsule', 'pet', 'skit', 'peek', 'boudoir', 'read', 'live', 'album', 'link'];   // pet：一起养三花（12-12 第三批，apps_pet.fragment.js）；capsule：时光胶囊（12-12 第二批，apps_capsule.fragment.js）；skins：小商城（气泡皮肤，apps_skins.fragment.js）；live：小狸Live（12-04，§8c）
+  var APP_ORDER = ['chat', 'weibo', 'xhs', 'ins', 'forum', 'fan', 'swipe', 'food', 'news', 'refresh', 'web', 'paw', 'games', 'skins', 'toy', 'tarot', 'capsule', 'pet', 'skit', 'peek', 'boudoir', 'read', 'live', 'album', 'link'];   // pet：一起养三花（12-12 第三批，apps_pet.fragment.js）；capsule：时光胶囊（12-12 第二批，apps_capsule.fragment.js）；skins：小商城（气泡皮肤，apps_skins.fragment.js）；live：小狸Live（12-04，§8c）
   var APPS = {}, SCREENS = {}, APP_CSS = [];
   function registerApp(def) { APPS[def.id] = def; }                 // {id, name|fn, color, icon(svg), open(), badge()?}
   function registerScreen(name, fn) { SCREENS[name] = fn; }          // showScreen(name, id) → fn(id)
@@ -3288,7 +3289,7 @@
   function isWhatsApp() { return chatSkin() === 'whatsapp'; }
   function chatAppName() { var k = chatSkin(); return k === 'whatsapp' ? 'WhatsApp' : k === 'line' ? 'LINE' : '微信'; }
   function packetName() { return chatSkin() === 'wechat' ? '微信红包' : '红包'; }
-  function enabledApps() { var on = authorCfg().apps; return APP_ORDER.filter(function (id) { return on.indexOf(id) !== -1 && APPS[id]; }).concat(extOnKeys()); }   // 卡里的 app（§11）排在自带的后面
+  function enabledApps() { var on = authorCfg().apps; return APP_ORDER.filter(function (id) { return on.indexOf(id) !== -1 && APPS[id] && (id !== 'refresh' || freshPlan().length >= 2); }).concat(extOnKeys()); }   // 卡里的 app（§11）排在自带的后面
   function multiApp() { return enabledApps().length > 1; }
   function homeScreen() { return multiApp() ? 'desk' : 'home'; }
   // 主色只换四个变量：自己的气泡（主色兑白）、气泡上的字、强调色、强调色的浅底。壳和别的颜色不动。
@@ -3433,8 +3434,8 @@
   var BALL_DEF = { id: 'ball', name: '悬浮球', icon: function () { return PB_SVG.replace('<svg ', '<svg class="tk-ic" '); } };
   function deskAppHtml(id, a, setId) {
     var n = 0; try { n = a.badge ? a.badge() || 0 : 0; } catch (e) {}
-    var nm = esc(appName(a));
-    return '<div class="tk-app" data-app="' + id + '"' + (setId ? ' id="' + NS + '-' + setId + '"' : '') + ' role="button" tabindex="0" aria-label="' + nm + '" title="' + nm + '">' +
+    var nm = esc(appName(a)), busy = !!(a.busy && a.busy());   // busy：app 在后台忙（刷新手机，§4rf）——图标上的箭头转
+    return '<div class="tk-app' + (busy ? ' tk-busy' : '') + '" data-app="' + id + '"' + (setId ? ' id="' + NS + '-' + setId + '"' : '') + ' role="button" tabindex="0" aria-label="' + nm + '" title="' + nm + '">' +
       '<i>' + iconHtml(a) + '</i>' + (n ? '<b>' + (n > 99 ? '99+' : n) + '</b>' : '') + '<span>' + nm + '</span></div>';
   }
 
@@ -9451,21 +9452,22 @@
     return L.join('\n');
   }
   // draw：要不要顺手写画图用的那几行（不给＝现看相册能不能画，fdPtOn）
-  async function fdFeedPrompt(pid, draw, topic, author) {
+  // lite：「刷新手机」几个 app 一次写（12-22）——主线剧情在整段最前面只写一次，这一节不带；条数少一点，几个加起来别被截断
+  async function fdFeedPrompt(pid, draw, topic, author, lite) {
     _fdWay++;
     var a = FEED_APPS[pid], ctx = mainContext(), dr = fdHas(pid, '图') && (draw === undefined ? fdPtOn(pid) : draw) ? { names: [] } : null;
     var people = await fdPeopleLines(ctx, author ? [author] : [], a.circle, dr ? dr.names : null);
     var seen = fdData(pid).posts.slice(0, 8).map(function (p) { return '- ' + (p.me ? fdMeWho(pid) : p.au) + '：' + fdOneLine(p.ti || p.tx || p.img, 30); });
     var looks = dr ? fdPtLooks(dr, ctx) : '';
-    return fdPromptHead(pid, '你在写这部小说里，{{user}}手机上的「' + a.name + '」刷出来的新内容。', people, ctx) +
+    return fdPromptHead(pid, '你在写这部小说里，{{user}}手机上的「' + a.name + '」刷出来的新内容。', people, lite ? '' : ctx) +
       (seen.length ? (author ? '【之前刷到过的（这次写新的内容）】\n' : '【之前刷到过的（这次写新的话题、新的人）】\n') + seen.join('\n') + '\n\n' : '') +
       (topic ? '【这一批大家都在聊】' + topic + '\n这一批' + a.postWord + '都和它有关：不同的人从各自的角度说它、经历它、吐槽它，或者由它想到别的事。\n\n' : '') +
       '【这次要写】\n' +
       (author ? '这一次只写「' + author + '」一个人发的 3 条' + a.postWord + '，像翻 TA 的主页：看得出 TA 是什么样的人、最近在过什么日子；时间可以往前铺开几天。每条下面照常写' + a.cmWord + '。\n' :
-      (a.hot ? '- ' + a.hotHint + '\n' : '') +
-      '- ' + a.n + ' 条新' + a.postWord + '：' + (a.batch || '要好玩、要杂，每条换一种人、一种心情、一种写法，挑上一次没出现过的；带时下的梗和网络热话，反应可以夸张，好笑的、心酸的、离谱的都有，偶尔有刺耳的') + '\n' +
+      (a.hot ? '- ' + (lite ? a.hotHint.replace(/\d+\s*条/, '4 条') : a.hotHint) + '\n' : '') +
+      '- ' + (lite ? Math.min(a.n, 4) : a.n) + ' 条新' + a.postWord + '：' + (a.batch || '要好玩、要杂，每条换一种人、一种心情、一种写法，挑上一次没出现过的；带时下的梗和网络热话，反应可以夸张，好笑的、心酸的、离谱的都有，偶尔有刺耳的') + '\n' +
       (a.idol ? fdIdolCameo() : '') +
-      '- ' + (a.cmLine || '每条下面 2～3 条' + a.cmWord + (a.cmMix ? '，' + a.cmMix : '')) + '\n') +
+      '- ' + (lite ? '每条下面 1～2 条' + a.cmWord : a.cmLine || '每条下面 2～3 条' + a.cmWord + (a.cmMix ? '，' + a.cmMix : '')) + '\n') +
       '- {{user}}自己的' + a.postWord + '和' + a.cmWord + '由{{user}}自己发，这里写别人的\n\n' +
       looks + fdFormat(pid, true, false, dr, author);
   }
@@ -9539,28 +9541,41 @@
       if (ep !== FD_EPOCH) return '';
       var raw = await phoneGenerate(prompt, { raw: true, watch: true, watchFrom: '刷' + a.name, feature: a.name + ' · 刷新', app: pid });
       if (ep !== FD_EPOCH) return '';
-      if (!raw) return '这次没刷出来：AI 没有回话（多半是网络或接口的问题）。';
-      var got = fdParse(raw, draw ? { skip: fdSkip(pid), draw: true } : { skip: fdSkip(pid) }), posts = fdBuild(pid, got.posts);
-      if (!posts.length) {
-        console.log('[手机·' + a.name + '] 没读出帖子，模型原文：\n' + raw);
-        if (a.circle && got.posts.length) return '这次没刷出来：AI 写的人都不在通讯录里（' + a.name + '只收通讯录里的人）。再试一次通常就好。';
-        return '这次没刷出来：AI 回了话，但没读出' + a.postWord + '。再试一次通常就好。';
-      }
-      await fdSave(pid, function (f) {
-        f.posts = posts.concat(f.posts);
-        if (a.hot && got.hot.length >= 3) f.hot = got.hot.slice(0, 8);
-        f.at = Date.now();
-      }, ep);
-      if (ep !== FD_EPOCH) return '';
-      if (topic && pid === 'fan') FD_FANTAB = '';
-      // 宿主的小黑板（§8k）：通讯录里的人这一批发的帖，一帖一行（谁、在哪、开头约 30 字、帖子自己的时间），从早到晚；一次最多 FD_BOARD_N 行，免得一刷就把别的事挤掉
-      var known = posts.filter(function (p) { return !!contactByName(p.au); }).slice(0, FD_BOARD_N).reverse();
-      for (var bi = 0; bi < known.length; bi++) await fdBoardPost(pid, known[bi], contactByName(known[bi].au).name, contactByName(known[bi].au).id);
-      FD_SCROLL[pid] = 0; FD_JUMP = { key: pid, to: 'top', at: Date.now() };
-      setTimeout(function () { fdAutoKick(pid); }, 400);                  // 配图「刷出来自己冲」（12-11）
-      return '';
+      return fdTake(pid, raw, draw, topic, ep);
     }, topic);
   }
+  // 刷出来的这一批交给 app：读、存、收尾（单独刷新和「刷新手机」共用一套）。返回 '' = 存好了（或者中途换了聊天，什么都不做）；别的 = 没成的那句话，什么都没存。
+  // fresh：「刷新手机」在后台刷的——记下新刷出来几条，桌面图标上挂角标，进这个 app 就清（玩家正看着这个 app 就不记）
+  async function fdTake(pid, raw, draw, topic, ep, fresh) {
+    var a = FEED_APPS[pid];
+    if (!raw) return '这次没刷出来：AI 没有回话（多半是网络或接口的问题）。';
+    var got = fdParse(raw, draw ? { skip: fdSkip(pid), draw: true } : { skip: fdSkip(pid) }), posts = fdBuild(pid, got.posts);
+    if (!posts.length) {
+      console.log('[手机·' + a.name + '] 没读出帖子，模型原文：\n' + raw);
+      if (a.circle && got.posts.length) return '这次没刷出来：AI 写的人都不在通讯录里（' + a.name + '只收通讯录里的人）。再试一次通常就好。';
+      return '这次没刷出来：AI 回了话，但没读出' + a.postWord + '。再试一次通常就好。';
+    }
+    var mark = fresh && !(isOpen() && currentScreen === 'feed' && currentChatId === pid);
+    await fdSave(pid, function (f) {
+      f.posts = posts.concat(f.posts);
+      if (a.hot && got.hot.length >= 3) f.hot = got.hot.slice(0, 8);
+      f.at = Date.now();
+      if (mark) f.fresh = (+f.fresh || 0) + posts.length;
+    }, ep);
+    if (ep !== FD_EPOCH) return '';
+    if (topic && pid === 'fan') FD_FANTAB = '';
+    // 宿主的小黑板（§8k）：通讯录里的人这一批发的帖，一帖一行（谁、在哪、开头约 30 字、帖子自己的时间），从早到晚；一次最多 FD_BOARD_N 行，免得一刷就把别的事挤掉
+    var known = posts.filter(function (p) { return !!contactByName(p.au); }).slice(0, FD_BOARD_N).reverse();
+    for (var bi = 0; bi < known.length; bi++) await fdBoardPost(pid, known[bi], contactByName(known[bi].au).name, contactByName(known[bi].au).id);
+    FD_SCROLL[pid] = 0; FD_JUMP = { key: pid, to: 'top', at: Date.now() };
+    setTimeout(function () { fdAutoKick(pid); }, 400);                  // 配图「刷出来自己冲」（12-11）
+    return '';
+  }
+  // 「刷新手机」角标：新刷出来、还没看的条数（存在这个 app 的数据里，跟着聊天走）；进这个 app 就清
+  function fdFreshN(pid) { var f = phoneData()['feed_' + pid], n = f && typeof f === 'object' ? +f.fresh : 0; return n > 0 ? n : 0; }   // 读原始存档：fdData 只挑 posts / hot / at
+  function fdFreshClear(pid) { if (fdFreshN(pid)) fdSave(pid, function (f) { delete f.fresh; }).then(function () { if (currentScreen === 'desk') renderDesk(); }); }
+  // 这个 app 在不在刷：自己的请求，或者「刷新手机」那一趟里有它（FD_JOB.all）
+  function fdBusy(pid) { return !!(FD_JOB && (FD_JOB.key === pid || (FD_JOB.all && FD_JOB.all.indexOf(pid) !== -1))); }
   function fdUserPosts(pid, name) {
     var a = FEED_APPS[pid], ep = FD_EPOCH, key = 'user:' + pid + ':' + name;
     return fdRun(key, 'user', async function () {
@@ -10150,7 +10165,7 @@
       (box ? '<div class="fd-mmbox">' + box + '</div>' : '') + st + '</div></div>';
   }
   function mmScreen(pid) {
-    var a = FEED_APPS[pid], f = fdData(pid), busy = !!(FD_JOB && FD_JOB.key === pid), fail = FD_FAIL[pid], cv = mmCover();
+    var a = FEED_APPS[pid], f = fdData(pid), busy = fdBusy(pid), fail = FD_FAIL[pid], cv = mmCover();
     if (MM_CM && !fdFind(pid, MM_CM.id)) MM_CM = null;
     var h = '<div class="' + fdAppCls(pid) + '">' +
       '<div class="tk-nav"><div class="tk-back" data-fd="home">‹</div><h2>' + esc(a.name) + '</h2>' +
@@ -10305,7 +10320,7 @@
     FD_FROM = [];
     if (!(body() && body().querySelector('.fd-app'))) setTimeout(function () { fdAutoKick(pid); }, 600);   // 从别处打开（不是原地重画）：上次没冲完 / 出错停下的接着冲（12-11）
     if (a.circle) { mmScreen(pid); return; }                           // 朋友圈：自己那一套样子
-    var f = fdData(pid), busy = !!(FD_JOB && FD_JOB.key === pid), fail = FD_FAIL[pid];
+    var f = fdData(pid), busy = fdBusy(pid), fail = FD_FAIL[pid];
     var h = '<div class="fd-app fd-' + pid + '">' +
       fdNav(a.name, 'desk', fdMeBtn(pid) + '<div class="tk-gear fd-nb" data-fd="new" title="发' + a.postWord + '">✎</div>' +
         '<div class="tk-gear fd-nb' + (busy ? ' on' : '') + '" data-fd="refresh" title="刷新">↻</div>') +
@@ -10468,7 +10483,7 @@
   // ─── 装到桌面 ───
   function fdInstallApp(pid) {
     var a = FEED_APPS[pid];
-    registerApp({ id: pid, name: a.name, color: a.color, icon: FD_ICONS[pid], open: function () { showScreen('feed', pid); }, badge: function () { return 0; } });
+    registerApp({ id: pid, name: a.name, color: a.color, icon: FD_ICONS[pid], open: function () { fdFreshClear(pid); showScreen('feed', pid); }, badge: function () { return fdFreshN(pid); } });
   }
   FD_ORDER.forEach(fdInstallApp);
 
@@ -18603,7 +18618,8 @@
     if (ctx && probe && ctx.indexOf(probe) !== -1) return '';
     return t.length > 900 ? '…' + t.slice(-899) : t;
   }
-  async function nwPrompt(strict) {
+  // lite：「刷新手机」几个 app 一次写（12-22）——最近的剧情在整段最前面只写一次，这一页不带（最新一楼照带：人在哪、哪一天从它看）
+  async function nwPrompt(strict, lite) {
     var sc = {}; try { sc = storyClock() || {}; } catch (e) {}
     var known = !!(sc.m && sc.d);
     var now = (known && sc.y ? sc.y + '年' : '') + storyDateStr() + ' ' + hhmm();
@@ -18632,7 +18648,7 @@
       (people.length ? '【通讯录（「适合和谁一起」从这里挑，名字照写）】' + people.join('、') + '\n\n' : '') +
       (card ? '【这张卡的设定（摘录）】\n' + card + '\n\n' : '') +
       (world ? '【世界书里讲这个世界、这座城的几段】\n' + world + '\n\n' : '') +
-      (ctx ? '【最近的剧情' + (nowTxt ? '' : '（最后面是现在）') + '】\n' + ctx + '\n\n' : '') +
+      (ctx && !lite ? '【最近的剧情' + (nowTxt ? '' : '（最后面是现在）') + '】\n' + ctx + '\n\n' : '') +
       (nowTxt ? '【最新一楼（现在：人物在哪、在做什么、是哪一天，从这里看）】\n' + nowTxt + '\n\n' : '') +
       (prev.length ? '【上一批写过的（这次换新的）】' + prev.join('、') + '\n\n' : '') +
       (keepWx ? '【今天早些时候这一页写的天气】' + keepWx + '：同一天照着它写；过去好几个小时了，天可以跟着变。\n\n' : '') +
@@ -18643,7 +18659,7 @@
       '节日|哪一天|叫什么|一句话：这一天城里是什么样子\n' +
       '去处|两三个字的类别|名字|什么时候|在哪儿|一两句让人想去的话|适合和谁一起（通讯录里的名字，没有就空着）\n' +
       '新闻|谁发的|标题|一两句\n' +
-      '从「天气|」那一行开始写，写完最后一条新闻就停。';
+      (lite ? '从「天气|」那一行开始写，写到最后一条新闻，这一页就写完了。' : '从「天气|」那一行开始写，写完最后一条新闻就停。');
   }
 
   // ══════ 让这件事发生：挂进下一轮正文的那段幕后提示 ══════
@@ -18796,18 +18812,7 @@
     try {
       raw = await phoneGenerate(await nwPrompt(_nw.strict), { raw: true, feature: NW_APP, app: 'news' });
       if (ep !== _nw.epoch) return;                                      // 生成期间换了聊天：这一页是上一个聊天的
-      var pg = nwParse(raw);
-      if (nwCount(pg) >= 3) {
-        var fl = -1; try { fl = getLastMessageId(); } catch (e0) {}
-        pg.d = nwToday(); pg.t = hhmm(); pg.ts = Date.now(); pg.fl = fl == null ? -1 : fl;
-        await nwWrite(function (s) {
-          var prev = Array.isArray(s.prev) ? s.prev : [];
-          if (s.page && typeof s.page === 'object') prev = prev.concat(nwTitles(nwFix(s.page)));
-          s.prev = prev.filter(nwUniq).slice(-NW_PREV_MAX);
-          s.page = pg;
-        });
-        _nw.strict = false; _nw.top = true;
-      } else {
+      if (!(await nwTake(raw))) {
         _nw.err = !raw ? 'AI 没写这一页（可能卡住了；要是 AI 不肯写，手机会弹出它的原话）' : '没认出这一页（AI 没按「天气|」「去处|」这样一行一条写）';
         _nw.strict = !!raw;
         if (raw) console.log('[手机·' + NW_APP + '] 这一页没认出来，原文：\n' + raw);
@@ -18819,6 +18824,26 @@
       if (ep === _nw.epoch) { _nw.busy = false; nwRerender(); }
     }
   }
+  // 写好的这一页交给存档（单独刷新和「刷新手机」共用一套）：认出来 ≥3 条才换上，返回 true；认不出返回 false，原来那一页不动。
+  // fresh：「刷新手机」在后台刷的——记下这一页有几条，桌面图标上挂角标，进同城就清（玩家正看着同城就不记）
+  async function nwTake(raw, fresh) {
+    var pg = nwParse(raw);
+    if (nwCount(pg) < 3) return false;
+    var fl = -1; try { fl = getLastMessageId(); } catch (e0) {}
+    pg.d = nwToday(); pg.t = hhmm(); pg.ts = Date.now(); pg.fl = fl == null ? -1 : fl;
+    var mark = fresh && !(isOpen() && currentScreen === 'news');
+    await nwWrite(function (s) {
+      var prev = Array.isArray(s.prev) ? s.prev : [];
+      if (s.page && typeof s.page === 'object') prev = prev.concat(nwTitles(nwFix(s.page)));
+      s.prev = prev.filter(nwUniq).slice(-NW_PREV_MAX);
+      s.page = pg;
+      if (mark) s.fresh = nwCount(pg); else if (fresh) delete s.fresh;
+    });
+    _nw.strict = false; _nw.top = true;
+    return true;
+  }
+  function nwFreshN() { var n = +nwState().fresh; return n > 0 ? n : 0; }
+  function nwFreshClear() { if (nwFreshN()) nwWrite(function (s) { delete s.fresh; }).then(function () { if (currentScreen === 'desk') renderDesk(); }); }
   function nwFix(p) { ['days', 'evs', 'news'].forEach(function (k) { if (!Array.isArray(p[k])) p[k] = []; }); return p; }
 
   // ══════ 画面 ══════
@@ -18984,7 +19009,8 @@
   // ─── 注册 ───
   registerApp({
     id: 'news', name: NW_APP, note: true, color: 'linear-gradient(135deg,#7FDCD3,#2690AE)', icon: NW_ICON,
-    open: function () { _nw.note = null; if (!_nw.busy) _nw.err = ''; if (!_nw.armed && nwLive()) nwArm(); showScreen('news'); }
+    open: function () { _nw.note = null; if (!_nw.busy) _nw.err = ''; if (!_nw.armed && nwLive()) nwArm(); nwFreshClear(); showScreen('news'); },
+    badge: function () { return nwFreshN(); }   // 「刷新手机」在后台刷出来的，还没看（12-22）
   });
   registerScreen('news', nwRender);
   try {
@@ -19088,6 +19114,132 @@
       nwPend: nwPend, nwLast: nwLast, nwWorld: nwWorld, nwCardText: nwCardText, nwCount: nwCount, NW_ICON: NW_ICON, NW_INJ_ID: NW_INJ_ID, newsArm: newsArm, newsDisarm: newsDisarm });
   } catch (e) {}
   // <<< fragment:news
+
+  // ══════════════════════════════════════
+  //  §4rf  刷新手机（id: refresh）——12-22 Fan 定的方案：桌面一个图标，点了不进页面，后台只发一次请求，
+  //  把这张卡开着的几个刷新鲜事的 app（微博 / 小红书 / Instagram / 论坛 / 超话 / 同城）一起换新。
+  //    · 每个 app 交出自己那一节：拼法、读法和单独刷新是同一套（fdFeedPrompt / nwPrompt 带 lite；fdTake / nwTake），只是每节少写几条；
+  //      主线剧情放在最前面只写一次。朋友圈不合进来（熟人的生活和路人帖放一次请求里容易串）；翻糖、外卖、卡里的 app 也不合。
+  //    · 回答按「=== 微博 ===」这样一行一个的标记切开，各回各家；哪一节没认出来，那个 app 不动；整次没成，什么都不动，也不自动重发。
+  //    · 回来以后有新东西的图标挂角标（新刷出来几条），进那个 app 就清；第一次点先问一句，以后直接刷。
+  //    · 这张卡开着的这几个不到 2 个时，桌面上不出这个图标（只有一个就去那个 app 里刷）。
+  // ══════════════════════════════════════
+  var RF_APPS = ['weibo', 'xhs', 'ins', 'forum', 'fan', 'news'];   // 同城排最后：它的格式末尾是「写到最后一条新闻」
+  var RF_ASK_LS = 'tanuki_phone_refresh_asked';
+  var _rf = { busy: false };
+  // 这一次会刷哪几个：这张卡开着的，按 RF_APPS 的顺序
+  function freshPlan() { var on = authorCfg().apps || []; return RF_APPS.filter(function (id) { return on.indexOf(id) !== -1 && !!APPS[id]; }); }
+  function freshName(id) { return APPS[id] ? appName(APPS[id]) : id; }
+  function freshMark(id) { return '=== ' + freshName(id) + ' ==='; }
+  // 整段提示词：开头说清楚这是几个 app 一起写、各写各的，主线剧情一次，然后一节一个 app，最后说怎么交。draw：各信息流这一次要不要画图那几行（读的时候要对上）
+  async function freshPrompt(ids, draw) {
+    ids = ids || freshPlan(); draw = draw || {};
+    var names = ids.map(freshName), ctx = mainContext(), parts = [];
+    for (var i = 0; i < ids.length; i++) {
+      var id = ids[i];
+      if (id !== 'news' && draw[id] === undefined) draw[id] = fdPtOn(id);
+      var body = id === 'news' ? await nwPrompt(false, true) : (await fdFeedPrompt(id, draw[id], undefined, undefined, true)).replace(/下面【主线剧情】/g, '最前面【主线剧情】');   // 主线剧情这次放在整段最前面
+      parts.push('━━ 第 ' + (i + 1) + ' 节：' + names[i] + '（回答里这一节用「' + freshMark(id) + '」开头）━━\n' + appNoteBlock(id) + body);
+    }
+    return '你在写{{user}}手机上几个 app 这一次一起刷新出来的新内容：' + names.join('、') + '。一次写完，一个 app 一节。\n' +
+      '这几节各写各的：每节里的人、事和说的话只留在那一节，每节照那一节自己的要求和格式写。\n\n' +
+      (ctx ? '【主线剧情（最近发生的事——几节共用的背景；内容可以从这里自然长出来，也可以是各人自己的日常）】\n' + ctx + '\n\n' : '') +
+      parts.join('\n\n') + '\n\n' +
+      '【怎么交】按上面的顺序一节接一节写：' + names.join('、') + '。每节第一行单独写那一节的标记（' + ids.map(freshMark).join('、') + '），一字不差；' +
+      '标记下面照那一节的【输出格式】写，写完接着写下一节。';
+  }
+  // 按标记切开：一行去掉首尾的 # = * 【】 [] - ━ 和「第 N 节：」以后正好是某一节的名字（或 id，不分大小写）就是那一节的开头。
+  // 第一个标记前面的字不要；同一节出现第二次，后面那段不要；代码框的 ``` 行跳过
+  function freshSplit(raw, ids) {
+    var keys = {}, out = {}, cur = null, buf = [];
+    ids.forEach(function (id) { keys[id.toLowerCase()] = id; keys[String(freshName(id)).toLowerCase()] = id; if (FEED_APPS[id]) keys[FEED_APPS[id].name.toLowerCase()] = id; });
+    function flush() { if (cur && out[cur] == null) out[cur] = buf.join('\n').trim(); cur = null; buf = []; }
+    String(raw == null ? '' : raw).replace(/\r/g, '').split('\n').forEach(function (ln) {
+      if (/^\s*```/.test(ln)) return;
+      var k = ln.length > 40 ? '' : ln.replace(/^[\s#=*【\[\-—━_~>]+|[\s#=*】\]\-—━_~]+$/g, '').replace(/^第\s*\d+\s*节\s*[:：]?\s*/, '').trim().toLowerCase();
+      var id = k ? keys[k] : undefined;
+      if (id !== undefined) { flush(); if (out[id] == null) cur = id; return; }
+      if (cur) buf.push(ln);
+    });
+    flush();
+    return out;
+  }
+  // 点了图标就是这个：问一句（只第一次）→ 一次请求 → 切开 → 各回各家 → 说一声。返回 Promise
+  async function freshRun() {
+    if (_rf.busy) { phoneToast('info', '还在刷新，稍等'); return; }
+    var ids = freshPlan();
+    if (!ids.length) { phoneToast('info', '这张卡没开能一起刷新的 app'); return; }
+    if (generating) { phoneToast('info', '手机正忙（有人在回消息），等它忙完再点'); return; }
+    var names = ids.map(freshName), asked = false;
+    try { asked = VIEW.localStorage.getItem(RF_ASK_LS) === '1'; } catch (e) {}
+    if (!asked) {
+      if (!phoneConfirm('把' + names.join('、') + '一起刷新一遍？会用掉 1 次回复。')) return;
+      try { VIEW.localStorage.setItem(RF_ASK_LS, '1'); } catch (e) {}
+    }
+    var fdIds = ids.filter(function (id) { return id !== 'news'; }), hasNw = ids.indexOf('news') !== -1;
+    var fep = FD_EPOCH, nep = _nw.epoch, draw = {}, got = [], miss = [], err = '', raw = '';
+    _rf.busy = true; generating = true;
+    if (fdIds.length) { FD_JOB = { key: 'refresh', what: 'refresh', all: fdIds, ep: fep }; fdIds.forEach(function (id) { delete FD_FAIL[id]; }); }
+    if (hasNw) { _nw.busy = true; _nw.err = ''; }
+    freshPaint();
+    phoneToast('info', '正在刷新：' + names.join('、'));
+    try {
+      raw = await phoneGenerate(await freshPrompt(ids, draw), { raw: true, watch: true, watchFrom: '刷新手机', feature: '刷新手机' });
+      if (raw && fep === FD_EPOCH && nep === _nw.epoch) {
+        var sec = freshSplit(raw, ids);
+        for (var i = 0; i < ids.length; i++) {
+          var id = ids[i], t = sec[id], ok = false;
+          if (t) ok = id === 'news' ? await nwTake(t, true) : (await fdTake(id, t, draw[id], null, fep, true)) === '';
+          (ok ? got : miss).push(names[i]);
+        }
+        if (!got.length) console.log('[狸猫机·刷新手机] 一节都没认出来，原文：\n' + raw);
+      }
+    } catch (e) { err = (e && e.message) || String(e); console.log('[狸猫机·刷新手机]', e); }
+    finally {
+      generating = false; _rf.busy = false;
+      if (FD_JOB && FD_JOB.all) FD_JOB = null;
+      if (hasNw && nep === _nw.epoch) _nw.busy = false;
+    }
+    if (fep !== FD_EPOCH || nep !== _nw.epoch) { freshPaint(); return; }   // 中途换了聊天：这一趟作废，什么都没存
+    if (got.length) phoneToast('success', '刷新好了：' + got.join('、') + (miss.length ? '。' + miss.join('、') + '这次没写出来，还是原来的' : ''));
+    else phoneToast('error', '这次没刷出来' + (err ? '（' + err + '）' : '') + '，原来的内容都没动');
+    freshPaint();
+  }
+  // 画面跟着变：在桌面就重画（角标、转圈）；正在排图标就只换转圈；开着信息流 / 同城就重画那一页
+  function freshPaint() {
+    if (!isOpen()) return;
+    if (currentScreen === 'desk') {
+      if (!_deskEdit && !_deskDrag) renderDesk();
+      else { var b = DOC.querySelector('#' + NS + '-desk [data-app="refresh"]'); if (b) b.classList.toggle('tk-busy', _rf.busy); }
+    }
+    else if (fdViewing()) fdRedraw();
+    else if (currentScreen === 'news') nwRerender();
+  }
+  // 图标：杏橘到珊瑚的圆角方块（上半别太浅，白箭头要看得清），两道白色的循环箭头（转圈的是 .rf-g 那一组）
+  var RF_ICON = '<svg class="tk-ic" viewBox="0 0 60 60" aria-hidden="true"><defs>' +
+    '<linearGradient id="@b" x1="0" y1="0" x2=".3" y2="1"><stop offset="0" stop-color="#FFB98C"/><stop offset="1" stop-color="#EC6548"/></linearGradient>' +
+    '<radialGradient id="@g" cx=".26" cy=".02" r=".95"><stop offset="0" stop-color="#fff" stop-opacity=".62"/><stop offset=".48" stop-color="#fff" stop-opacity=".08"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>' +
+    '<linearGradient id="@k" x1=".15" y1="0" x2=".7" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#FFE6D8"/></linearGradient></defs>' +
+    '<path d="' + ICON_SHAPE + '" fill="url(#@b)"/><path d="' + ICON_SHAPE + '" fill="url(#@g)"/>' +
+    '<ellipse cx="30" cy="47.5" rx="12" ry="2.4" fill="#7a3422" opacity=".2"/>' +
+    '<g class="rf-g">' +
+    '<path d="M40.3 26.2A11 11 0 0 0 19.7 26.2" fill="none" stroke="url(#@k)" stroke-width="4.6" stroke-linecap="round"/>' +
+    '<path d="M15.2 24.6 24.2 24.6 19.7 31.4Z" fill="url(#@k)" stroke="url(#@k)" stroke-width="1.4" stroke-linejoin="round"/>' +
+    '<path d="M19.7 33.8A11 11 0 0 0 40.3 33.8" fill="none" stroke="url(#@k)" stroke-width="4.6" stroke-linecap="round"/>' +
+    '<path d="M44.8 35.4 35.8 35.4 40.3 28.6Z" fill="url(#@k)" stroke="url(#@k)" stroke-width="1.4" stroke-linejoin="round"/>' +
+    '</g>' +
+    '<path d="M19 1.7h22c11.6 0 17.3 5.7 17.3 17.3v22c0 11.6-5.7 17.3-17.3 17.3H19C7.4 58.3 1.7 52.6 1.7 41V19C1.7 7.4 7.4 1.7 19 1.7Z" fill="none" stroke="#fff" stroke-opacity=".4" stroke-width="1.1"/></svg>';
+  registerApp({
+    id: 'refresh', name: '刷新手机', color: 'linear-gradient(135deg,#FFB98C,#EC6548)', icon: RF_ICON,
+    open: function () { freshRun(); },
+    busy: function () { return _rf.busy; }
+  });
+  APP_CSS.push(
+    P + ' .tk-app.tk-busy .rf-g{animation:tk-rf-spin 1.1s linear infinite;transform-origin:30px 30px}',
+    P + ' .tk-app.tk-busy>i{animation:tk-rf-pulse 1.4s ease-in-out infinite}',   // 换了图标包（图没有箭头可转）也看得出在刷
+    '@keyframes tk-rf-spin{to{transform:rotate(360deg)}}', '@keyframes tk-rf-pulse{50%{opacity:.62}}',
+    '@media (prefers-reduced-motion: reduce){' + P + ' .tk-app.tk-busy .rf-g,' + P + ' .tk-app.tk-busy>i{animation:none}' + P + ' .tk-app.tk-busy>i{opacity:.7}}'
+  );
 
   // >>> fragment:tarot（源文件 apps_tarot.fragment.js，改那边再合进来）
   // ══════════════════════════════════════
@@ -38852,7 +39004,7 @@
   if (phElect('刚加载') !== INST) { phBtnShow(false); var _w = phLive(); console.log('[狸猫机] ' + phLabel(INST) + ' 先歇着：' + (_w ? phLabel(_w) + ' 已经在跑了' : '另一份在跑')); }
   // 测试台用：页面上事先放了 __phoneTestHook 才把几个内部函数递出去；真酒馆里没有这个钩子，这一行什么都不做
   try {
-    if (typeof VIEW.__phoneTestHook === 'function') VIEW.__phoneTestHook({ noteArrival: noteArrival, shellSkinT: shellSkin, shellOwnedT: shellOwned, skinSaveT: typeof skinSave === 'function' ? skinSave : null, groupChangeNote: groupChangeNote, histAppendT: histAppend, getHistoryT: getHistory, scrubPlanT: scrubPlan, fpParse: fpParse, fpPrepare: fpPrepare, fpCommit: fpCommit, pickCfg: pickCfg,
+    if (typeof VIEW.__phoneTestHook === 'function') VIEW.__phoneTestHook({ noteArrival: noteArrival, freshPlan: freshPlan, freshPrompt: freshPrompt, freshSplit: freshSplit, freshRun: freshRun, freshState: function () { return _rf; }, fdFreshN: fdFreshN, nwFreshN: nwFreshN, shellSkinT: shellSkin, shellOwnedT: shellOwned, skinSaveT: typeof skinSave === 'function' ? skinSave : null, groupChangeNote: groupChangeNote, histAppendT: histAppend, getHistoryT: getHistory, scrubPlanT: scrubPlan, fpParse: fpParse, fpPrepare: fpPrepare, fpCommit: fpCommit, pickCfg: pickCfg,
       catUrl: catUrl, safeUrl: safeUrl, cleanAvatar: cleanAvatar, cleanName: cleanName, cleanPeople: cleanPeople, cleanGroups: cleanGroups, slugId: slugId,
       baseCfg: baseCfg, authorCfg: function () { _author = null; return authorCfg(); }, cardKey: cardKey, scriptMode: scriptMode, fpMaterial: fpMaterial, fpPrompt: fpPrompt,
       contacts: function () { return CONTACTS; }, groups: function () { return GROUPS; }, extras: function () { return EXTRAS; },
