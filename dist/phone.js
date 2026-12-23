@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.36.1';
+  var VERSION = '1.36.2';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -913,12 +913,36 @@
   // 玩家预设（Horae/Mortal 系）会命令模型在一切输出末尾追加状态栏字段，副轨也逃不掉（SB 发卡日验尸过）。
   // 解析侧是唯一可靠的防线：认出第一条字段行，从它开始整段砍掉；字段词表尽量全。
   var JUNK_LINE = /^\s*[\[\(（【<]?\s*(npc|affection|time|location|atmosphere|characters?|costume|clothes|outfit|event|agenda|item|items|summary|date|mood|weather|scene|status|state|thought|thoughts|relationship|favor|人物|角色|事件|地点|时间|氛围|气氛|服装|着装|穿着|状态|心情|情绪|天气|场景|物品|日程|好感|好感度|关系|备注|总结)\s*[\]\)）】>]?\s*[:：=]/i;
+  // ─── 单独一行日期时间（12-23 玩家截图：每次回话的末尾都多一个「2020-06-10 11:55」的气泡）───
+  //   预设 / 卡让 AI 在一切输出末尾写剧情时间，前面没有「时间：」这样的字段名，JUNK_LINE 认不出来。认的是：年月日 + 钟点（后面可以接「｜地点｜天气」）、年月日 + 星期、方括号圆括号里的钟点。
+  //   只写了「11:55」「6月10日」「6月10日 11:55」的照常当消息（可能在答「几点」「哪天」）；年月日离剧情的今天超过一天的也照常（航班、约好的日子）。
+  var ST_DATE = '(\\d{4})\\s*[年./\\-]\\s*(\\d{1,2})\\s*[月./\\-]\\s*(\\d{1,2})\\s*[日号]?', ST_WEEK = '(?:星期|周|礼拜)[一二三四五六日天]|(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)[a-z]*',
+    ST_PART = '(?:凌晨|清晨|早上|早晨|上午|中午|下午|傍晚|晚上|夜里|深夜|[ap]\\.?m\\.?)?', ST_TIME = '\\d{1,2}\\s*(?:[:：]\\s*\\d{2}(?:\\s*[:：]\\s*\\d{2})?|[点时]\\s*\\d{1,2}\\s*分?)', ST_GAP = '[^\\w\\u4e00-\\u9fff]*',
+    ST_CORE = ST_DATE + '(?:T|' + ST_GAP + ')(?:' + ST_WEEK + ')?' + ST_GAP + ST_PART + '\\s*' + ST_TIME + '\\s*' + ST_PART, ST_LAB = '(?:(?:当前|现在|剧情|发送)?(?:时间|日期)\\s*[:：]\\s*)?';
+  var ST_FULL = new RegExp('^' + ST_GAP + ST_LAB + ST_CORE + '(?:' + ST_GAP + '|\\s*[|｜·•/].*)$', 'i'), ST_DAY = new RegExp('^' + ST_GAP + ST_LAB + ST_DATE + ST_GAP + '(?:' + ST_WEEK + ')' + ST_GAP + '$', 'i'),
+    ST_BOX = new RegExp('^\\s*[\\[【(（]\\s*(?:\\d{1,2}\\s*[月/]\\s*\\d{1,2}\\s*日?\\s*)?(?:' + ST_WEEK + ')?\\s*' + ST_PART + '\\s*' + ST_TIME + '\\s*' + ST_PART + '\\s*[\\]】)）]\\s*', 'i'),
+    ST_BOXY = new RegExp('^\\s*[\\[【(（]\\s*' + ST_CORE + '\\s*[\\]】)）]\\s*', 'i'), ST_END = new RegExp('\\s*[\\[【(（]\\s*' + ST_CORE + '\\s*[\\]】)）]\\s*$', 'i'), ST_CLOCK = new RegExp('^\\s*' + ST_TIME + '\\s*$');
+  // 写的年月日是不是剧情里的今天（差一天也算）；不知道今天几号就算是。now：{ y, m, d }，不给就看手机时钟
+  function stampNow(m, now) {
+    var c = now || storyClock(); if (!m || !c || !c.m || !c.d) return !!m;
+    return Math.abs(new Date(+m[1], m[2] - 1, +m[3]) - new Date(now || !c.y ? +m[1] : c.y, c.m - 1, c.d)) <= 1.1 * 864e5;
+  }
+  // 一行回话 → 去掉时间戳以后的样子（'' = 整行就是时间戳）。name：说话的人，「周言 11:55」这种抬头也认
+  function stampCut(line, name, now) {
+    var l = String(line || ''), t = name && l.trim().indexOf(name) === 0 ? l.trim().slice(name.length).replace(/^\s*[:：]?\s*/, '') : '', m;
+    if (!/\d/.test(l)) return l;
+    if (t && (stampNow(t.match(ST_FULL), now) || (l.trim().charAt(name.length) !== '：' && l.trim().charAt(name.length) !== ':' && ST_CLOCK.test(t)))) return '';
+    if (stampNow(l.match(ST_FULL), now) || stampNow(l.match(ST_DAY), now)) return '';
+    if ((m = l.match(ST_BOX)) || (stampNow(m = l.match(ST_BOXY), now) && m)) l = l.slice(m[0].length);
+    if (stampNow(m = l.match(ST_END), now)) l = l.slice(0, m.index);
+    return l;
+  }
   function cleanAI(s) {
     var txt = (s || '')
       .replace(/```[\s\S]*?```/g, '')
       .replace(/<(think|thinking|update_variable|initvar|Analysis|horae\w*)>[\s\S]*?<\/\1>/gi, '')
       .replace(/<(?!\/?bqb>)[^>]*>/g, '');
-    var lines = txt.split('\n'), cut = -1;
+    var lines = txt.split('\n').map(function (l) { return stampCut(l); }), cut = -1;
     for (var i = 0; i < lines.length; i++) { if (JUNK_LINE.test(lines[i])) { cut = i; break; } }
     if (cut > 0) lines = lines.slice(0, cut);                                   // 状态栏尾巴：从第一条字段行起全砍
     else if (cut === 0) lines = lines.filter(function (l) { return !JUNK_LINE.test(l); });   // 开头就是字段行（少见）：只剥字段行
@@ -981,6 +1005,7 @@
       var run = [], m = h[i];
       while (i < h.length && h[i] && h[i].sender === m.sender && m.sender !== 'user' && m.sender !== 'system' && !h[i].kind) run.push(h[i++]);
       if (!run.length) { out.push(h[i++]); continue; }
+      run = run.filter(function (x) { var dm = String(x.d || '').match(/(\d+)月(\d+)日/); return !x.text || stampCut(x.text, x.senderName, dm ? { m: +dm[1], d: +dm[2] } : null).trim(); });   // 单独一行日期时间（stampCut）也不带
       if (run.length > 1 && looksCot(run.map(function (x) { return String(x.text || ''); }))) run = run.filter(function (x) { return !cotHead(x.text); });
       out = out.concat(run);
     }
@@ -33549,7 +33574,7 @@
   function privateLines(reply, c) {
     var nar = [];
     var raw = trJoin(String(reply || '').split('\n')).map(function (l) {
-      return l.replace(new RegExp('^\\s*' + reEsc(c.name) + '\\s*[:：]\\s*'), '').replace(/^\s*[-•·]\s*/, '').trim();
+      return stampCut(stampCut(l, c.name).replace(new RegExp('^\\s*' + reEsc(c.name) + '\\s*[:：]\\s*'), '').replace(/^\s*[-•·]\s*/, '')).trim();
     }).filter(Boolean).filter(function (l) { if (!looksNarration(l, c.name)) return true; nar.push(l); return false; }), mt = memoTake(raw);
     if (nar.length) console.log('[狸猫机] 和' + c.name + '的私聊：这 ' + nar.length + ' 行像正文叙述，没当消息：', nar.map(function (x) { return x.slice(0, 40); }));
     var wc = typeof cpWildTake === 'function' ? cpWildTake(mt.lines) : { lines: mt.lines, n: 0 };   // 时光胶囊（§4cp）：TA 偷埋的 [胶囊|…|…]、破封 [胶囊开|编号]、烧掉 [烧胶囊|编号] 也先拿出来
@@ -34050,7 +34075,7 @@
   function groupLines(reply, g) {
     var out = [], memos = {}, lines = trJoin(String(reply || '').split('\n'));
     for (var i = 0; i < lines.length && out.length < 24; i++) {
-      var line = lines[i].replace(/^\s*[-•·]\s*/, '').trim(); if (!line) continue;
+      var line = stampCut(lines[i].replace(/^\s*[-•·]\s*/, '')).trim(); if (!line || /^[^\d:：][^:：]{0,20}\s\d{1,2}\s*[:：]\s*\d{2}$/.test(line)) continue;   // 「周言 11:55」这种抬头不是一句话
       var k = line.search(/[:：]/); if (k <= 0 || k > 40) continue;
       var name = line.substring(0, k).replace(/[\[\]【】*]/g, '').trim(), body = line.substring(k + 1).replace(/^\*\*\s*/, '').trim();   // **名字**： / **名字：** 粗体也认
       if (!name || !body) continue;
@@ -34336,7 +34361,7 @@
       if (!real) return null;
       line = '<bqb>' + real + '</bqb>';
     }
-    if (JUNK_LINE.test(line)) return null;
+    if (JUNK_LINE.test(line) || !(line = stampCut(line, c.name).trim())) return null;
     var tz = line.indexOf('§') === -1 ? null : trSplit(line, chatLang(c)), o = { sender: c.id, senderName: c.name, avatar: msgAv(c.avatar), text: tz ? tz.t : line, time: hhmm(), d: stampD() };
     if (tz && tz.zh) o.zh = tz.zh;   // 双语聊天（12-23）：§ 后面是译文
     return o;
@@ -40179,7 +40204,7 @@
       permOf: permOf, permOn: permOn, permSet: permSet, permStoryText: permStoryText, permRows: permRows, permRound: permRound,   // 12-10 开放权限
       avdFor: avdFor, avdPick: avdPick, avdHint: avdHint, avdLoad: avdLoad, avdState: function () { return { st: _avd.st, n: _avd.list ? _avd.list.length : 0, host: _avd.host, img: JSON.parse(JSON.stringify(_avd.img)) }; },
       // 12-03 别的预设（预设分析）：围栏位置、围栏还在不在、回话拆包、拒绝后用预设再问
-      fenceInsert: fenceInsert, fenceCheck: fenceCheck, fenceRecs: function () { return JSON.parse(JSON.stringify(_fenceRecs)); }, unwrapPreset: unwrapPreset, bodyOf: bodyOf, cotCut: cotCut, cotSkip: cotSkip,
+      fenceInsert: fenceInsert, fenceCheck: fenceCheck, fenceRecs: function () { return JSON.parse(JSON.stringify(_fenceRecs)); }, unwrapPreset: unwrapPreset, bodyOf: bodyOf, cotCut: cotCut, cotSkip: cotSkip, stampCut: stampCut,
       toolArgText: toolArgText, looksRefused: looksRefused, presetParts: presetParts, presetInfo: presetInfo, genPath: function () { return { last: _lastPath, won: JSON.parse(JSON.stringify(_presetWon)), defs: _foreignDefs.map(toolName) }; },
       genPathReset: function () { _lastPath = ''; _lastPresetName = ''; _presetWon = { main: 0, indep: 0 }; _foreignDefs = []; }, rptApps: rptApps,
       // 1.10.0：小黑板（§8k）/ 每个 app 的一两句 / 最新一楼
