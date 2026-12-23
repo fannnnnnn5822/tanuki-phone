@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.34.1';
+  var VERSION = '1.35.0';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -745,6 +745,160 @@
     var s = String(t || ''), si = s.indexOf('§');
     if (si >= 0) s = s.slice(0, si);
     return Math.max(1, Math.min(60, Math.round(s.replace(/\s/g, '').length / 3.5)));
+  }
+  // ─── 双语聊天（12-23 玩家：「我玩外国人卡的时候，消息发出来没有翻译」；Fan：资料页里能开、参考 SB 纽约版、翻译按钮不要做成雷霆大按钮、语言自己选）───
+  //   联系人身上 lang（LANGS 里的键；没有＝跟平常一样，给 AI 的话一个字不多）、trs: 1（译文一直显示；没有＝点一下再看）。
+  //   AI 把每条写成「原话§中文翻译」（和语音、通话同一个写法），收进来时分成 m.text 原话、m.zh 译文：聊天记录、写进正文的、再给 AI 看的都只有原话。
+  //   没带译文的外语消息，气泡里照样有「翻译」：点了找一次 AI，把附近没译文的一起翻好存下来（trAsk）
+  var LANGS = {
+    en: ['英语', 'On my way. Wait for me.§在路上了，等我。'],
+    ja: ['日语', '今どこ？迎えに行くよ。§你在哪？我去接你。'],
+    ko: ['韩语', '밥은 먹었어? 나 이제 끝났어.§吃饭了吗？我刚忙完。'],
+    de: ['德语', 'Bin gleich da. Warte kurz.§马上到，等我一下。'],
+    ru: ['俄语', 'Ты где? Я уже внизу.§你在哪？我已经在楼下了。'],
+    es: ['西班牙语', 'Ya salí. Espérame.§我出门了，等我。'],
+    yue: ['粤语', '你喺邊呀？我嚟接你。§你在哪儿呀？我来接你。']
+  };
+  function langId(v) { return typeof v === 'string' && Object.prototype.hasOwnProperty.call(LANGS, v) ? v : ''; }
+  function chatLang(c) { return c ? langId(c.lang) || (c.name ? langId((npcBase(c) || {}).lang) : '') : ''; }   // 小号没单独选的，跟背后那个人
+  function chatLangCn(c) { var l = chatLang(c); return l ? LANGS[l][0] : ''; }
+  // 给 AI 的一行（私聊、小号、群聊）；没选语言是 ''。这个人的语音单独选了别的语言时，语音的写法由 vcLangRule 说
+  function chatLangRule(c, grp) {
+    var l = chatLang(c); if (!l) return '';
+    var cn = LANGS[l][0], n = c.name, pre = grp ? n + '：' : '', vl = typeof vcLangFor === 'function' ? vcLangFor(c.id) : '';
+    return '- ' + n + '用' + cn + '发消息，照母语者平时聊天的说法。每条写成「' + pre + cn + '原话§中文翻译」，例如 ' + pre + LANGS[l][1] + ' § 后面是给{{user}}看的译文，照' + n + '的口气翻成自然的' + (l === 'yue' ? '普通话' : '中文') +
+      '，人名、地名、品牌保留原文，译文不算在字数里；' + (vl ? '' : '语音写成 ' + pre + '(语音|' + cn + '原话§中文翻译)，') + '照片的画面用中文写。{{user}}用什么语言打字，' + n + '都看得懂\n';
+  }
+  function groupLangRules(ids) { return (ids || []).map(function (id) { return chatLangRule(findContact(id), true); }).join(''); }
+  // 正文来信那条规矩里的一行：谁的手机消息说外语
+  function syncLangLine() {
+    var L = allContacts().filter(function (c) { return !c.grp && chatLang(c); }).slice(0, 10); if (!L.length) return '';
+    return '- 手机消息说外语的人：' + L.map(function (c) { return c.name + '（' + chatLangCn(c) + '）'; }).join('、') + '。这几位发来的手机消息，内容写成「原话§中文翻译」，例如 ' + LANGS[chatLang(L[0])][1] + ' § 后面是给{{user}}看的译文，照本人的口气翻。\n';
+  }
+  // 算不算外语：外文字母比汉字多得多才算——夹一两个英文词的中文、「哈哈哈」「yyds」、颜文字、手机自己写的 [视频] 那种不算
+  function trForeign(t) {
+    var s = String(t || '').replace(/<bqb>[\s\S]*?<\/bqb>/g, ' ').replace(/https?:\/\/\S+/g, ' ').trim(); if (!s || /^\[/.test(s)) return false;
+    var n = function (re) { return (s.match(re) || []).length; }, han = n(/[一-鿿]/g);
+    var kana = n(/[ぁ-ゖァ-ヺ]/g);
+    if (kana >= 3 ? kana * 3 >= han : kana === 2 && !han && /^[ぁ-ゖァ-ヺー\s。、！？!?…〜~]+$/.test(s)) return true;
+    var other = [/[가-힣]/g, /[Ѐ-ӿ]/g, /[؀-ۿ]/g, /[฀-๿]/g, /[Ͱ-Ͽ]/g, /[֐-׿]/g].some(function (re) { return n(re) > Math.max(1, han); });
+    if (other) return true;
+    var lat = s.match(/[A-Za-zÀ-ɏ]/g) || [], low = lat.join('').toLowerCase(), kinds = {};
+    low.split('').forEach(function (x) { kinds[x] = 1; });
+    return lat.length >= 6 && lat.length > han * 4 && Object.keys(kinds).length >= 4 && (low.match(/[aeiouyà-ɏ]/g) || []).length >= lat.length * 0.2;
+  }
+  // 「原话§译文」→ { t, zh }；不是这种写法（德语里的「§ 7」、中文里的「刑法§232」）返回 null，原样留着。lang：这个人选了语言
+  function trSplit(s, lang) {
+    s = String(s == null ? '' : s); var i = s.lastIndexOf('§'); if (i < 1) return null;
+    var a = s.slice(0, i).trim(), b = s.slice(i + 1).trim(); if (!a) return null;
+    if (!b) return { t: a, zh: '' };
+    if (!/[一-鿿]/.test(b)) return null;
+    var fo = trForeign(a.replace(/^\[语音[^\]]*\]\s*/, '')) || !/[一-鿿]/.test(a);
+    if (!lang && !fo) return /^\d/.test(b) ? null : { t: a, zh: '' };   // 本来就是中文的那条又抄了一遍：译文不要
+    return { t: a, zh: b === a ? '' : b };
+  }
+  // 正文里认出来的一条（inlItem / fenceRowItem / parseInbox）：原话、译文分开放
+  function trItem(it) {
+    if (!it || it.u || it.k || String(it.text || '').indexOf('§') === -1) return it;
+    var c = findContact(it.from) || contactByName(it.from), z = trSplit(it.text, chatLang(c)); if (!z) return it;
+    it.text = z.t; if (z.zh) it.zh = z.zh; return it;
+  }
+  // AI 把译文另起一行写了（「§译文」）：接回上一行
+  function trJoin(lines) {
+    var out = [];
+    (lines || []).forEach(function (l) { if (/^\s*§/.test(l) && out.length && out[out.length - 1].indexOf('§') === -1) out[out.length - 1] = out[out.length - 1].trim() + String(l).trim(); else out.push(l); });
+    return out;
+  }
+  var _trOpen = {}, _trBusy = false, _trTold = false;   // _trOpen：点开过译文的那几条（histKey），这一页里记着
+  // 气泡里原话下面那一截：译文 +「翻译 / 收起」；一直显示的只有译文；用不着的是 ''。末尾那个 tk-tsp 是给 WhatsApp 样子里的时间留的空
+  function trHtml(m) {
+    if (!m || m.sender === 'user' || m.kind || !m.text) return '';
+    var c = findContact(m.sender), sp = '<i class="tk-tsp"></i>';
+    if (m.zh && c && c.trs === 1) return '<span class="tk-zh">' + esc(m.zh) + sp + '</span>';
+    if (m.zh) {
+      var on = !!_trOpen[histKey(m)];
+      return '<span class="tk-zh"' + (on ? '' : ' hidden') + '>' + esc(m.zh) + '</span><span class="tk-trl"><span class="tk-trb" role="button" tabindex="0" aria-expanded="' + on + '">' + (on ? '收起' : '翻译') + '</span>' + sp + '</span>';
+    }
+    return trForeign(m.text) || (chatLang(c) === 'yue' && /[嘅咗喺唔哋啲冇嚟佢咁嗰乜嘢睇係嘞喎㗎]/.test(m.text)) ? '<span class="tk-trl"><span class="tk-trb need" role="button" tabindex="0" title="找 AI 翻一次">翻译</span>' + sp + '</span>' : '';
+  }
+  function trInner(m) { return esc(bqbToText(m.text || '')) + (trHtml(m) || '<i class="tk-tsp"></i>'); }
+  function trPaint(row, m) {
+    var b = row && row.querySelector('.tk-bub'), area = $('chat'); if (!b || !m) return;
+    var low = area && area.scrollHeight - area.scrollTop - area.clientHeight < 40;
+    b.innerHTML = trInner(m);
+    try { redoPlace(); } catch (e) {}
+    if (low && area) area.scrollTop = area.scrollHeight;
+  }
+  function trTap(chatId, row) {
+    var m = msMsgOf(chatId, row); if (!m) return;
+    if (!m.zh) return trAsk(chatId, m, row);
+    var k = histKey(m); if (_trOpen[k]) delete _trOpen[k]; else _trOpen[k] = 1;
+    trPaint(row, m);
+  }
+  var TR_MAX = 12;
+  function trPrompt(L) {
+    return '下面是手机聊天里的几条外语消息，把每一条翻成中文。\n' +
+      '- 照发消息的人的口气翻，读起来像平时发消息；俚语翻成意思相当的中文说法，粤语翻成普通话\n' +
+      '- 人名、地名、品牌保留原文\n' +
+      '- 一条一行，编号照原样写在最前面，像这样：1. 译文\n' +
+      '- 从第一条译文直接写起\n\n【消息】\n' + L.map(function (m, i) { return (i + 1) + '. ' + String(m.text).replace(/\s*\n\s*/g, ' '); }).join('\n');
+  }
+  function trParse(raw, n) {
+    var out = {}, lines = String(raw || '').split('\n').map(function (x) { return x.trim(); }).filter(Boolean);
+    lines.forEach(function (l) {
+      var m = l.match(/^\**(\d{1,2})\**\s*[.、．)）]\**\s*(.+)$/), k = m ? +m[1] : 0;
+      if (k >= 1 && k <= n && !out[k]) out[k] = m[2].trim();
+    });
+    if (n === 1 && !out[1] && lines.length) out[1] = lines.join(' ');
+    Object.keys(out).forEach(function (k2) { if (!/[一-鿿]/.test(out[k2])) delete out[k2]; });   // 回来的还是外语：不算
+    return out;
+  }
+  // 没带译文的那条：找一次 AI，离它最近、同样没译文的一起翻（最多 TR_MAX 条），译文存进聊天记录
+  async function trAsk(chatId, m, row) {
+    if (_trBusy) return;
+    if (generating) { phoneToast('info', '还在等 AI 回消息，回完再点一次', phoneName()); return; }
+    var h = getHistory(chatId), at = h.indexOf(m), want = histKey(m);
+    if (at < 0) for (var i = h.length - 1; i >= 0; i--) if (histKey(h[i]) === want) { at = i; break; }
+    var idx = []; h.forEach(function (x, j) { if (x && x.sender !== 'user' && x.sender !== 'system' && !x.kind && !x.zh && (j === at || trForeign(x.text))) idx.push(j); });
+    idx.sort(function (a, b) { return Math.abs(a - at) - Math.abs(b - at) || a - b; });
+    var L = idx.slice(0, TR_MAX).sort(function (a, b) { return a - b; }).map(function (j) { return h[j]; }), keys = L.map(histKey), raw = '';
+    var tb = row && row.querySelector('.tk-trb'); if (tb) { tb.textContent = '翻译中…'; tb.classList.add('wait'); }
+    _trBusy = true; generating = true;
+    try { raw = await phoneGenerate(trPrompt(L), { raw: true, noWatch: true, board: false, pp: false, feature: '翻译' }); }
+    catch (e) { raw = ''; console.log('[狸猫机] 翻译没拿到', e); }
+    finally { generating = false; _trBusy = false; }
+    var got = trParse(raw, L.length), map = {}; Object.keys(got).forEach(function (k) { map[keys[k - 1]] = got[k]; });
+    if (map[want]) _trOpen[want] = 1;
+    if (Object.keys(map).length) await updatePhone(function (p) { (Array.isArray(p['h_' + chatId]) ? p['h_' + chatId] : []).forEach(function (x) { if (x && !x.zh && x.sender !== 'user') { var z = map[histKey(x)]; if (z) x.zh = z; } }); });
+    var area = viewing(chatId) ? $('chat') : null;
+    if (area) area.querySelectorAll('.tk-msg[data-hk]').forEach(function (r2) {
+      var k = r2.getAttribute('data-hk'); if (!map[k] && k !== want) return;
+      trPaint(r2, msMsgOf(chatId, r2));
+    });
+    if (!map[want]) { phoneToast('warning', '这句没翻出来，过一会儿再点一次', phoneName()); return; }
+    var c = findContact(m.sender);
+    if (c && !chatLang(c) && !_trTold && (CONTACTS.indexOf(c) !== -1 || isTempContact(c.id))) { _trTold = true; phoneToast('info', '想让每条都自带译文：点头像进资料页，在「双语聊天」里选语言', phoneName()); }
+  }
+  // 正文里的气泡（buildBubs）：原话下面那一截。zh 是这一行自己带的；写进正文的记录只有原话，照原话去手机里找译文
+  var _trMap = { at: 0, m: {} };
+  function trKnown(who, text) {
+    if (!trForeign(text)) { var c0 = contactLoose(who); if (!c0 || !chatLang(c0)) return ''; }
+    if (Date.now() - _trMap.at > 1500) {
+      var mp = {}, d = phoneData();
+      Object.keys(d).forEach(function (k) { if (k.indexOf('h_') === 0 && Array.isArray(d[k])) d[k].forEach(function (m) { if (m && m.zh && m.text) mp[(m.senderName || '') + '\u0001' + fenceNorm(m.text)] = m.zh; }); });
+      _trMap = { at: Date.now(), m: mp };
+    }
+    return _trMap.m[who + '\u0001' + fenceNorm(text)] || '';
+  }
+  function trFloorBub(bb, zh, always) {
+    if (!zh || bb.childElementCount) return;
+    var z = DOC.createElement('span'); z.className = 'tk-zh'; z.textContent = zh; bb.appendChild(z);
+    if (always) return;
+    z.hidden = true;
+    var b = DOC.createElement('span'); b.className = 'tk-trb'; b.textContent = '翻译'; b.setAttribute('role', 'button'); b.setAttribute('tabindex', '0'); b.setAttribute('aria-expanded', 'false');
+    var go = function (e) { e.stopPropagation(); e.preventDefault(); z.hidden = !z.hidden; b.textContent = z.hidden ? '翻译' : '收起'; b.setAttribute('aria-expanded', String(!z.hidden)); };
+    b.addEventListener('click', go); b.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') go(e); });
+    bb.appendChild(b);
   }
   // 玩家预设（Horae/Mortal 系）会命令模型在一切输出末尾追加状态栏字段，副轨也逃不掉（SB 发卡日验尸过）。
   // 解析侧是唯一可靠的防线：认出第一条字段行，从它开始整段砍掉；字段词表尽量全。
@@ -2545,6 +2699,7 @@
       if (rl && rl !== name && /^(hide|ask|known)$/.test(ac)) { o.acct = ac; o.real = rl; }       // 这是谁的小号（npcInfo）
       if (c.npc && c.npc.of) o.npc = { nick: cleanText(c.npc.nick, 16) || name, of: cleanText(c.npc.of, 16), goal: cleanText(c.npc.goal, 120), style: cleanText(c.npc.style, 120) };   // 正文里开的小号，存进通讯录的
       if (c.memo === 0 || c.memo === false) o.memo = 0;   // 📝 桌面备忘录（12-12 第四批）：资料页里给 TA 关了＝0；开着不存
+      if (langId(c.lang)) { o.lang = c.lang; if (c.trs === 1) o.trs = 1; }   // 双语聊天（12-23）：发消息用的语言、译文一直显示
       ids[id] = 1; names[name] = 1; out.push(o);
     });
     return out.slice(0, 200);
@@ -4885,7 +5040,7 @@
     if (!t) return Promise.resolve();
     if (findByName(CONTACTS, t.name)) return Promise.reject(new Error('通讯录里已经有叫「' + t.name + '」的人了'));
     var av = t.avatar || (avdWants(t) ? avdFor(t.name, avdHintOf(t)) : '');   // 用着默认头像的：存进通讯录时那张头像跟着走（还没载好就照旧是字）
-    return savePlayerCfg({ contacts: CONTACTS.concat([{ id: t.id, name: t.name, aliases: t.aliases, relation: t.relation, voice: t.voice, theme: t.theme, avatar: av, memo: t.memo, npc: npcOfTemp(t) }]) });   // memo：资料页关了桌面备忘录的，存进通讯录也照旧关着
+    return savePlayerCfg({ contacts: CONTACTS.concat([{ id: t.id, name: t.name, aliases: t.aliases, relation: t.relation, voice: t.voice, theme: t.theme, avatar: av, memo: t.memo, lang: t.lang, trs: t.trs, npc: npcOfTemp(t) }]) });   // memo：资料页关了桌面备忘录的，存进通讯录也照旧关着
   }
   function navHtml(title, sub) {
     return '<div class="tk-nav"><div class="tk-back" id="' + NS + '-back">‹</div><h2>' + esc(title) + '</h2>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</div>';
@@ -5019,7 +5174,7 @@
       if (r.mode === 'url' && !cleanAvatar(r.avatar)) { note('头像链接用不了：要 http(s):// 开头的图片地址，或者 /characters/ 这样的酒馆路径', 'bad'); return; }
       if (r.mode === 'file' && !r.avatar) { note('先从相册选一张图', 'bad'); return; }
       var obj = { id: id || slugId('c_', r.name, idTaken), name: r.name, aliases: r.aliases, relation: r.relation, voice: r.voice, theme: r.theme, avatar: r.avatar, avd: r.avd };
-      var was = id ? findContact(id) : null; if (was) ['remark', 'acct', 'real', 'npc'].forEach(function (k) { if (was[k]) obj[k] = was[k]; }); if (was && was.memo === 0) obj.memo = 0;   // 📝 资料页里关了的桌面备忘录：这里改别的不动它
+      var was = id ? findContact(id) : null; if (was) ['remark', 'acct', 'real', 'npc', 'lang', 'trs'].forEach(function (k) { if (was[k]) obj[k] = was[k]; }); if (was && was.memo === 0) obj.memo = 0;   // 📝 资料页里关了的桌面备忘录：这里改别的不动它
       var btn = $('pe-save'); btn.disabled = true; btn.textContent = '正在存…';
       (r.mode === 'file' && picked ? (btn.textContent = '正在存图…', storeImg(picked, 'avatar', obj.id)) : Promise.resolve(r.avatar)).then(function (av) {
         obj.avatar = av;
@@ -5263,7 +5418,37 @@
       memoSet(id, on).then(redraw, function (e) { phoneToast('warning', '没存上：' + ((e && e.message) || e), phoneName()); redraw(); });
     });
   }
+  // 资料页「双语聊天」（12-23，见 LANGS）：一排选语言，选了才有第二排「中文译文」；点了马上存
+  function langPfHtml(c) {
+    var l = langId(c.lang), pill = function (k, v, on, t) { return '<span class="tk-pill' + (on ? ' on' : '') + '" data-' + k + '="' + v + '">' + t + '</span>'; };
+    return '<div class="tk-card tk-pf-sec" id="' + NS + '-pf-lang"><div class="tk-pf-h"><h3>双语聊天</h3></div>' +
+      '<div class="tk-f"><label>对方发消息用</label><div class="tk-pills">' + pill('lg', '', !l, '跟平常一样') + Object.keys(LANGS).map(function (k) { return pill('lg', k, k === l, LANGS[k][0]); }).join('') + '</div></div>' +
+      (l ? '<div class="tk-f"><label>中文译文</label><div class="tk-pills">' + pill('ts', '0', c.trs !== 1, '点一下再看') + pill('ts', '1', c.trs === 1, '一直显示') + '</div></div>' : '') +
+      '<p class="tk-hint">' + (l ? '译文跟着消息一起来，不多用回复次数。' : '收到外语消息，气泡里会有「翻译」两个字。点一下找 AI 翻，用掉 1 次回复。') + '</p></div>';
+  }
+  function langSet(id, lang, trs) {
+    var put = function (x) { if (langId(lang)) x.lang = lang; else delete x.lang; if (langId(lang) && trs) x.trs = 1; else delete x.trs; return x; };
+    if (CONTACTS.some(function (x) { return x.id === id; })) return savePlayerCfg({ contacts: CONTACTS.map(function (x) { return x.id === id ? put(Object.assign({}, x)) : x; }) });
+    return updatePhone(function (p) { (Array.isArray(p.x_contacts) ? p.x_contacts : []).forEach(function (x) { if (x && x.id === id) put(x); }); });
+  }
+  function bindLangPf(id, redraw) {
+    var box = $('pf-lang'); if (!box) return;
+    box.querySelectorAll('.tk-pill').forEach(function (q) { q.addEventListener('click', function () {
+      if (box.dataset.wait || q.classList.contains('on')) return;
+      var c = findContact(id) || {}, lg = q.dataset.lg != null ? q.dataset.lg : langId(c.lang), ts = q.dataset.ts != null ? q.dataset.ts === '1' : c.trs === 1;
+      box.dataset.wait = '1'; q.parentNode.querySelectorAll('.tk-pill').forEach(function (z) { z.classList.toggle('on', z === q); });
+      langSet(id, lg, ts).then(function () { refreshSyncRule(); redraw(); }, function (e) { phoneToast('warning', '没存上：' + ((e && e.message) || e), phoneName()); redraw(); });
+    }); });
+  }
   APP_CSS.push(
+    // 气泡里的译文（12-23）：一条淡淡的分隔线，字小一点点；「翻译」两个小灰字，看得见的地方小、点得到的地方大
+    P + ' .tk-bub .tk-zh{display:block;margin-top:5px;padding-top:5px;border-top:1px solid rgba(127,127,127,.28);font-size:.93em;opacity:.88}', P + ' .tk-bub .tk-zh[hidden]{display:none}',
+    P + ' .tk-bub .tk-zh{text-wrap:pretty}', P + '.tk-wa .tk-bub .tk-trl{margin-bottom:-4px}',
+    P + ' #' + NS + '-pf-lang .tk-f label{margin-bottom:3px}', P + ' #' + NS + '-pf-lang .tk-f+.tk-f{margin-top:12px}', P + ' #' + NS + '-pf-lang p.tk-hint{color:var(--ink2)}',
+    P + ' .tk-bub .tk-trl{display:block;line-height:1.3;margin-top:3px}',
+    P + ' .tk-bub .tk-trb{position:relative;display:inline-block;font-size:11px;opacity:.66;cursor:pointer;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;outline:none}',
+    P + ' .tk-bub .tk-trb::after{content:"";position:absolute;inset:-7px -14px -9px}',
+    P + ' .tk-bub .tk-trb:hover{opacity:.95}', P + ' .tk-bub .tk-trb:focus-visible{text-decoration:underline}', P + ' .tk-bub .tk-trb.wait{pointer-events:none}', P + ' .tk-rr-v .tk-trb.need{display:none}',
     P + ' .tk-pf-row{display:flex;align-items:center;justify-content:space-between;gap:12px}',
     P + ' .tk-pf-row>span{min-width:0;display:flex;flex-direction:column;gap:2px}',
     P + ' .tk-pf-row b{display:flex;align-items:center;gap:6px;font-size:13.5px;font-weight:600;color:var(--ink)}',
@@ -5358,6 +5543,7 @@
       h += '<div class="tk-card tk-pf-sec"><p>TA 是卡里写好的群成员，不在通讯录里，这里只能看。</p></div>';
     }
     if (own || (temp && !c.grp)) h += npcPfHtml(c, own);
+    if (own || (temp && !c.grp)) h += langPfHtml(c);      // 双语聊天（12-23）
     if (own || (temp && !c.grp)) h += permCardHtml(id);   // 开放权限（12-10）
     if (own || (temp && !c.grp)) h += memoPfHtml(id);     // 📝 桌面备忘录开关（12-12 第四批）
     if (typeof skinPickerHtml === 'function') h += skinPickerHtml(id);   // TA 的气泡（小商城）
@@ -5373,6 +5559,7 @@
     if (typeof bindSkinPicker === 'function') bindSkinPicker(id, redraw);
     if (typeof bindVoiceProfile === 'function') bindVoiceProfile(id, redraw);
     bindPermCard(id, redraw);
+    bindLangPf(id, redraw);
     bindMemoPf(id, redraw);
     bindPfActions(id, '和「' + c.name + '」', false, redraw);
     bindAltPf(id, redraw);
@@ -5659,7 +5846,7 @@
         '【输出规则】\n' +
         '- 第一行只写「通过」或「不通过」：照' + n + '的性子、此刻的处境和这句验证消息决定\n' +
         '- 不通过：第二行写' + n + '回给对方的一句话，短短一句，用' + n + '自己的口气（比如「不加陌生人」「你谁？」「在忙，别加了」）\n' +
-        '- 通过：从第二行起可以写' + n + '发给对方的头一两句（0～3 条，每条一行，像真人打字，不超过 35 字）\n'
+        '- 通过：从第二行起可以写' + n + '发给对方的头一两句（0～3 条，每条一行，像真人打字，不超过 35 字）\n' + chatLangRule(c, false).replace(/\{\{user\}\}/g, '对方')
       // 加好友那几行系统字是玩家这边的说法（「对方没有通过你的…」），给 TA 看的换成 TA 这边的
       : '【和「' + a.nick + '」的' + app + '聊天记录】\n' + (chatText = histText(hist.map(function (m) {
           return !m.rq ? m : { sender: 'system', text: m.text.indexOf('对方没有') === 0 ? n + '没通过「' + a.nick + '」的好友申请' + m.text.replace(/^[^：]*/, '') : n + '通过了「' + a.nick + '」的好友申请' };
@@ -5668,7 +5855,7 @@
         '- 只写' + n + '发出的新消息，1～4 条按情绪和话题波动（不要每次都一样多），每条一行，只写消息内容\n' +
         '- 每条不超过 35 字，像真人打字，不复述对方的话\n' +
         (npcStkOn() ? '- 想发表情包时单独一行写 <bqb>表情包名</bqb>，可选：' + stickerHint(30, chatText) + '\n' : '') +   // 12-20 设置「表情包：不发」：小号也不提
-        RICH_RULES.replace(/\{\{user\}\}/g, '对方') +
+        (RICH_RULES + chatLangRule(c, false)).replace(/\{\{user\}\}/g, '对方') +
         '- 不要角色名前缀、不要时间戳、不要旁白动作、不要括号里的心理描写\n') +
       '【务必直接输出，严禁在开头输出"好的"等废话。】';
   }
@@ -16580,7 +16767,8 @@
     var l = vcLangFor(cid), cn = VC_LANG_CN[l]; if (!cn) return '';
     var nm = name || (findContact(cid) || {}).name || cid;
     var fmt = grp ? '「角色名：(语音|' + cn + '原话§中文翻译)」' : '(语音|' + cn + '原话§中文翻译)';
-    return '- ' + nm + '发语音时说' + cn + '：写成 ' + fmt + '，§ 前面是 TA 嘴里说的' + cn + '，§ 后面是给{{user}}看的中文翻译。打字的消息照平常的语言写。\n';
+    var own = typeof chatLang === 'function' && chatLang(findContact(cid));   // 打字也选了语言（资料页「双语聊天」）：打字的写法由那一行说
+    return '- ' + nm + '发语音时说' + cn + '：写成 ' + fmt + '，§ 前面是嘴里说的' + cn + '，§ 后面是给{{user}}看的中文翻译。' + (own ? '' : '打字的消息照平常的语言写。') + '\n';
   }
   function vcGroupLangRules(members) {
     var out = '';
@@ -17907,7 +18095,7 @@
     '一行最多一个，大部分台词不加；提示放在这一行最前面（外语台词也一样，§ 翻译照旧放末尾）。[画面] 行不加';
   function vcCueOn() { var c = vcCallCfg(); return !!(c && c.backend === 'fish'); }
   function callRules(name, mode, invite, cid) {
-    var video = mode === 'video', lcn = VC_LANG_CN[vcLangFor(cid)];
+    var video = mode === 'video', lcn = VC_LANG_CN[vcLangFor(cid)] || (typeof chatLangCn === 'function' ? chatLangCn(findContact(cid)) : '');   // 语音没单独选语言：跟聊天的语言走
     var langRule = lcn ? '- 台词说' + lcn + '，每行台词末尾用 § 接这一行的中文翻译（如 Come here.§过来。）。[画面] 行一律写中文、不加 §' : CALL_LANG;
     if (invite) {
       return (video ? [
@@ -32535,6 +32723,7 @@
       if (typeof voiceChatClick === 'function' && voiceChatClick(e, chatId)) return;   // 配了语音：TA 的语音条播放 / 停；通话那一行回看（§4v）。没配：返回 false，下面照旧
       var rp = e.target.closest && e.target.closest('.tk-bub.rp');
       var row = e.target.closest && e.target.closest('.tk-msg');
+      if (row && e.target.closest('.tk-trb')) { trTap(chatId, row); return; }   // 气泡里的「翻译 / 收起」（12-23）
       var mine = row && row.classList.contains('me');
       if (rp && !rp.classList.contains('opened') && !mine) { claimNpcPacket(chatId, rp); return; }
       var vc = e.target.closest && e.target.closest('.tk-bub.vc');
@@ -32546,6 +32735,10 @@
       if (mine && row.dataset.mid && !row.classList.contains('gm-l') && e.target.closest('.tk-bub')) {   // 小游戏里的一步不撤回（游戏有自己的悔棋 / 不玩了）
         if (phoneConfirm('撤回这条消息？')) recallMsg(chatId, row.dataset.mid);
       }
+    });
+    $('chat').addEventListener('keydown', function (e) {
+      var tb = (e.key === 'Enter' || e.key === ' ') && e.target.closest && e.target.closest('.tk-trb'), tr = tb && tb.closest('.tk-msg'); if (!tr) return;
+      e.preventDefault(); trTap(chatId, tr); var t2 = tr.querySelector('.tk-trb'); if (t2) t2.focus({ preventScroll: true });
     });
     msBind(chatId);                                       // 长按 / 右键：引用 · 复制 · 多选（mmOpen）
     rqMount(chatId);                                      // 这个聊天有没发出去的引用：小条挂回来
@@ -32667,7 +32860,7 @@
     else if (m.kind === 'post' && m.post && typeof fdShareBubble === 'function') inner = fdShareBubble(m);   // 信息流（12-11）：转发给 TA 的帖子
     else if (m.kind === 'loc') inner = locBubHtml(m, me);   // 📍 位置（12-12）：小地图卡
     else if (bqb && STICKERS[bqb[1]]) inner = '<div class="tk-bub stk">' + stickerImg(bqb[1]) + '</div>';
-    else inner = '<div class="tk-bub' + bubbleSkin(me, m.sender) + '">' + esc(bqbToText(m.text || '')) + '<i class="tk-tsp"></i></div>';
+    else inner = '<div class="tk-bub' + bubbleSkin(me, m.sender) + '">' + trInner(m) + '</div>';
     // 通讯录里有这个人：小头像走共用的 maHtml（没头像＝名字第一个字 + TA 的颜色，小游戏、各 app 一个样子）；找不到的（群里的路人）照消息里记的
     var ma = me ? meMaHtml() : c ? maHtml(c, false) : '<div class="tk-ma' + (ini ? ' ini' : '') + '" style="' + av + '">' + ini + '</div>';
     return '<div class="tk-msg' + (me ? ' me' : '') + (m.g ? ' gm-l' : '') + '" data-mid="' + esc(m.id || '') + '"' + msHk(m) + '>' + ma + '<div class="tk-mb">' + sn + inner + rqHtml(m) +
@@ -33171,7 +33364,7 @@
   //   长（≥60 字；私聊规矩是每条 35 字以内）、引号外没有「我」、以「他 / 她 / TA 的名字」开头或者引号外他 / 她出现两次以上。
   //   方括号、尖括号、括号开头的（语音、照片、表情、换头像……）不算
   function looksNarration(line, name) {
-    var s = String(line || '').trim();
+    var s = String(line || '').split('§')[0].trim();   // 只看原话，§ 后面的译文不算
     if (s.length < 60 || /^[\[<(（【]/.test(s)) return false;
     var bare = s.replace(/[“"「『][^”"」』]*[”"」』]/g, '');
     if (/我/.test(bare)) return false;
@@ -33181,7 +33374,7 @@
   // 私聊的回复 → 一行一条（去掉「名字：」和列表点，最多 5 条）；📝 [备忘|…] 先拿出来，不算在 5 条里；像正文叙述的行不当消息，数在 nar 里
   function privateLines(reply, c) {
     var nar = [];
-    var raw = String(reply || '').split('\n').map(function (l) {
+    var raw = trJoin(String(reply || '').split('\n')).map(function (l) {
       return l.replace(new RegExp('^\\s*' + reEsc(c.name) + '\\s*[:：]\\s*'), '').replace(/^\s*[-•·]\s*/, '').trim();
     }).filter(Boolean).filter(function (l) { if (!looksNarration(l, c.name)) return true; nar.push(l); return false; }), mt = memoTake(raw);
     if (nar.length) console.log('[狸猫机] 和' + c.name + '的私聊：这 ' + nar.length + ' 行像正文叙述，没当消息：', nar.map(function (x) { return x.slice(0, 40); }));
@@ -33304,6 +33497,8 @@
       '<div class="tk-xask-b tk-rr-b"><button type="button" class="tk-btn" data-k="old">留原来的</button><button type="button" class="tk-btn pri" data-k="new">用新的</button></div></div>';
     box.addEventListener('click', function (ev) {
       ev.stopPropagation();
+      var tb = ev.target && ev.target.closest ? ev.target.closest('.tk-trb') : null, tz = tb && tb.closest('.tk-bub').querySelector('.tk-zh');   // 比的时候也能看译文，不动聊天里那几条
+      if (tz) { tz.hidden = !tz.hidden; tb.textContent = tz.hidden ? '翻译' : '收起'; return; }
       var b = ev.target && ev.target.closest ? ev.target.closest('[data-k]') : null; if (!b) return;
       if (b.getAttribute('data-k') === 'new') rrUse(); else rrClose();
     });
@@ -33679,7 +33874,7 @@
   }
   // 群的回复 → rows [{ c: 说话的人, body: 那句话 }]（「名字：话」一行一条；回的时候收够 12 条为止，这里先认 24 行）；📝 [备忘|…] 拿出来按人收进 memos（通讯录里的人才收）
   function groupLines(reply, g) {
-    var out = [], memos = {}, lines = String(reply || '').split('\n');
+    var out = [], memos = {}, lines = trJoin(String(reply || '').split('\n'));
     for (var i = 0; i < lines.length && out.length < 24; i++) {
       var line = lines[i].replace(/^\s*[-•·]\s*/, '').trim(); if (!line) continue;
       var k = line.search(/[:：]/); if (k <= 0 || k > 40) continue;
@@ -33966,7 +34161,9 @@
       line = '<bqb>' + real + '</bqb>';
     }
     if (JUNK_LINE.test(line)) return null;
-    return { sender: c.id, senderName: c.name, avatar: msgAv(c.avatar), text: line, time: hhmm(), d: stampD() };
+    var tz = line.indexOf('§') === -1 ? null : trSplit(line, chatLang(c)), o = { sender: c.id, senderName: c.name, avatar: msgAv(c.avatar), text: tz ? tz.t : line, time: hhmm(), d: stampD() };
+    if (tz && tz.zh) o.zh = tz.zh;   // 双语聊天（12-23）：§ 后面是译文
+    return o;
   }
   var STICKER_SYN = { '探头': '偷看', '偷偷看': '偷看', '哭': '蛙蛙哭泣', '哭泣': '蛙蛙哭泣', '问号': '猫咪问号', '疑问': '猫咪问号', '笑': '【可爱】大笑', '哈哈': '【可爱】大笑', '害羞': '有一丁点害羞', '晚安': '睡了拜拜', '道歉': '【可爱】道歉', '抱抱': '老公抱抱', '摸鱼': '摆烂' };
   function resolveSticker(name) {
@@ -34494,7 +34691,7 @@
       '- 只写' + c.name + '发出的新消息，1～4 条按情绪和话题波动（不要每次都一样多），每条一行，只写消息内容\n' +
       '- 每条不超过 35 字，像真人打字，不复述{{user}}的话\n' +
       (npcStkOn() ? '- 想发表情包时单独一行写 <bqb>表情包名</bqb>，可选：' + stickerHint(30, ctx + '\n' + chatText) + '\n' : '') +   // 12-20 设置「表情包：不发」：这一行不带
-      RICH_RULES + voiceNudge(c.name, '', c.id) + (typeof vcLangRule === 'function' ? vcLangRule(c.id, c.name, false) : '') +
+      RICH_RULES + voiceNudge(c.name, '', c.id) + (typeof vcLangRule === 'function' ? vcLangRule(c.id, c.name, false) : '') + chatLangRule(c, false) +
       (avdWants(c) && _avd.st === 'ok' ? '- ' + c.name + '很少换头像。只有心情、处境或和{{user}}的关系有大变化时（在一起了、分手、吵架、换了工作、过节……），才可以另起一行写：(换头像|新头像是什么样，一句话，照' + c.name + '的性格、年龄、身份和此刻的心情想)\n' : '') +   // 12-11 TA 自己换头像（avdChange）
       // 📝 TA 的备忘录（12-12，桌面小卡）：上一条记下以后又聊了 MEMO_GAP 轮才提一次，所以是隔几轮一条
       (typeof cpChatRules === 'function' ? cpChatRules(c, hist) : '') +   // 时光胶囊（§4cp）：偷埋（隔一阵子）、破封（有「等某件事」的才有）、焚毁（TA 有封着的信、隔几轮）；都不沾就是空
@@ -34540,7 +34737,7 @@
       '- 每条不超过 35 字，像真人在群里打字\n' +
       (npcStkOn() ? '- 想发表情包写「角色名：<bqb>表情包名</bqb>」，可选：' + stickerHint(20, ctx + '\n' + chatText) + '\n' : '') +   // 12-20 设置「表情包：不发」：群里的人（路人也算）都不提
       '- 红包写「角色名：(红包+金额|留言)」，语音写「角色名：(语音|内容)」，照片写「角色名：(照片|照片上的画面)」，位置写「角色名：[位置|地点|离{{user}}多远]」（多远可以不写），领{{user}}的红包写「角色名：(领取红包)」；只在合适时用\n' +
-      voiceNudge('群里的人', '「角色名：(语音|内容)」') + (typeof vcGroupLangRules === 'function' ? vcGroupLangRules(g.members) : '') +
+      voiceNudge('群里的人', '「角色名：(语音|内容)」') + (typeof vcGroupLangRules === 'function' ? vcGroupLangRules(g.members) : '') + groupLangRules(g.members) +
       '- 不要生成{{user}}的消息，不要旁白，不要时间戳\n' +
       '【务必直接输出消息，严禁在开头输出"好的"等废话。】';
     return await phoneGenerate(p, { watch: true, watchFrom: '群「' + g.name + '」', feature: '群聊（' + g.name + '）', chat: 'g_' + g.id, images: await freshPics(hist) });
@@ -34628,7 +34825,7 @@
       '- 只记对方已经发出的内容，{{user}}回不回、回什么留给{{user}}。每轮最多 4 位发信人，每人 1～4 条，口吻和已知信息符合这个人。\n' +
       '- 格式（标签完整闭合，里面只有一个合法的 JSON 数组）：<phone_inbox>[{"from":"发信人","text":"消息内容"}]</phone_inbox>\n' +
       '- from：通讯录里的人填 id 原文；通讯录以外的人填姓名或称呼，同一个人前后一致，第一次来信的那一条另加 "who":"一句话"，写 TA 的身份、和{{user}}的关系、说话的样子。发在群里的消息另加 "group":"群 id"，发言人须是该群成员。\n' +
-      syncAltLine(false, false) + syncNpcLine() + tail;
+      syncAltLine(false, false) + syncNpcLine() + syncLangLine() + tail;
     var own = ownProtoNow();
     return head +
       (own ? '- 这一轮剧情里如果有人给{{user}}的手机发来消息，照这张卡自己的手机消息格式，写在正文里消息到达的地方。\n'
@@ -34648,7 +34845,7 @@
       (own ? '- 发信人用通讯录里的名字原样写。\n'
         : '- 发信人用通讯录里的名字原样写；通讯录以外的人第一次发消息时，在 TA 的第一条消息上面另起一行写 [新联系人|名字]：一句话（身份、和{{user}}的关系、说话的样子）。\n' +
           '- 群里的消息写在 [群聊|群名] 和 [/群聊] 两行之间，每条写成 [群消息|左|发信人|HH:MM]：内容\n') +   // 手机里还没有群也教（12-04 多比真机：没教，同学群的 7 条写成了私聊格式）
-      syncAltLine(true, own) + syncNpcLine() + tail;
+      syncAltLine(true, own) + syncNpcLine() + syncLangLine() + tail;
   }
   // 这张卡自己有没有一套「[消息|…]」写法（世界书里开着的条目、或者卡的介绍里写着）：有的话「写在正文里」时规矩里不再列手机自己的格式行，只说怎么用。
   // 世界书要异步读，按卡记一次（换卡 / 换聊天时 cardKey 变了就重查）
@@ -34709,7 +34906,7 @@
       if (who && who !== '一句话') it.who = who;
       var ta = o.to && !it.group ? meByNick(o.to) : null; if (ta) it.ac = ta.id;   // 写给哪个小号的
       if (meByNick(from)) return;                                                   // 小号自己说的话：玩家的，不替 TA 收
-      out.push(it);
+      out.push(trItem(it));
     });
     return out.slice(0, 16);
   }
@@ -34885,7 +35082,7 @@
       it.text = STICKERS[sn] ? '<bqb>' + sn + '</bqb>' : '[表情] ' + sn;    // 手机自己的表情包里有这个名字才画成表情包，别的写成一行字
     } else if (base === '撤回') { it.k = 'recall'; if (body) it.was = body.slice(0, 200); }
     else return null;
-    return it;
+    return trItem(it);
   }
   // 换个说法重述（12-05 真机 Meowssiah：一楼里把整段剧情连消息又写了一遍，消息的人、时间、先后都一样，字换了；每条之间都隔着叙述）：
   //   从某一条起，后面的消息按顺序一条条「重演」前面的（谁 · 哪个群 · 几点几分 · 什么类型一样），重演了 3 条以上、不止一个人、
@@ -34959,7 +35156,7 @@
     if (grp.time) it.time = grp.time;
     if (grp.group) it.group = grp.group;
     else if (me && grp.to) it.to = grp.to;
-    return it;
+    return trItem(it);
   }
   // 这一句手机里已经有了：放进去的那个聊天里，有一条不是这一楼带来的、同一个人、同样的字
   function fenceKnown(it, mid) {
@@ -35255,11 +35452,11 @@
     else if (it.k === 'pay') { m.kind = 'redpacket'; m.amount = it.amount; m.note = String(it.note || '转账').slice(0, 20); m.opened = false; m.id = 'f' + mid + '_' + i; }
     else if (it.k === 'pic') { m.kind = 'pic'; m.text = String(it.text || '').slice(0, 500); }
     else if (it.k === 'recall') { m.kind = 'recall'; if (it.was) m.was = String(it.was).slice(0, 200); }
-    else m.text = String(it.text || '').slice(0, 500);
+    else { m.text = String(it.text || '').slice(0, 500); if (it.zh && !me) m.zh = String(it.zh).slice(0, 500); }
     if (fb) {
       var gs = me ? userName() : it.from, gt = msgToText(m);
       m = { sender: me ? 'user' : c.id, text: me ? gt : gs + '：' + gt, gs: gs, gt: gt, time: m.time, d: m.d, fl: mid };
-      if (!me) { m.senderName = c.name; m.avatar = msgAv(c.avatar); }
+      if (!me) { m.senderName = c.name; m.avatar = msgAv(c.avatar); if (it.zh) m.zh = it.zh; }
     }
     if (it.il === 1) { m.il = 1; m.o = i; }
     return { cid: chatId, m: m };
@@ -36983,6 +37180,9 @@
     /* 剪不掉的数据块（§8b）：原文不动，只在屏幕上藏起来 */
     '.tk-inbox-hid{display:none!important}',
     /* 📍 位置（12-12）：「[位置] 地点（离你 35m）」那一句画成和手机里一样的小地图卡（白底，不跟正文气泡的皮肤） */
+    /* 说外语的人：原话下面的译文（12-23） */
+    '.tk-bubs .bb .tk-zh{display:block;margin-top:5px;padding-top:5px;border-top:1px solid rgba(127,127,127,.28);font-size:.93em;opacity:.88}', '.tk-bubs .bb .tk-zh[hidden]{display:none}',
+    '.tk-bubs .bb .tk-trb{position:relative;display:table;margin-top:3px;font-size:11px;line-height:1.3;opacity:.66;cursor:pointer;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}', '.tk-bubs .bb .tk-trb::after{content:"";position:absolute;inset:-7px -14px -9px}', '.tk-bubs .bb .tk-trb:hover{opacity:.95}',
     '.tk-bubs .bb.tk-flloc,.tk-bubs .br.me .bb.tk-flloc{width:208px;max-width:100%;box-sizing:border-box;padding:0!important;border-radius:10px!important;background:#fff!important;color:#191919!important;border:1px solid rgba(0,0,0,.08)!important;border-image:none!important;box-shadow:0 1px 4px rgba(0,0,0,.06);overflow:hidden;text-align:left}',
     '.tk-bubs .bb.tk-flloc::before,.tk-bubs .bb.tk-flloc::after{content:none!important}',
     '.tk-bubs .tk-loc-t{display:flex;flex-direction:column;gap:2px;padding:8px 11px 7px}',
@@ -37034,10 +37234,12 @@
         if (row.who === lastWho) av.style.visibility = 'hidden';
         var bw = DOC.createElement('div'); bw.className = 'bw';
         if (!isMe && row.who !== lastWho) { var nm = DOC.createElement('div'); nm.className = 'bn'; nm.textContent = row.who; if (ct && !fsk) nm.style.color = ct.theme; bw.appendChild(nm); }
+        var tz = !row.zh && !isMe && row.text.indexOf('§') !== -1 ? trSplit(row.text, chatLang(ct)) : null; if (tz) { row.text = tz.t; row.zh = tz.zh; }   // 语音那一行也是「原话§译文」
         var bb = DOC.createElement('div'); bb.className = 'bb'; bb.textContent = row.text; if (typeof readFloorBub === 'function') { try { readFloorBub(bb, row.text); } catch (eR) {} }   // 阅读（§4o）：分享的那段书画成小卡
         if (typeof fdShareFloor === 'function') { try { fdShareFloor(bb, row.text); } catch (eF) {} }   // 信息流（12-11）：转发的帖子画成小卡
         try { locFloorBub(bb, row.text, isMe); } catch (eL) {}   // 📍 位置（12-12）：小地图卡
         if (typeof albumFloorBub === 'function') { try { albumFloorBub(bb, row); } catch (eA) {} }   // 相册（§4a）：别人发来的照片能冲洗
+        if (!isMe) { try { trFloorBub(bb, row.zh || trKnown(row.who, row.text), !!(ct && ct.trs === 1)); } catch (eT) {} }   // 双语聊天（12-23）：译文
         bw.appendChild(bb); line.appendChild(av); line.appendChild(bw); wrap.appendChild(line);
         lastWho = row.who;
       });
@@ -37188,7 +37390,7 @@
             else if (lm[1] === '群聊') c = { group: String(f[0] || '').replace(/[<>\[\]]/g, '').trim().slice(0, 24) };
             else {
               var it = inlItem(lm[1], f, String(lm[3] || '').replace(/<\/?[A-Za-z_][^>]*>[\s\S]*$/, '').trim(), true);
-              if (it) c = { who: it.u ? me : it.from + (it.to ? ' → ' + it.to : ''), text: ilbText(it) };
+              if (it) c = { who: it.u ? me : it.from + (it.to ? ' → ' + it.to : ''), text: ilbText(it), zh: it.zh };
             }
           }
         }
@@ -37204,7 +37406,7 @@
       hit.forEach(function (ln) {
         if (ln.c.group) { g = { title: '群聊「' + ln.c.group + '」', rows: [] }; groups.push(g); open = true; }
         else if (ln.c.gend) { g = { title: '', rows: [] }; groups.push(g); open = false; }
-        else if (ln.c.who) g.rows.push({ who: ln.c.who, text: ln.c.text });
+        else if (ln.c.who) g.rows.push({ who: ln.c.who, text: ln.c.text, zh: ln.c.zh });
       });
       groups = groups.filter(function (x) { return x.rows.length; });
       var first = hit[0].nodes[0], par = first && first.parentNode; if (!par) return;
@@ -39625,7 +39827,7 @@
       npcStkOn: npcStkOn, npcStkHas: npcStkHas, npcStkStrip: npcStkStrip, npcStkItem: npcStkItem,   // 12-20 设置「表情包：会发 / 不发」（t_npcstk）
       ppCfg: ppCfg, ppCfgOf: ppCfgOf, ppSave: ppSave, ppBlock: ppBlock, ppBooksFor: ppBooksFor, ppWbRead: ppWbRead, ppWbNames: ppWbNames, PP: { KEY: PP_KEY, LONG: PP_LONG, HEAD: PP_HEAD, NAME_MAX: PP_NAME_MAX, LIST_MAX: PP_LIST_MAX },   // 手机提示词（12-08）
       altOf: altOf, altList: altList, altPrompt: altPrompt, altInjText: altInjText,   // 小号（1.21.11）
-      meIds: meIds, meCur: meCur, meSwitch: meSwitch, altAid: altAid, altMigrate: altMigrate, altMigrateNow: altMigrateNow, npcInfo: npcInfo, npcFind: npcFind, npcSync: npcSync, npcLink: npcLink, showName: showName, ensureDyn: ensureDynContact, mmPid: mmPid, mmReg: mmReg, mmCoverOwn: mmCoverOwn, refreshSyncRule: refreshSyncRule, genMaxMs: genMaxMs,   // 大小号、NPC 小号、等 AI 多久（12-23）
+      meIds: meIds, meCur: meCur, meSwitch: meSwitch, altAid: altAid, altMigrate: altMigrate, altMigrateNow: altMigrateNow, trForeign: trForeign, trSplit: trSplit, trParse: trParse, trPrompt: trPrompt, chatLangRule: chatLangRule, langSet: langSet, npcInfo: npcInfo, npcFind: npcFind, npcSync: npcSync, npcLink: npcLink, showName: showName, ensureDyn: ensureDynContact, mmPid: mmPid, mmReg: mmReg, mmCoverOwn: mmCoverOwn, refreshSyncRule: refreshSyncRule, genMaxMs: genMaxMs,   // 大小号、NPC 小号、等 AI 多久（12-23）
       myLook: myLook, myLookOn: function () { return myLookOn(); }, myLookSave: myLookSave, myLookClear: myLookClear, myLookUse: myLookUse, myLookLeftOut: myLookLeftOut, MYLOOK_KEY: MYLOOK_KEY,   // 我的默认外观（12-08）
       restoreAuthorCfg: restoreAuthorCfg, cardViewCfg: function () { _author = null; return cardViewCfg(); }, cardBaseCfg: cardBaseCfg, shellSkin: shellSkin, iconPackNow: iconPackNow,
       cfgDefaults: cfgDefaults, writeCardCfg: writeCardCfg, STORY_NOW_HEAD: STORY_NOW_HEAD, WATCH_PER_CALL: WATCH_PER_CALL,
