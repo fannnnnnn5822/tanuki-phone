@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.34.0';
+  var VERSION = '1.34.1';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -6978,9 +6978,10 @@
     '😀 88 张表情包 —— 《霖州往事》作者好大鱼老师授权提供，感谢好大鱼老师',
     '🎙 语音引擎 —— 移植自常夜灯老师的《镜译》与 Yoren 老师的《通用通讯终端 V4》，感谢两位老师授权',
     '📞 语音 / 视频通话 —— 移植自好大鱼老师的《霖州》，好大鱼老师授权，感谢好大鱼老师',
+    '👥 大号小号、备注、NPC 小号、朋友圈的新玩法 —— Between 老师设计并捐出，感谢 Between 老师',
     '🎛 TOY·LINK 遥控装置 —— 来自我们的好朋友 jackkang 的 TOY·LINK（遥控装置模拟器）',
     '🎁 LINK —— 来自我们的好朋友 jackkang 的 LINK·OS，点开就是他做的整台小手机',
-    '🔍 信息流里点头像进 TA 的主页、顶上的搜一搜 —— 点子来自 cy0150'
+    '🔍 信息流里点头像进主页、顶上的搜一搜 —— 点子来自 cy0150'
   ];
   function aboutHtml() {
     return '<div class="tk-card tk-abt" id="' + NS + '-about"><h3>关于</h3>' +
