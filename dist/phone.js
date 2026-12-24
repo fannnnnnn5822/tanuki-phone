@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.39.1';
+  var VERSION = '1.39.2';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -1334,7 +1334,7 @@
   // plotV：12-02 起默认从 8 楼改成 12 楼（Fan：「手机读多少主线太少了，多一点」）。老设置里存着 8（旧默认）的读进来当 12，4 当 8，别的照旧
   // night：夜间模式（12-20 Fan：「好像没有做夜间模式」）。'off' 关（默认）· 'on' 开 · 'auto' 跟着系统的深色（prefers-color-scheme）；对所有卡都一样
   var PLOTN_CHOICES = [8, 12, 20, 30], PLOTN_DEFAULT = 12, NIGHT_MODES = ['off', 'on', 'auto'];
-  var DEFAULT_CFG = { apiurl: '', key: '', model: '', source: 'openai', temperature: 1.1, inject: true, floor: true, sync: true, preset: false, presetName: '', plotN: PLOTN_DEFAULT, plotV: 2, plotOld: true, ball: true, fold: false, inline: true, cardAuto: true, npcStk: true, npcAlt: false, genWait: 0, night: 'off' };   // npcStk：手机里的人发不发表情包（12-20，见 npcStkOn）
+  var DEFAULT_CFG = { apiurl: '', key: '', model: '', source: 'openai', inject: true, floor: true, sync: true, preset: false, presetName: '', plotN: PLOTN_DEFAULT, plotV: 2, plotOld: true, ball: true, fold: false, inline: true, cardAuto: true, npcStk: true, npcAlt: false, genWait: 0, night: 'off' };   // npcStk：手机里的人发不发表情包（12-20，见 npcStkOn）
   function promptSourceName(s) { return typeof s === 'string' ? s.trim().slice(0, 200) : ''; }
   function loadCfg() {
     try {
@@ -1353,12 +1353,35 @@
   function plotN() { var n = parseInt(cfg.plotN, 10); return n > 0 ? Math.min(n, 60) : PLOTN_DEFAULT; }
   function saveCfg(c) { cfg = c; try { VIEW.localStorage.setItem(CFG_KEY, JSON.stringify(c)); } catch (e) {} }
   var cfg = loadCfg();
-  function customApi() {
-    var api = {};
-    if (cfg.apiurl) { api.apiurl = cfg.apiurl.trim(); api.key = (cfg.key || '').trim(); api.source = cfg.source || 'openai'; }
-    if (cfg.model) api.model = cfg.model.trim();
-    if (cfg.temperature !== '' && !isNaN(cfg.temperature)) api.temperature = Number(cfg.temperature);
-    return Object.keys(api).length ? api : null;
+  // ─── 温度和惩罚（1.39.2）───
+  //   以前每次都写死温度 1.1，而且是酒馆按模型处理完以后才盖上去的：有的模型只收 1，会报错；两个惩罚却跟着预设走。
+  //   预设里这几个数是作者给「那个模型 + 写长正文」调的（看过 29 个：温度 0.33～1.88，惩罚最高 1.4）。手机写的是短消息和一栏一栏的列表，
+  //   人名、[时间]、## 每条都要重复，惩罚一高，越往后越只能挑怪字。所以：
+  //   · 和正文同一个接口：温度跟着酒馆，超过 1 就不带（用模型自己的默认）；两个惩罚不带；top_p / top_k 照酒馆的
+  //   · 手机自己的接口：预设是给另一个模型调的，这几样都不带，用那个模型自己的默认
+  //   「不带」= 'unset'，酒馆助手 4.3.9 起认；更早的只给温度（不超过 1）
+  function mainTemp() {
+    try {
+      var ST = VIEW.SillyTavern || (typeof SillyTavern !== 'undefined' ? SillyTavern : null), c = ST && typeof ST.getContext === 'function' ? ST.getContext() : null;
+      var t = c && c.chatCompletionSettings ? c.chatCompletionSettings.temp_openai : null;
+      return t === null || t === undefined || t === '' || !isFinite(t) ? null : Number(t);
+    } catch (e) { return null; }
+  }
+  function thUnset() { try { return typeof getTavernHelperVersion === 'function' && phVerCmp(getTavernHelperVersion(), '4.3.9') >= 0; } catch (e) { return false; } }
+  function genTune(api, own) {
+    var t = own ? null : mainTemp();
+    if (!thUnset()) { api.temperature = t === null ? 1 : Math.min(t, 1); return api; }
+    api.frequency_penalty = api.presence_penalty = 'unset';
+    if (own) api.temperature = api.top_p = api.top_k = 'unset';
+    else if (t !== null && t > 1) api.temperature = 'unset';         // 几家大的模型默认都是 1；有的一个温度都不收，所以不写成 1。不超过 1 就不碰：酒馆按模型删掉 / 改过的，不再盖回去
+    return api;
+  }
+  // main：这一次一定走酒馆接的模型（整理人物小卡）
+  function customApi(main) {
+    var api = {}, own = !main && !!cfg.apiurl;
+    if (own) { api.apiurl = cfg.apiurl.trim(); api.key = (cfg.key || '').trim(); api.source = cfg.source || 'openai'; }
+    if (!main && cfg.model) api.model = cfg.model.trim();
+    return genTune(api, own);
   }
   // ─── 手机专用 API 存几套（12-11 玩家许愿「多加一些可以保存的存档，方便一键换模型」，Fan「Api 存好几套可以」）───
   //   存在这台浏览器（tanuki_phone_apis，和密钥现在存的地方一样：不进卡、不进聊天，导出手机记录也不带）。
@@ -1721,7 +1744,7 @@
         if (imgs) { req.user_input = tail.content; req.image = imgs; at.img = imgs.length; }
         if (useTool) { req.tools = PHONE_TOOL; req.tool_choice = 'auto'; }
         else if (viaPreset && _foreignDefs.length) { req.tools = JSON.parse(JSON.stringify(_foreignDefs)); req.tool_choice = 'auto'; }   // 别人的工具原样带上（见上面）
-        var api = opt.mainApi ? null : customApi(); if (api) req.custom_api = api;
+        req.custom_api = customApi(!!opt.mainApi);
         rec = genWatchStart(task0, mode.stream, useTool, viaPreset);
         var r;
         try { r = await genRawCapped(req, opt.keep); } finally { genWatchEnd(rec); genFill(at, rec, t0); }
@@ -33310,7 +33333,7 @@
       // 先铺一层现有 cfg：以后新加的开关不会被这里漏掉冲没
       return Object.assign({}, cfg, { apiurl: $('f-url').value.trim(), key: $('f-key').value.trim(), model: $('f-model').value.trim(),
         presetName: promptSourceName($('pr-name').value),
-        source: on ? on.dataset.v : 'openai', temperature: DEFAULT_CFG.temperature, inject: cfg.inject !== false, floor: cfg.floor !== false, npcStk: npcStkOn(), npcAlt: cfg.npcAlt === true, plotN: plotN(), plotV: 2 });
+        source: on ? on.dataset.v : 'openai', inject: cfg.inject !== false, floor: cfg.floor !== false, npcStk: npcStkOn(), npcAlt: cfg.npcAlt === true, plotN: plotN(), plotV: 2 });
     }
     function note(t, cls) { var n = $('note'); n.textContent = t; n.className = 'tk-note ' + (cls || ''); }
     $('b-save').addEventListener('click', function () { saveCfg(readForm()); apisPaint(); note('已保存', 'ok'); });
