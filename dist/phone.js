@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.36.2';
+  var VERSION = '1.37.0';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -981,11 +981,28 @@
   var COT_DONE = /^[\s#>*_\-【\[(（]*(?:phase|stage|step|阶段|步骤)[^\n]{0,24}(?:complete|completed|done|完成|结束|完毕)/i;   // 「[Phase 3 Complete · …]」：一段思维链写完了
   var COT_LEAD = /(?:输出|回复|消息|正文|成稿|定稿|final|output|reply|response|messages?)[】\])）*_\s]*[:：]?[\s*_]*$/i;   // 最后一个标题是「Phase 3: 生成最终回复」：下面就是要发的
   var COT_OPEN = new RegExp('^\\s*<(?:' + PLAN_TAGS.join('|') + ')(?=[\\s>])[^>]*>', 'i');
+  // 没有标题、大白话写的分析（12-23 喵喵第三次：「当前剧情时间锁定在…主线层面上…并不在安塞尔的感知范围内。」）：长长一段，里面有两个以上只有写故事的人才说的词；带「你 / 我」的要三个
+  var COT_META = /剧情时间|当前剧情|主线|支线|感知范围|认知(?:范围|边界|屏障)|全知|读心|信息差|不可知|时间线|时间锚|人设|人物设定|角色设定|世界书|本轮|这一轮|上文|下文|正文|叙事|旁白|文风|八股|扁平化|对白|情境|处境|OOC|用户|玩家|\{\{(?:user|char)\}\}|<user>|user_input|\b(?:user|char)\b|(?:剧情|故事|情节)(?:走向|推进|阶段|线)|心理(?:活动|变化|状态|动机)|(?:回复|消息|语气|口吻|措辞)(?:应|需|要|必须|保持|控制)|字以内|输出(?:格式|规则|要求)|(?:情感|关系)(?:阶段|进展|发展|基调)/gi;
+  function cotMeta(l) {
+    l = String(l || ''); if (l.length < 45) return false;
+    var a = {}, n = 0; (l.match(COT_META) || []).forEach(function (w) { w = w.toLowerCase(); if (!a[w]) { a[w] = 1; n++; } });
+    return n >= (/[我你咱俺您]/.test(l.replace(/[“「『"][^”」』"]*[”」』"]/g, '')) ? 3 : 2);
+  }
+  // 同一段分析里别的长段落：没有「你 / 我」，说的是第三个人
+  function cotSay(l) { return !cotHead(l) && !cotMeta(l) && (cotChatty(l) || (l.length <= 160 && /[我你咱俺您]/.test(l) && !/角色|剧情|人设|叙事|\{\{|\bOOC\b/i.test(l))); }
+  function cotProse(some) {
+    var a = -1, z = -1; some.forEach(function (l, i) { if (cotMeta(l)) { if (a < 0) a = i; z = i; } }); if (a < 0) return null;
+    while (z + 1 < some.length && !cotSay(some[z + 1])) z++;                 // 分析往往不止一段
+    var trim = function (r) { return r.map(function (l) { return l.trim(); }).filter(cotSay); };
+    var after = trim(some.slice(z + 1)), before = trim(some.slice(0, a));
+    if (after.length && cotPara(after.map(function (l) { return l.slice(0, 60); }))) return after.join('\n');
+    return before.length && before.length === a && cotPara(before.map(function (l) { return l.slice(0, 60); })) ? before.join('\n') : '';      // 先发了消息、后面跟一段说明的
+  }
   // → null：不是思维链，原样用；字符串：拿掉思维链以后剩下的（'' = 整段都是，没有写到正事）
   function cotCut(txt) {
     var open = COT_OPEN.test(String(txt || ''));                     // 开头的思维链标签一直没收尾（写到一半断了，或者忘了收）
     var L = String(txt || '').replace(COT_OPEN, '').split('\n'), some = L.filter(function (l) { return l.trim(); });
-    if (!open && !looksCot(some)) return null;
+    if (!open && !looksCot(some)) return cotProse(some);
     while (L.length && (!L[L.length - 1].trim() || JUNK_LINE.test(L[L.length - 1]))) L.pop();   // 末尾的状态栏字段先去掉
     var last = -1, cut = -1, i, r, good;
     for (i = 0; i < L.length; i++) if (cotHead(L[i]) && !COT_OUT.test(L[i]) && !COT_DONE.test(L[i])) last = i;
@@ -1006,7 +1023,8 @@
       while (i < h.length && h[i] && h[i].sender === m.sender && m.sender !== 'user' && m.sender !== 'system' && !h[i].kind) run.push(h[i++]);
       if (!run.length) { out.push(h[i++]); continue; }
       run = run.filter(function (x) { var dm = String(x.d || '').match(/(\d+)月(\d+)日/); return !x.text || stampCut(x.text, x.senderName, dm ? { m: +dm[1], d: +dm[2] } : null).trim(); });   // 单独一行日期时间（stampCut）也不带
-      if (run.length > 1 && looksCot(run.map(function (x) { return String(x.text || ''); }))) run = run.filter(function (x) { return !cotHead(x.text); });
+      var ts = run.map(function (x) { return String(x.text || ''); });      // 漏进来过的：标题和那几段分析都不带，真正的消息留着（12-23 第三次：以前只去标题，分析还在，AI 会照着自己「说过的」接着写）
+      if (ts.some(cotMeta) || (run.length > 1 && looksCot(ts))) run = run.filter(function (x) { return !x.text || (!cotMeta(x.text) && cotPara([String(x.text)])); });
       out = out.concat(run);
     }
     return out;
@@ -1334,6 +1352,25 @@
   // 预设常让模型把回复包进 <content> / <game> / <正文>、前后再挂思维链 / 吐槽 / 弹幕 / 选项 / 摘要块（「跟着预设」和被拒后用预设重发时尤其多）：
   // 先拿掉思维链和规划（规划里一句「提到」包裹标签，不能当成开头），有正文包裹就只取里面，再把选项、留言、小剧场、摘要这类整块拿掉。名单在 §2 开头（BODY_TAGS 那几张表）
   // （读正文的 storyClean §8s 是同一个意思，多认了只有半边包裹的楼）
+  // 带着预设问的时候，预设的最后一句常常是「第一个字必须是 <thinking>」，排在【手机任务】后面，AI 就听它的：先写一大段分析，标签还常常掉（12-23 喵喵第三次，未定预设）。
+  // 所以最后再补一句：想的归想的，手机上的字放进 <phone_text>。收回来只取标签里的，前面想成什么样都进不了手机；没照做的照旧往下走（planTail、cotCut）
+  var PHONE_LAST = '这一次写的是故事里那部手机，照【手机任务】的要求和格式来。需要先想的写在 <thinking>…</thinking> 里，几句就够。想完另起一行，把手机上出现的内容从头到尾放进 <phone_text>…</phone_text>，标签里只有手机屏幕上看得到的字。';
+  // 手机自带的说明问的时候也一样（那位玩家没选「跟着预设」照样中招：思考可能是接口、别的扩展、或者被拒后用预设重发带进来的，分不清，就不管从哪来，只认标签里的）
+  var PHONE_ASK = '请按要求输出。把手机上出现的内容从头到尾放进 <phone_text>…</phone_text>，标签里只有手机屏幕上看得到的字。';
+  function presetPost(post) {      // 预设最后替 AI 起的头（assistant）要留在最后面，我们那句放在它前面
+    var a = post.slice(), b = [];
+    while (a.length && a[a.length - 1].role === 'assistant') b.unshift(a.pop());
+    return a.concat([{ role: 'user', content: PHONE_LAST }], b);
+  }
+  // → 标签里的字；没有标签（或者里面是空的）→ null。思维链里提到标签的不算，只认最后挨在一起的那几块
+  function phoneTagged(txt) {
+    if (!/<phone_text\b/i.test(String(txt || ''))) return null;
+    var t = planTail(storyDrop(NOISE_RE, String(txt))), re = /<phone_text\b[^>]*>([\s\S]*?)(?:<\/phone_text\s*>|(?=<phone_text\b)|$)/gi, m, B = [], out = [], i;
+    while ((m = re.exec(t))) { B.push({ a: m.index, z: re.lastIndex, s: m[1].trim() }); if (re.lastIndex === m.index) re.lastIndex++; }
+    B = B.filter(function (x) { return x.s.replace(/<\/?[a-z_]+>/gi, '').replace(/[\s.…]+/g, ''); });
+    for (i = B.length - 1; i >= 0 && (!out.length || !t.slice(B[i].z, B[i + 1].a).trim()); i--) out.unshift(B[i].s);
+    return out.length ? out.join('\n') : null;
+  }
   var UNWRAP_RE = null;
   function unwrapPreset(txt) {
     if (!UNWRAP_RE) UNWRAP_RE = tagBlockRe(SKIP_TAGS.concat(STORY_SUM_TAGS, ['memory']));
@@ -1597,10 +1634,10 @@
       var rec = null, parts = null, at = { askStream: mode.stream, askTool: useTool, viaPreset: viaPreset, ms: 0 }, t0 = Date.now();
       if (rep) rep.attempts.push(at);
       try {
-        var tail = { role: 'user', content: '请按要求输出。' }, last = imgs ? 'user_input' : tail;   // 带图：最后那句用酒馆助手的 user_input，图跟着它走
+        var tail = { role: 'user', content: pp ? '请按要求输出。' : PHONE_ASK }, last = imgs ? 'user_input' : tail;   // 带图：最后那句用酒馆助手的 user_input，图跟着它走
         var ppm = ppb ? [{ role: 'system', content: ppb }] : [];   // 玩家给手机的要求：规矩（自带说明 / 预设）之后、这一次的要求之前；没有就是空的，和以前一字不差
         var req = {
-          ordered_prompts: pp ? pp.pre.concat(ppm, [{ role: 'system', content: TASK_HEAD + prompt }, last], pp.post)
+          ordered_prompts: pp ? pp.pre.concat(ppm, [{ role: 'system', content: TASK_HEAD + prompt }, last], presetPost(pp.post))
             : [{ role: 'system', content: PHONE_FICTION }].concat(ppm, [{ role: 'system', content: prompt }, last]),
           should_silence: true,
           should_stream: mode.stream,     // 默认流式收：有的预设 / 脚本会把请求强制改成流式，按非流式收就解析不了；流式两种情况都接得住
@@ -1621,6 +1658,7 @@
         if (xr) { try { var xx = extRideExtract(txt, xr); txt = xx.main; xgot = xx.text; } catch (eX2) { xgot = null; } }   // 先剪 app 那块：它要是写在没闭合的围观块后面，会被围观吞掉
         if (wt) { try { var wx = watchExtract(txt, wt.sel); txt = wx.main; got = wx.lines; } catch (ew) { got = []; } }
         var rawTxt = txt;
+        var tagged = phoneTagged(txt); if (tagged !== null) { at.tagged = true; txt = tagged; }
         txt = unwrapPreset(txt);
         if (looksRefused(txt)) {
           at.refused = true;
@@ -4385,6 +4423,233 @@
       }, { passive: false });
     });
   }
+
+  // ══ 翻牌点亮（通用，12-23）：牌先暗下来，金光从底下沿两边的边框爬上去，照到哪亮到哪；在顶上碰头，绕人物的头走一圈，冒一把火星，整张牌亮起来，留一层很轻的流光 ══
+  //   cardLight(host, card, o) → { end }   host：包着牌的盒子（position 不是 static）；card：牌本身。点一下 host 就直接到最后。
+  //   o = { key 这张牌的名字（遮罩按它存）, src 牌面图地址（要允许跨域读像素；读不到就没有「金色的地方跟着亮」，别的照走）, rev 倒着的牌（光也倒着走）,
+  //         frame 牌上那圈金边（光沿着它走；不给就按离边 4.5% 算）, ring { x 占牌宽, y 占牌高, r 占牌宽, head 是不是人头, free 可以出金框 }（不给就不绕圈）,
+  //         before 光垫在哪个元素下面（边框、名字条）, skip [盖在图上面的牌子（名字条、编号），那几块不发光、不落火星], words [牌子上的字，光从旁边绕过去], done 放完了 }
+  //   cardLit(card, o)：只补上最后那层流光（重画一页以后用）。哪里发光是从牌面图上算的：亮的、偏金的地方。
+  var _cl = { k: '', m: null, p: null };       // 只留最近一张牌的遮罩
+  function clNum(v, a, b) { return v < a ? a : v > b ? b : v; }
+  function clEase(q) { return q < 0.5 ? 2 * q * q : 1 - Math.pow(-2 * q + 2, 2) / 2; }
+  function clCanvas(w, h) { var c = DOC.createElement('canvas'); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h)); return c; }
+  function cardMask(o) {
+    var key = String(o.key || o.src || '');
+    if (key && _cl.k === key && _cl.p) return _cl.p;
+    _cl.k = key; _cl.m = null;
+    _cl.p = new Promise(function (res) {
+      if (!o.src) { res(null); return; }
+      var im = DOC.createElement('img'); im.crossOrigin = 'anonymous';
+      im.onload = function () { try { res(clRead(im, o)); } catch (e) { res(null); } };
+      im.onerror = function () { res(null); };
+      im.src = o.src;
+    }).then(function (m) { if (_cl.k === key) { _cl.m = m; if (!m) _cl.p = null; } return m; });
+    return _cl.p;
+  }
+  // 把牌面缩小读一遍像素 → { cv 发光的地方（金色，透明度就是亮度）, soft 糊开的一层, url }
+  function clRead(im, o) {
+    var W = 160, H = Math.round(W * (o.ratio || 1.75)), c = clCanvas(W, H), x = c.getContext('2d', { willReadFrequently: true }), i, n = W * H;
+    var s = Math.max(W / im.naturalWidth, H / im.naturalHeight), iw = im.naturalWidth * s, ih = im.naturalHeight * s;
+    x.drawImage(im, (W - iw) / 2, (H - ih) / 2, iw, ih);
+    var d = x.getImageData(0, 0, W, H), p = d.data, m = new Float32Array(n), sum = 0;
+    for (i = 0; i < n; i++) {
+      var r = p[i * 4], g = p[i * 4 + 1], b = p[i * 4 + 2], l = (r * 0.3 + g * 0.59 + b * 0.11) / 255;
+      var au = clNum((g - b - 18) / 42, 0, 1) * clNum((r - b - 28) / 46, 0, 1) * clNum((r - g + 12) / 14, 0, 1);      // 偏金的；发绿的（草丛）不算
+      m[i] = clNum((l - 0.27) / 0.36, 0, 1) * au; sum += m[i];
+    }
+    var k = sum / n > 0.16 ? 0.16 / (sum / n) : 1;     // 满张都是金的牌：压一压，不然糊成一片
+    (o.cut || []).forEach(function (q) {               // 名字条这些盖在图上面的地方不发光（倒着的牌先转回来）
+      var a = o.rev ? 1 - q[0] - q[2] : q[0], t = o.rev ? 1 - q[1] - q[3] : q[1];
+      for (var yy = Math.max(0, Math.floor(t * H)); yy < Math.min(H, Math.ceil((t + q[3]) * H)); yy++)
+        for (var xx = Math.max(0, Math.floor(a * W)); xx < Math.min(W, Math.ceil((a + q[2]) * W)); xx++) m[yy * W + xx] = 0;
+    });
+    for (i = 0; i < n; i++) { p[i * 4] = 255; p[i * 4 + 1] = 210; p[i * 4 + 2] = 128; p[i * 4 + 3] = Math.round(clNum(m[i] * k, 0, 1) * 255); }
+    x.putImageData(d, 0, 0);
+    var sm = clCanvas(W / 6, H / 6), soft = clCanvas(W, H), y = sm.getContext('2d'), z = soft.getContext('2d');   // 缩小再放大＝糊开（Safari 的画布没有 blur）
+    y.imageSmoothingQuality = 'high'; y.drawImage(c, 0, 0, sm.width, sm.height); z.imageSmoothingQuality = 'high'; z.drawImage(sm, 0, 0, W, H);
+    return { cv: c, soft: soft, url: c.toDataURL() };
+  }
+  function clBox(card, el) {      // el 在牌上的位置（没算旋转缩放），占牌宽、牌高的比例
+    var w = card.offsetWidth || 1, h = card.offsetHeight || 1, a = 0, b = 0, e = el;
+    while (e && e !== card) { a += e.offsetLeft; b += e.offsetTop; e = e.offsetParent; }
+    return [a / w, b / h, el.offsetWidth / w, el.offsetHeight / h];
+  }
+  function cardLit(card, o) {
+    if (!card) return;
+    card.classList.add('cl-lit');
+    var m = _cl.k === String(o.key || o.src || '') ? _cl.m : null; if (!m || card.querySelector('.cl-sheen')) return;
+    var i = DOC.createElement('i'), u = 'url(' + m.url + ')'; i.className = 'cl-sheen' + (o.fresh ? ' in' : '');
+    i.style.webkitMaskImage = u; i.style.maskImage = u; if (o.rev) i.style.transform = 'rotate(180deg)';
+    card.insertBefore(i, o.before || null);
+  }
+  function cardLight(host, card, o) {
+    o = o || {};
+    var over = false, raf = 0, safe = 0, cv = null, shade = null, api = { end: end };
+    function end() {
+      if (over) return; over = true;
+      try { VIEW.cancelAnimationFrame(raf); } catch (e) {}
+      clearTimeout(safe); host.removeEventListener('click', end);
+      [cv, shade].forEach(function (x) { if (x && x.parentNode) x.parentNode.removeChild(x); });
+      if (host.isConnected) cardLit(card, { key: o.key, src: o.src, rev: o.rev, before: o.before, fresh: 1 });
+      if (o.done) { try { o.done(); } catch (e) {} }
+    }
+    if (deskReduced() || !card.offsetWidth) { end(); return api; }
+    var cs = VIEW.getComputedStyle(card), w = parseFloat(cs.width) || card.offsetWidth, h = parseFloat(cs.height) || card.offsetHeight;
+    var pad = Math.round(w * 0.16), dpr = Math.min(2, VIEW.devicePixelRatio || 1), GS = 0.22, mask = null, tmp = null, rg = o.ring || null;
+    // 时间（毫秒）：牌暗下来 → 爬到顶 → 落到头顶上 → 绕完一圈 → 收干净。没有圈可绕的，碰头以后直接亮
+    var T = rg ? { dim: 200, climb: 1100, drop: 1240, ring: 1880, all: 2950 } : { dim: 200, climb: 1100, drop: 1100, ring: 1160, all: 2200 };
+    o.ratio = h / w; o.cut = [].slice.call(o.skip || []).map(function (el) { return clBox(card, el); });
+    var cr = card.getBoundingClientRect(), words = [].slice.call(o.words || []).map(function (el) { var q = DOC.createRange(); q.selectNodeContents(el); q = q.getBoundingClientRect(); return [(q.left - cr.left) / cr.width, (q.top - cr.top) / cr.height, q.width / cr.width, q.height / cr.height]; });      // 字真正占的地方
+    cardMask(o).then(function (m) { mask = m; });
+    shade = DOC.createElement('i'); shade.className = 'cl-shade'; shade.style.opacity = '0'; card.insertBefore(shade, o.before || null);
+    cv = clCanvas(Math.ceil((w + pad * 2) * dpr), Math.ceil((h + pad * 2) * dpr)); cv.className = 'cl-fx';
+    cv.style.cssText = 'left:' + (card.offsetLeft - pad) + 'px;top:' + (card.offsetTop - pad) + 'px;width:' + cv.width / dpr + 'px;height:' + cv.height / dpr + 'px';
+    host.appendChild(cv); host.addEventListener('click', end);
+    var g = cv.getContext('2d'), halo = clCanvas(cv.width / dpr * GS, cv.height / dpr * GS), hg = halo.getContext('2d');      // halo：很小的一张，线先粗粗画在上面再放大，就是柔光
+    var fb = o.frame ? clBox(card, o.frame) : [0.045, 0.045, 0.91, 0.91], X0 = fb[0] * w, Y0 = fb[1] * h, X1 = (fb[0] + fb[2]) * w, Y1 = (fb[1] + fb[3]) * h, mid = (X0 + X1) / 2, rad = (X1 - X0) * 0.06;
+    if (o.rev) { var ox = X0, oy = Y0; X0 = w - X1; X1 = w - ox; Y0 = h - Y1; Y1 = h - oy; mid = w - mid; }
+    // 右半圈边框：底边中间 → 右下角 → 右边 → 右上角 → 顶边中间，每隔一样远取一个点；左半圈是镜像
+    var pts = (function () {
+      var raw = [], j, a, seg = function (x0, y0, x1, y1) { var c = Math.max(1, Math.round(Math.hypot(x1 - x0, y1 - y0) / 2)); for (j = 0; j < c; j++) raw.push([x0 + (x1 - x0) * j / c, y0 + (y1 - y0) * j / c]); };
+      seg(mid, Y1, X1 - rad, Y1); for (j = 0; j < 8; j++) { a = Math.PI / 2 * (1 - j / 8); raw.push([X1 - rad + Math.cos(a) * rad, Y1 - rad + Math.sin(a) * rad]); }
+      seg(X1, Y1 - rad, X1, Y0 + rad); for (j = 0; j < 8; j++) { a = -Math.PI / 2 * j / 8; raw.push([X1 - rad + Math.cos(a) * rad, Y0 + rad + Math.sin(a) * rad]); }
+      seg(X1 - rad, Y0, mid, Y0); raw.push([mid, Y0]); return raw;
+    })(), lef = pts.map(function (q) { return [mid * 2 - q[0], q[1]]; }), RN = 120, rx = 0, ry = 0, rr = 0, ringPts = [], ringA = [];
+    if (rg) {
+      rx = rg.x * w; ry = rg.y * h; rr = rg.r * w;
+      var gap = rg.free ? -w : w * 0.012, ov = Y0 + gap - (ry - rr); if (ov > 0) { rr -= ov / 2; ry += ov / 2; }      // 圈不出金框：出去多少，半径缩一半、圆心往里挪一半（另一头不动）
+      ov = X0 + gap - (rx - rr); if (ov > 0) { rr -= ov / 2; rx += ov / 2; } ov = rx + rr - (X1 - gap); if (ov > 0) { rr -= ov / 2; rx -= ov / 2; }
+      for (var ri = 0; ri <= RN; ri++) {
+        var ra = -Math.PI / 2 + ri / RN * 6.2832, off = Math.abs(ri / RN - 0.5) * 360;      // off：离正下方多少度。人头的圈在脖子、胸口那一段淡掉，像从头后面绕过去
+        ringPts.push([rx + Math.cos(ra) * rr, ry + Math.sin(ra) * rr]); ringA.push(rg.head ? clNum((off - 40) / 45, 0, 1) : 1);
+      }
+    }
+    var sparks = [];
+    function spark(t0, x, y, a, v, life, size, star) { sparks.push({ t: t0, x: x, y: y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, l: life, s: size, k: star ? 1 : 0 }); }
+    function blob(x, y, r, al, core) {
+      if (al <= 0.01) return;
+      var q = g.createRadialGradient(x, y, 0, x, y, r), c = core ? '255,246,220,' : '255,212,128,';
+      q.addColorStop(0, 'rgba(' + c + al + ')'); q.addColorStop(0.25, 'rgba(' + c + al * 0.5 + ')'); q.addColorStop(0.55, 'rgba(255,200,110,' + al * 0.14 + ')'); q.addColorStop(1, 'rgba(255,190,90,0)');
+      g.fillStyle = q; g.beginPath(); g.arc(x, y, r, 0, 6.2832); g.fill();
+    }
+    function star(x, y, r, al) {      // 四角的星芒
+      g.fillStyle = 'rgba(255,238,196,' + al + ')'; g.beginPath();
+      for (var j = 0; j < 8; j++) { var a = j * Math.PI / 4, q = j % 2 ? r * 0.16 : r; g[j ? 'lineTo' : 'moveTo'](x + Math.cos(a) * q, y + Math.sin(a) * q); }
+      g.closePath(); g.fill();
+    }
+    // 一条光：离光头越近越亮，走过的留着 keep 那么亮。亮芯直接画，柔光画在 halo 上
+    function trail(line, to, al, keep, tail, as) {
+      if (al <= 0.01) return;
+      for (var i = 0, k = 6; i < to; i += k) {
+        var hot = clNum(1 - (to - i) / tail, 0, 1), e = Math.min(to, i + k), v = al * (keep + (1 - keep) * hot * hot) * (as ? as[i] : 1), j; if (v <= 0.01) continue;
+        [g, hg].forEach(function (x, u) {
+          x.beginPath(); x.moveTo(line[i][0], line[i][1]); for (j = i + 1; j <= e; j++) x.lineTo(line[j][0], line[j][1]);
+          x.strokeStyle = u ? 'rgba(255,196,96,' + v * 0.75 + ')' : 'rgba(255,232,180,' + v + ')'; x.lineWidth = u ? w * 0.024 : Math.max(1.1, w * 0.0052); x.stroke();
+        });
+      }
+    }
+    function clip() { var r = w * 0.09; g.beginPath(); g.moveTo(r, -1); g.arcTo(w + 1, -1, w + 1, h + 1, r); g.arcTo(w + 1, h + 1, -1, h + 1, r); g.arcTo(-1, h + 1, -1, -1, r); g.arcTo(-1, -1, w + 1, -1, r); g.closePath(); g.clip(); }
+    // 牌面上金色的地方：front 以下的先亮（front 是 0 到 1，从底往上），刚照到的那一截最亮
+    function glow(front, al) {
+      if (!mask || al <= 0.01) return;
+      if (!tmp) tmp = clCanvas(mask.cv.width, mask.cv.height);
+      var x = tmp.getContext('2d'), H = tmp.height, y = H * (1 - front); x.globalCompositeOperation = 'source-over'; x.clearRect(0, 0, tmp.width, H);
+      x.globalAlpha = 0.6; x.drawImage(mask.cv, 0, 0); x.globalAlpha = 0.8; x.globalCompositeOperation = 'lighter'; x.drawImage(mask.soft, 0, 0); x.globalAlpha = 1;
+      if (front < 1) { var q = x.createLinearGradient(0, y - H * 0.03, 0, y + H * 0.3); q.addColorStop(0, 'rgba(0,0,0,0)'); q.addColorStop(0.3, 'rgba(0,0,0,1)'); q.addColorStop(1, 'rgba(0,0,0,.45)'); x.globalCompositeOperation = 'destination-in'; x.fillStyle = q; x.fillRect(0, 0, tmp.width, H); }
+      g.save(); clip(); g.globalAlpha = Math.min(1, al); g.drawImage(tmp, 0, 0, w, h); g.restore();
+    }
+    // 盖在图上面的字：那几块的光擦到只剩 keep，边上擦得软（grow 往外多擦多少，fade 渐变多宽，都按牌宽）
+    function veil(list, keep, grow, fade) {
+      g.save(); g.globalCompositeOperation = 'destination-out'; g.fillStyle = 'rgba(0,0,0,' + (1 - Math.pow(keep, 0.2)) + ')';
+      list.forEach(function (q) {
+        var a = (o.rev ? 1 - q[0] - q[2] : q[0]) * w, b = (o.rev ? 1 - q[1] - q[3] : q[1]) * h;
+        for (var j = 0; j < 5; j++) { var e = w * (grow + fade * (1 - j / 4)); g.fillRect(a - e, b - e, q[2] * w + e * 2, q[3] * h + e * 2); }
+      });
+      g.restore();
+    }
+    function soft() {                 // 柔光叠上去，用完清掉
+      g.save(); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.imageSmoothingQuality = 'high'; g.globalAlpha = 0.8;
+      if (o.rev) { g.translate(w + pad * 2, h + pad * 2); g.rotate(Math.PI); }      // 倒着的牌一起转
+      g.drawImage(halo, 0, 0, halo.width / GS, halo.height / GS); g.restore();
+      hg.save(); hg.setTransform(1, 0, 0, 1, 0, 0); hg.clearRect(0, 0, halo.width, halo.height); hg.restore();
+    }
+    function hush(x, y) {             // 名字条、编号上不落火星；掉到牌底下的也不要
+      var a = x / w, b = y / h; if (o.rev) { a = 1 - a; b = 1 - b; } if (b > 0.985) return true;
+      return o.cut.some(function (q) { return a > q[0] - 0.02 && a < q[0] + q[2] + 0.02 && b > q[1] - 0.012 && b < q[1] + q[3] + 0.012; });
+    }
+    var t0 = 0, met = false, boom = false, last = 0, i;
+    function frame() {
+      if (over) return;
+      if (!host.isConnected || !isOpen()) { end(); return; }
+      var now = Date.now(); if (!t0) t0 = now; var t = now - t0; if (t >= T.all) { end(); return; }
+      raf = VIEW.requestAnimationFrame(frame);
+      g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cv.width, cv.height); g.setTransform(dpr, 0, 0, dpr, pad * dpr, pad * dpr);
+      hg.setTransform(1, 0, 0, 1, 0, 0); hg.clearRect(0, 0, halo.width, halo.height); hg.setTransform(GS, 0, 0, GS, pad * GS, pad * GS);
+      if (o.rev) { g.translate(w, h); g.rotate(Math.PI); }
+      g.globalCompositeOperation = 'lighter'; hg.lineCap = 'butt'; g.lineCap = 'butt'; g.lineJoin = hg.lineJoin = 'round';
+      var n = pts.length - 1, to = Math.round(n * clEase(clNum((t - T.dim * 0.5) / (T.climb - T.dim * 0.5), 0, 1))), hd = pts[to], up = t < T.climb;
+      var out = clNum(1 - (t - T.ring) / (T.all - T.ring), 0, 1), pop = t > T.ring ? clNum((t - T.ring) / 110, 0, 1) * Math.exp(-Math.max(0, t - T.ring - 110) / 260) : 0;
+      // 牌：先暗，光照到哪亮到哪；绕完一圈，剩下那点暗一下子散掉
+      var fr = up ? clNum(1 - hd[1] / h, 0, 1) : 1, dk = clNum(t / T.dim, 0, 1), lo = 0.3 * clNum(1 - (t - T.ring + 80) / 180, 0, 1);
+      shade.style.opacity = String(dk);
+      shade.style.background = 'linear-gradient(to ' + (o.rev ? 'bottom' : 'top') + ',rgba(9,6,26,' + lo.toFixed(3) + ') ' + (fr * 100 - 6).toFixed(1) + '%,rgba(9,6,26,' + (up ? 0.62 : lo).toFixed(3) + ') ' + (fr * 100 + 10).toFixed(1) + '%)';
+      // 从顶上落到头顶，绕一圈
+      if (rg && t >= T.climb && t < T.drop) { var dq = (t - T.climb) / (T.drop - T.climb); blob(mid + (rx - mid) * dq, Y0 + (ry - rr - Y0) * dq * dq, w * 0.08, 0.5); blob(mid + (rx - mid) * dq, Y0 + (ry - rr - Y0) * dq * dq, w * 0.028, 1, 1); }
+      if (rg && t >= T.drop) {
+        var k = RN * clEase(clNum((t - T.drop) / (T.ring - T.drop), 0, 1)), ki = Math.min(RN, Math.round(k)), h2 = ringPts[ki], ha = 0.15 + 0.85 * ringA[ki];
+        var fill = clNum((k / RN - 0.7) / 0.3, 0, 1), as = ringA.map(function (v, z) { return z < 11 ? v * Math.max(fill, z / 11) : v; });
+        trail(ringPts, ki, t < T.ring ? 0.95 : 0.95 * Math.exp(-(t - T.ring) / 340), 0.5, 80, as);
+        if (t < T.ring) { blob(h2[0], h2[1], w * 0.085, 0.5 * ha); blob(h2[0], h2[1], w * 0.028, ha, 1); }
+      }
+      if (t >= T.ring && !boom) {
+        boom = true;
+        for (i = 0; i < 26; i++) {      // 一把火星：从圈的上半边往外冒
+          var ba = -Math.PI / 2 + (Math.random() - 0.5) * (rg && !rg.head ? 6.2832 : 4.2), bx = rg ? rx + Math.cos(ba) * rr : mid + (Math.random() - 0.5) * w * 0.7, by = rg ? ry + Math.sin(ba) * rr : Y0;
+          if (!rg) ba = Math.PI * (0.15 + Math.random() * 0.7);
+          spark(t, bx, by, ba + (Math.random() - 0.5) * 0.6, w * (0.12 + Math.random() * Math.random() * 0.62), 420 + Math.random() * 480, w * (0.0025 + Math.random() * 0.0035), i < 6);
+        }
+      }
+      soft(); veil(o.cut, 0.3, 0, 0.018);
+      if (!up) {      // 碰头
+        if (!met) { met = true; for (i = 0; i < 9; i++) spark(t, mid, Y0, 0.15 + Math.random() * 2.84, w * (0.12 + Math.random() * 0.26), 360 + Math.random() * 260, w * (0.0025 + Math.random() * 0.003), i < 2); }
+        var f = Math.exp(-(t - T.climb) / 110); if (f > 0.03) { blob(mid, Y0, w * 0.24, f * 0.6); blob(mid, Y0, w * 0.05, f, 1); star(mid, Y0, w * 0.13 * (0.6 + 0.4 * f), f * 0.9); }
+      }
+      veil(words, 0.012, 0.01, 0.018);
+      // 牌面跟着亮、整张亮一下：放在擦字后面画，不然字的四周会留一个暗方块
+      glow(fr, up ? 0.75 : (0.42 + pop * 0.5) * (0.12 + 0.88 * out));
+      if (pop > 0.02) { g.save(); clip(); blob(rg ? rx : mid, rg ? ry : h * 0.4, w * 0.95, pop * 0.2); g.restore(); }
+      // 两边的光
+      var al = (up ? 1 : 0.85) * out * out;
+      trail(pts, to, al, 0.5, 150); trail(lef, to, al, 0.5, 150);
+      if (up && t > T.dim * 0.5) {
+        [hd, lef[to]].forEach(function (q) { blob(q[0], q[1], w * 0.1, 0.55); blob(q[0], q[1], w * 0.03, 1, 1); });
+        if (t - last > 70) { last = t; [hd, lef[to]].forEach(function (q, z) { spark(t, q[0], q[1], Math.PI / 2 + (z ? -1 : 1) * (0.3 + Math.random() * 0.7), w * (0.05 + Math.random() * 0.1), 320 + Math.random() * 240, w * (0.0022 + Math.random() * 0.002)); }); }
+      }
+      soft();
+      // 火星：一出来最快，慢下来、往下掉一点、灭掉
+      for (var z = sparks.length - 1; z >= 0; z--) {
+        var S = sparks[z], q = (t - S.t) / S.l; if (q >= 1) { sparks.splice(z, 1); continue; }
+        var e = 1 - (1 - q) * (1 - q), sx = S.x + S.vx * e * 0.6, sy = S.y + S.vy * e * 0.6 + (o.rev ? -1 : 1) * w * 0.05 * q * q, away = Math.max(-sx, sx - w, -sy, 0), sa = (1 - q * q) * clNum(1.5 - away / (w * 0.06), 0, 1); if (sa <= 0.01 || hush(sx, sy)) continue;
+        blob(sx, sy, S.s * 4.5, sa * 0.4);
+        if (S.k) star(sx, sy, S.s * 4.2 * (1 - q * 0.4), sa); else { g.fillStyle = 'rgba(255,234,184,' + sa + ')'; g.beginPath(); g.arc(sx, sy, S.s * (1 - q * 0.4), 0, 6.2832); g.fill(); }
+      }
+    }
+    raf = VIEW.requestAnimationFrame(frame);
+    safe = setTimeout(end, T.all + 600);      // 页面切到后台时画面不走：到点也收尾，别把后面的重画一直压着
+    return api;
+  }
+  APP_CSS.push(
+    P + ' .cl-fx{position:absolute;pointer-events:none;mix-blend-mode:screen}',
+    P + ' .cl-shade{position:absolute;inset:-2px;display:block;pointer-events:none}',
+    P + ' .cl-lit{box-shadow:0 6px 18px rgba(5,3,20,.45),0 0 0 1px rgba(255,222,150,.5),0 0 24px rgba(255,206,120,.3) !important;transition:box-shadow .5s ease}',
+    P + ' .cl-sheen{position:absolute;inset:0;display:block;pointer-events:none;mix-blend-mode:screen;-webkit-mask-size:100% 100%;mask-size:100% 100%;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;',
+    'background:linear-gradient(112deg,rgba(255,200,108,.12) 40%,rgba(255,212,130,.52) 50%,rgba(255,200,108,.12) 60%) 130% 0/280% 100%;animation:' + NS + '-clsheen 7s ease-in-out .5s 9 both}',
+    P + ' .cl-sheen.in{animation:' + NS + '-clin .6s ease both,' + NS + '-clsheen 7s ease-in-out .5s 9 both}',
+    '@keyframes ' + NS + '-clin{from{opacity:0}to{opacity:1}}',
+    '@keyframes ' + NS + '-clsheen{0%{background-position:130% 0}42%,100%{background-position:-30% 0}}',      // 走九趟就停，剩一点点亮（一直动着费电）
+    '@media (prefers-reduced-motion:reduce){' + P + ' .cl-sheen,' + P + ' .cl-sheen.in{animation:none}}'
+  );
 
   // ─── 长按进排列模式 / 拖着换位置 ───
   // 长按一个图标约 450ms（手指动了 6px 以上就不算长按，照常滚动）→ 排列模式：图标轻轻晃（系统设了减少动态就不晃，只描一圈虚线），
@@ -9238,19 +9503,73 @@
     var m = deep ? null : n.match(/^.{1,8}?[-－—·|｜]\s*(.{1,16})$/);
     return m ? mmWho(m[1].trim(), pid, true) : '';
   }
+  // 同一个人换了叫法也认（12-24 玩家哦漏：朋友圈总说「AI 写的人都不在通讯录里」，后台看角色明明发了）。只在读 AI 回话时用，存下来的是通讯录里的名字；界面上照旧用 mmWho。
+  //   一层一层来，这一层正好一个人对得上才算；两个人都像就当不认识：写法（空格、点、大小写、括号里的备注）→ 只写了名 / 只存了名 → 备注 → 人设里写着的本名
+  var MM_KIN = /[妈爸爷奶哥姐弟妹叔姨舅婶嫂伯姑]|老师|医生|护士|经理|老板|同学|教授|主任|先生|小姐|女士|助理|秘书|邻居|同事|司机|管家|队长/;
+  var MM_SUR2 = /^(?:欧阳|司马|上官|诸葛|慕容|令狐|皇甫|尉迟|东方|南宫|夏侯|公孙|独孤|司徒|端木|西门|宇文|长孙|轩辕|百里)$/;
+  function mmTok(x) { x = fdStr(x); try { x = x.normalize('NFKC'); } catch (e) {} var y = x.replace(/[（(][^）)]*[）)]/g, ''); return (y.trim() ? y : x).toLowerCase().replace(/[*`"'“”‘’「」『』@:：]/g, '').split(/[\s·・•‧.\-－—_]+/).filter(Boolean); }
+  function mmHalf(a, b) {                                                 // a、b 是同一个名字的长短两种写法
+    if (a.length === 1 && b.length === 1) {                              // 「锡元」「沈锡元」：只差一个姓；称呼（妈妈、阿姨）前面加的字不是姓
+      var s = a[0].length < b[0].length ? a[0] : b[0], l = s === a[0] ? b[0] : a[0], d = l.length - s.length;
+      return /^[一-龥]{2,3}$/.test(s) && /^[一-龥]+$/.test(l) && l.slice(d) === s && (d === 1 || (d === 2 && MM_SUR2.test(l.slice(0, 2)))) && !MM_KIN.test(s);
+    }
+    var x = a.length <= b.length ? a : b, y = x === a ? b : a;           // 「Theo」「Theo Voss」「西奥多·沃斯」：名对得上；只剩一个姓的不算（分不清是家里哪一个）
+    return x[0].length >= 2 && x[0] === y[0] && x.every(function (t) { return y.indexOf(t) !== -1; });
+  }
+  function mmSaid(t, n, any) {                                           // 人设里写着这个人本名叫 n：开头就是，或者写在「姓名：」后面；any＝这就是卡名，提到就算
+    t = String(t || ''); if (!t) return false;
+    if (any) return t.indexOf(n) !== -1;
+    var e = n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp('^[\\s【\\[「#*]*' + e + '(?![的和与跟a-z])', 'i').test(t) || new RegExp('(?:姓名|名字|本名|真名|全名|原名|name)[\\s*】」]*[:：是叫]\\s*' + e, 'i').test(t);
+  }
+  function mmIsMe(n, pid) {
+    var k = mmTok(n).join(''), me = [userName(), '{{user}}', 'user']; if (/^[我你]$/.test(k)) return true;
+    try { me = me.concat(fdMe(pid || 'moments').nm, meIds().map(function (x) { return x.nick; })); } catch (e) {}
+    return me.some(function (x) { return x && mmTok(x).join('') === k; });
+  }
+  // 一批名字 → 一个「这个名字是通讯录里的谁」的函数（不认识就是 ''）。names：这一批里发帖 / 来评论的人
+  function mmMap(names, pid) {
+    var memo = {}, card = null, all = mmPool(pid).filter(function (c) { return c && c.name; }), only = '';
+    function nms(c) { return [c.name].concat(c.aliases || []); }
+    function said(c, n, any) { var cd = null; try { cd = c.id ? cardOf(c.id) : null; } catch (e) {} return mmSaid(c.voice, n, any) || mmSaid(cd && cd.text, n, any); }
+    function look(n) {
+      var hit = mmWho(n, pid); if (hit) return hit;
+      var a = mmTok(n), k = a.join(''); if (k.length < 2 || mmIsMe(n, pid)) return '';                             // {{user}}自己的名字不往别人身上安
+      var tests = [
+        function (c) { return nms(c).some(function (x) { return mmTok(x).join('') === k; }); },
+        function (c) { return nms(c).some(function (x) { var b = mmTok(x); return b.length > 0 && mmHalf(a, b); }); },
+        function (c) { return !!c.remark && mmTok(c.remark).join('') === k; },
+        function (c) { return said(c, n); },
+        function (c) { if (card === null) { try { card = mmTok(cardName()).join(''); } catch (e) { card = ''; } } return card === k && said(c, n, true); }
+      ];
+      for (var i = 0; i < tests.length; i++) { var got = all.filter(tests[i]); if (got.length) return got.length === 1 ? got[0].name : ''; }
+      return '';
+    }
+    function find(n) { n = fdStr(n); if (!n) return ''; var key = 'n' + n; if (memo[key] === undefined) memo[key] = look(n) || (n === only ? all[0].name : ''); return memo[key]; }
+    // 通讯录里只有一个人、这一批从头到尾也只有一个名字：就是这个人（联系人存成「哥哥」，AI 写了本名，人设里又没写）
+    var u = (names || []).map(fdStr).filter(function (n, i, arr) { return n && arr.indexOf(n) === i; });
+    if (all.length === 1 && u.length === 1 && !look(u[0]) && !mmIsMe(u[0], pid) && !MM_KIN.test(u[0]) && !/路人|网友|陌生|匿名|粉丝|楼主/.test(u[0])) only = u[0];
+    return find;
+  }
+  // 一个都没对上时那句话：说清楚 AI 写的是谁、怎么办（以前评论这边只说「没读出评论」，其实读出来了）。head：「这次没刷出来」；names 空的 = AI 没写名字，返回 ''
+  function mmNoOne(head, names, pid) {
+    var a = FEED_APPS[pid], u = names.map(fdStr).filter(function (n, i, arr) { return n && arr.indexOf(n) === i && !FD_PLACEHOLDER.test(n) && !mmIsMe(n, pid); }).slice(0, 3); if (!u.length) return '';
+    return head + '：AI 写的' + u.map(function (n) { return '「' + n + '」'; }).join('') + (a.acct ? '不在这个号的好友里，' + a.name + '只收好友' : '不在通讯录里，' + a.name + '只收通讯录里的人') +
+      '。要是同一个人的另一个叫法，去这个人的资料页加进「别名」；还没加的，先' + (a.acct ? '用这个号加上' : '加进通讯录') + '。';
+  }
   // 「周言、林溪 , 陆飞」→ ['周言','林溪','陆飞']：只留通讯录里的人，去掉发帖人自己和重复的，最多 12 个
-  function mmLikers(v, au, pid) {
-    var out = [];
-    fdStr(v).split(/[、,，;；\s\/|｜]+/).forEach(function (x) {
-      var n = mmWho(fdName(x), pid); if (n && n !== au && out.indexOf(n) === -1 && out.length < 12) out.push(n);
-    });
+  function mmLikers(v, au, pid, find) {
+    var out = []; find = find || mmMap([], pid);
+    function put(x) { var n = find(fdName(x)); if (n && n !== au && out.indexOf(n) === -1 && out.length < 12) out.push(n); return !!n; }
+    fdStr(v).split(/[、,，;；\/|｜\n]+/).forEach(function (x) { if (!put(x) && /\S\s+\S/.test(x)) x.split(/\s+/).forEach(function (y) { if (mmWho(fdName(y), pid)) put(y); }); });   // 外文名里有空格（Theo Voss）：先整个认，认不出再当成空格隔开的几个人
     return out;
   }
   // 一批评论只留通讯录里的人（名字换成本名）。npc（12-23 Between）：别人发的下面，发帖人自己圈子里的人（同事、亲戚、邻居）也能来说话；{{user}}发的下面照旧只有通讯录里的人
-  function mmKeepCms(list, npc, pid) {
+  function mmKeepCms(list, npc, pid, find) {
     var mine = [userName(), fdMe(pid || 'moments').nm]; try { mine = mine.concat(meIds().map(function (x) { return x.nick; })); } catch (e) {}
+    find = find || mmMap((list || []).map(function (c) { return c && c.au; }), pid);
     return (list || []).map(function (c) {
-      var n = mmWho(c && c.au, pid);
+      var n = find(c && c.au);
       if (!n && npc) { n = fdName(c && c.au); if (mine.indexOf(n) !== -1 || /^(我|你|user|网友|路人|\{\{user\}\})$/i.test(n)) n = ''; }
       return n ? { au: n, tx: c.tx } : null;
     }).filter(Boolean);
@@ -9604,7 +9923,9 @@
     return { k: '', v: s, s: s };
   }
   function fdName(s) {
-    return fdStr(s).replace(/[（(][^）)]*[）)]/g, '').replace(/[*_`]/g, '')
+    var r = fdStr(s), same = r && r.length <= 16 ? [r, r.replace(/\(/g, '（').replace(/\)/g, '）'), r.replace(/（/g, '(').replace(/）/g, ')')].filter(function (x) { return contactByName(x); })[0] : '';
+    if (same) return same;                                               // 名字本身就是通讯录里的：括号、引号都是名字的一部分（12-24「沈锡元（哥哥）」：去了括号再比，AI 照抄也对不上）
+    return r.replace(/[（(][^）)]*[）)]/g, '').replace(/[*_`]/g, '')
       .replace(/^[\s@＠「『"“]+|[\s」』"”:：]+$/g, '').trim().slice(0, 16);
   }
   // 「名字｜内容」「名字：内容」「名字 回复 某某｜内容」→ {au, tx}；分不出名字就只有内容
@@ -9857,10 +10178,10 @@
   function fdBuild(pid, list) {
     var now = hhmm(), day = fdToday(), offs = [0, 3, 9, 17, 28, 44, 63, 85, 110, 140];
     // 朋友圈：发帖人不是通讯录里的人整条不要；点赞只留通讯录里的人（名字换成本名）；评论可以有发帖人自己圈子里的人；赞不是数字，是人名
-    if (FEED_APPS[pid].circle) list = list.map(function (r) {
-      var au = mmWho(r.au, pid); if (!au) return null;
-      return { au: au, ti: '', tx: [r.ti, r.tx].filter(Boolean).join('\n'), img: r.img, tags: [], bd: '', lk: '', lks: mmLikers(r.lk, au, pid), cm: mmKeepCms(r.cm, true, pid), pt: r.pt };
-    }).filter(Boolean);
+    if (FEED_APPS[pid].circle) { var find = mmMap(list.map(function (r) { return r.au; }), pid); list = list.map(function (r) {
+      var au = find(r.au); if (!au) return null;
+      return { au: au, ti: '', tx: [r.ti, r.tx].filter(Boolean).join('\n'), img: r.img, tags: [], bd: '', lk: '', lks: mmLikers(r.lk, au, pid, find), cm: mmKeepCms(r.cm, true, pid, find), pt: r.pt };
+    }).filter(Boolean); }
     return list.slice(0, 10).map(function (r, i) {
       var id = fdId('p') + i, back = offs[i] || 0;
       if (r.lks) {                                                         // 朋友圈：赞是人名，没有赞数、没有路人
@@ -9990,7 +10311,7 @@
       '【' + (al ? U + '的好友' : '通讯录里的人') + '（各用各的口吻，名字照写）】\n' + (people.length ? people.join('\n') : '（一个人都没有）') + '\n\n' +
       (al ? '【看这个' + a.name + '的人】一个网名叫' + U + '的网友，名单上的人都是在网上加的：没见过面，不知道对方叫什么、长什么样、在哪里。照对网友的分寸来，称呼就用这个网名；' + U + '没说过的事，他们不知道。\n\n'
         : OMNI_RULES('每个人') + mmShutLine()) +
-      '- 发' + a.postWord + '的只有上面名单里的人，名字一字不差\n' +
+      '- 发' + a.postWord + '的只有上面名单里的人，名字用名单上每行开头的那个，一字不差\n' +
       '- 名单上的人各有各的圈子：人设或剧情写明两个人认识，才会给对方点赞、评论、互相搭话；没写明的，就当两个人不认识\n' +
       '- 别人发的' + a.postWord + '下面，也可以有发帖人自己圈子里的人来评论（同事、亲戚、邻居、老同学），名字照这个人的身份起，和名单上的人不重名\n' +
       '- ' + U + '发的' + a.postWord + '下面，来点赞评论的都是名单上的人\n' +
@@ -10158,7 +10479,7 @@
     var got = fdParse(raw, draw ? { skip: fdSkip(pid), draw: true } : { skip: fdSkip(pid) }), posts = fdBuild(pid, got.posts);
     if (!posts.length) {
       console.log('[手机·' + a.name + '] 没读出帖子，模型原文：\n' + raw);
-      if (a.circle && got.posts.length) return '这次没刷出来：AI 写的人都不在' + (a.acct ? '这个号的好友里' : '通讯录里') + '（' + a.name + '只收' + (a.acct ? '好友' : '通讯录里的人') + '）。再试一次通常就好。';
+      if (a.circle && got.posts.length) return mmNoOne('这次没刷出来', got.posts.map(function (p) { return p.au; }), pid) || '这次没刷出来：AI 没写清楚是谁发的。再试一次通常就好。';
       return '这次没刷出来：AI 回了话，但没读出' + a.postWord + '。再试一次通常就好。';
     }
     var mark = fresh && !(isOpen() && currentScreen === 'feed' && currentChatId === pid);
@@ -10191,7 +10512,7 @@
       if (ep !== FD_EPOCH) return '';
       if (!raw) return '这次没刷出来：AI 没有回话（多半是网络或接口的问题）。';
       var list = fdParse(raw, { skip: fdSkip(pid), draw: draw }).posts;
-      var matches = list.filter(function (p) { return (a.circle ? mmWho(p.au, pid) : p.au) === name; });
+      var find = a.circle ? mmMap([], pid) : null, matches = list.filter(function (p) { return (a.circle ? find(p.au) : p.au) === name; });
       if (matches.length) list = matches;
       else list.forEach(function (p) { p.au = name; });
       var posts = fdBuild(pid, list).slice(0, 3);
@@ -10244,12 +10565,16 @@
       var raw = await phoneGenerate(await fdReactPrompt(pid, post), Object.assign({ raw: true, feature: ((FEED_APPS[pid] || {}).name || '动态') + ' · 评论', app: fdNote(pid) }, a.acct ? { board: false } : {}));
       if (ep !== FD_EPOCH) return '';
       if (!raw) return a.cmWord + '没刷出来：AI 没有回话（多半是网络或接口的问题）。';
-      var got = fdParse(raw, { loose: true, skip: fdSkip(pid) }), list = fdLoose(got).slice(0, 6), lks = [];
+      var got = fdParse(raw, { loose: true, skip: fdSkip(pid) }), list = fdLoose(got).slice(0, 6), lks = [], why = '';
       if (a.circle) {                                                      // 朋友圈：只收通讯录里的人；赞是人名（「赞：」那一行，模型写成帖子时挂在帖子上的也认）
-        list = mmKeepCms(fdLoose(got), !post.me, pid).filter(function (c) { return mmSeesMine(post, c.au, pid); }).slice(0, 6);   // 开放权限：朋友圈关着的人不出现在{{user}}的帖下面
-        lks = mmLikers([got.lk].concat(got.posts.map(function (q) { return q.lk; })).join('、'), '', pid).filter(function (n) { return mmSeesMine(post, n, pid); });
+        var came = fdLoose(got), lkt = [got.lk].concat(got.posts.map(function (q) { return q.lk; })).filter(Boolean).join('、'), who = came.map(function (c) { return c.au; });
+        var find = mmMap(who.length ? who : lkt.split(/[、,，;；\/|｜\n]+/).map(fdName), pid), kept = mmKeepCms(came, !post.me, pid, find), lk0 = mmLikers(lkt, '', pid, find);
+        list = kept.filter(function (c) { return mmSeesMine(post, c.au, pid); }).slice(0, 6);   // 开放权限：朋友圈关着的人不出现在{{user}}的帖下面
+        lks = lk0.filter(function (n) { return mmSeesMine(post, n, pid); });
+        if (!list.length && !lks.length && (kept.length || lk0.length)) why = a.cmWord + '没刷出来：来的' + kept.map(function (c) { return c.au; }).concat(lk0).filter(function (n, i, arr) { return arr.indexOf(n) === i; }).slice(0, 3).map(function (n) { return '「' + n + '」'; }).join('') + '看不到你的' + a.name + '（资料页「开放权限」里关着）。';
+        else why = mmNoOne(a.cmWord + '没刷出来', who.length ? who : lkt.split(/[、,，;；\/|｜\n]+/).map(fdName), pid);
       }
-      if (!list.length && !lks.length) { console.log('[手机·' + a.name + '] 没读出评论，模型原文：\n' + raw); return a.cmWord + '没刷出来：AI 回了话，但没读出' + a.cmWord + '。再试一次通常就好。'; }
+      if (!list.length && !lks.length) { console.log('[手机·' + a.name + '] 没读出评论，模型原文：\n' + raw); return why || a.cmWord + '没刷出来：AI 回了话，但没读出' + a.cmWord + '。再试一次通常就好。'; }
       var add = fdMkCms(pid, postId, list);
       await fdSave(pid, function (f) {
         var p = fdPostIn(f, postId); if (!p) return;
@@ -10270,9 +10595,9 @@
       var raw = await phoneGenerate(await fdReplyPrompt(pid, post, mine), Object.assign({ raw: true, feature: ((FEED_APPS[pid] || {}).name || '动态') + ' · 回复', app: fdNote(pid) }, a.acct ? { board: false } : {}));
       if (ep !== FD_EPOCH) return '';
       if (!raw) return '回复没来：AI 没有回话（多半是网络或接口的问题）。';
-      var list = fdLoose(fdParse(raw, { loose: true, skip: fdSkip(pid) }));
+      var list = fdLoose(fdParse(raw, { loose: true, skip: fdSkip(pid) })), wrote = list.map(function (c) { return c.au; });
       list = (a.circle ? mmKeepCms(list, !post.me, pid).filter(function (c) { return mmSeesMine(post, c.au, pid); }) : list).slice(0, 3);             // 朋友圈：只收通讯录里的人（开放权限：关着的人不回{{user}}的帖）
-      if (!list.length) { console.log('[手机·' + a.name + '] 没读出回复，模型原文：\n' + raw); return '回复没来：AI 回了话，但没读出回复。再试一次通常就好。'; }
+      if (!list.length) { console.log('[手机·' + a.name + '] 没读出回复，模型原文：\n' + raw); return (a.circle && mmNoOne('回复没来', wrote.filter(function (n) { return !mmMap(wrote, pid)(n); }), pid)) || '回复没来：AI 回了话，但没读出回复。再试一次通常就好。'; }
       var add = fdMkCms(pid, postId, list);
       await fdSave(pid, function (f) {
         var p = fdPostIn(f, postId); if (!p) return;
@@ -20162,10 +20487,53 @@
     if (slots.length === 3 && !taReduced()) {
       slots.forEach(function (el, k) { if (k === i) el.classList.add('pick'); else el.classList.add('out'); });
       var f = slots[i].querySelector('.ta-flip'); if (f) f.classList.add('on');
+      var a0 = slots[i].querySelector('.ta-sf .ta-art.on'); if (a0) { try { var pre = new VIEW.Image(); pre.crossOrigin = 'anonymous'; pre.src = a0.src; } catch (e) {} }   // 点亮要读牌面的像素：趁翻的时候先拿好
     }
     await taEdit(id, function (x) { if (!(x.pick >= 0)) x.pick = i; });
-    setTimeout(function () { _ta.anim = null; _ta.dirty = false; taRerender(); }, taReduced() ? 0 : TA_FLIP_MS);
+    setTimeout(function () {
+      var sc = $('ta-root') && $('ta-root').querySelector('.ta-slot.pick .ta-sf .ta-card'), from = sc ? sc.getBoundingClientRect() : null;
+      _ta.anim = null; _ta.dirty = false; taRerender();
+      if (from) taLight(id, from);
+    }, taReduced() ? 0 : TA_FLIP_MS);
     taRead(id);
+  }
+  // ─── 翻开以后：牌从桌上飞到中间变大，再点亮（cardLight，通用的那一段）；放着的时候先不重画，解读回来了也等它放完 ───
+  // 光绕着走的那个圈，一张张照着牌面标的：[圆心 x 占牌宽 %, 圆心 y 占牌高 %, 半径占牌宽 %]，第四个是 1 的＝没有人物，圈的是牌上的东西（2＝这个东西本来就画出了金框，圈也跟着出去）。换牌面图时要重标
+  var TA_HEAD = {
+    m00:[49,16.7,15.5],m01:[52,15.2,17],m02:[50.4,19.5,14],m03:[37.2,18.9,19],m04:[65,11,15.5],m05:[50.6,21,12.5],m06:[52,17.8,16.5],m07:[45.7,15.2,13.5],
+    m08:[44.7,20.1,29.8],m09:[48,15.8,16.5],m10:[50,36.6,41.3,1],m11:[49.4,18.5,14],m12:[35.5,22.7,17.5],m13:[55.7,10.3,11.7],m14:[51.5,15.8,12.5],m15:[53.6,17.8,22],
+    m16:[47.3,24.5,17,1],m17:[47.2,19.7,16],m18:[50.7,15.5,23,2],m19:[49,12.2,19],m20:[48,17,14.5],m21:[52.7,20,11.5],w01:[40.4,16.4,22.1,1],w02:[51.5,13.5,16.5],
+    w03:[46.4,9,10],w04:[39.4,23.1,13.5],w05:[51.5,19.2,13.4],w06:[51,20.7,12],w07:[52.1,16.4,13],w08:[69.6,12.7,8,1],w09:[47.2,19.1,16],w10:[47.2,19.2,21.3],
+    w11:[50,18.5,23],w12:[42,21.2,12],w13:[50.6,19.5,15.5],w14:[49,18.2,15],c01:[58.7,32.1,15.5,1],c02:[42.5,19,19.5],c03:[55.3,9.3,15],c04:[42,20.3,19.5],
+    c05:[67.7,13.2,19.2],c06:[44.7,18.6,18],c07:[46.8,31,13],c08:[38.3,16.7,10],c09:[35.1,16.7,15],c10:[35.7,22.4,22.8],c11:[45.3,18.2,20],c12:[45.3,10.1,11],
+    c13:[49,13.6,15.5],c14:[61.7,12.4,16.5],s01:[49.6,51.6,13,1],s02:[50,24.6,27.2],s03:[49.8,39.5,31,1],s04:[35,22.9,16],s05:[51.7,21.2,21.5],s06:[18.5,26.8,8],
+    s07:[48.5,17.3,22.2],s08:[51.5,19.5,11],s09:[63.2,23.7,15],s10:[78.7,39.5,17.5],s11:[34,15.5,13],s12:[35,26.6,15.3],s13:[34.7,15.1,12.5],s14:[50.6,21.1,15],
+    p01:[50.8,23.4,22,1],p02:[43.6,14.8,15],p03:[49.4,17.3,13],p04:[50.2,15.8,21.3],p05:[48.5,15.6,11.5],p06:[52.8,15.3,23],p07:[43.6,20.3,18],p08:[52.1,19.2,21.3],
+    p09:[54.3,19.1,15],p10:[47.9,19.5,15.5],p11:[44.3,17.8,16.3],p12:[44.7,10,11],p13:[47.2,14.2,16],p14:[51.5,14.2,17.5]
+  };
+  function taLightOpt(card) {
+    var id = card.getAttribute('data-card'), rev = card.classList.contains('rev'), im = card.querySelector('.ta-art'), q = im ? TA_HEAD[id] : null;
+    return { key: id + (rev ? '-r' : ''), src: im ? im.src : '', rev: rev, frame: card.querySelector('.ta-frame'), ring: q ? { x: q[0] / 100, y: q[1] / 100, r: q[2] / 100, head: !q[3], free: q[3] === 2 } : null, before: card.querySelector('.ta-frame'), skip: card.querySelectorAll('.ta-name,.ta-top span'), words: card.querySelectorAll('.ta-name b,.ta-name small,.ta-top span') };
+  }
+  function taLight(id, from) {
+    var root = $('ta-root'), big = root && currentScreen === 'tarotDraw' && currentChatId === id && !_ta.anim ? root.querySelector('.ta-big') : null, card = big && big.querySelector('.ta-card');
+    if (!card) return;
+    var me = _ta.anim = { id: id, light: 1 }; _ta.lit = id;
+    root.classList.add('ta-lighting');
+    var to = card.getBoundingClientRect(), z = card.offsetWidth ? to.width / card.offsetWidth : 1;      // z：手机整个被缩放时的倍数
+    if (big.animate && to.width && from.width) {
+      try {
+        big.animate([{ transformOrigin: '0 0', transform: 'translate(' + (from.left - to.left) / z + 'px,' + (from.top - to.top) / z + 'px) scale(' + from.width / to.width + ')' }, { transformOrigin: '0 0', transform: 'none' }],
+          { duration: 420, easing: 'cubic-bezier(.2,.8,.2,1)' });
+      } catch (e) {}
+    }
+    var o = taLightOpt(card);
+    o.done = function () {
+      if (root.isConnected) root.classList.remove('ta-lighting');
+      if (_ta.anim !== me) return;                                   // 中途换了聊天
+      _ta.anim = null; if (_ta.dirty) { _ta.dirty = false; taRerender(); }
+    };
+    setTimeout(function () { cardLight(big, card, o); }, 240);
   }
 
   // ─── 解牌：一次请求。12-03 晚上 Fan 否了第一版（占卜师的口吻、点名点事、今日宜）：「要神秘…要含糊，要可以多种解读，要指明方向」。
@@ -20618,7 +20986,13 @@
         h += '<div class="ta-wait"><span>牌翻开了，还没解。</span><button class="ta-btn" data-ta="read">解牌</button></div>';
       }
     }
-    taMount(taNav(title, sub), 'draw:' + id + ':' + (k ? 1 : 0), h, function () { _ta.note = null; showScreen('tarot'); });
+    var o0 = $('ta-root'), scr = 'draw:' + id + ':' + (k ? 1 : 0), again = !!(o0 && (o0.getAttribute('data-scr') === scr || o0.querySelector('.ta-slot.pick'))), im0 = null;
+    if (k && o0) o0.querySelectorAll('.ta-slot.pick .ta-art.on,.ta-big .ta-art.on').forEach(function (x) { if (x.closest('.ta-card').getAttribute('data-card') === k.c) im0 = x; });
+    taMount(taNav(title, sub), scr, h, function () { _ta.note = null; showScreen('tarot'); });
+    var big = $('ta-root').querySelector('.ta-big'), cd = big && big.querySelector('.ta-card'); if (!cd) return;
+    if (again) big.classList.add('still');
+    if (im0) { var had = cd.querySelector('.ta-art'); if (had) had.parentNode.removeChild(had); cd.insertBefore(im0, cd.querySelector('.ta-frame')); cd.classList.add('has-art'); }
+    if (_ta.lit === id && !(_ta.anim && _ta.anim.id === id)) cardLit(cd, taLightOpt(cd));
   }
   function taClick(e) {
     var b = e.target && e.target.closest ? e.target.closest('[data-ta]') : null; if (!b) return;
@@ -20676,7 +21050,7 @@
     P + ' .ta-face{position:absolute;left:8%;right:8%;top:15%;bottom:24%;display:flex;align-items:center;justify-content:center}',
     P + ' .ta-fsvg{width:100%;height:100%;overflow:visible;filter:drop-shadow(0 0 .35em rgba(255,226,160,.18))}',
     P + ' .ta-fsvg .ta-gs{stroke:var(--gs)}', P + ' .ta-fsvg .ta-fl{fill:currentColor;fill-opacity:.18}', P + ' .ta-fsvg .ta-wh{fill:#F4ECD8;stroke:var(--gs)}',
-    P + ' .ta-card.rev .ta-face,' + P + ' .ta-card.rev .ta-art{transform:rotate(180deg)}',
+    P + ' .ta-card.rev .ta-face{transform:rotate(180deg)}', P + ' .ta-card.rev .ta-art{transform:rotate(180deg) scale(1.008)}',      // 放大一点点：转过来以后右边、底边不会露出一条细线
     P + ' .ta-art{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .45s ease}', P + ' .ta-art.on{opacity:1}',
     P + ' .ta-frame{position:absolute;inset:4.5%;border:1px solid rgba(210,178,116,.8);border-radius:6%/3.4%;pointer-events:none;box-shadow:inset 0 0 0 .22em rgba(10,6,30,.25)}',
     P + ' .ta-card.sz-s .ta-frame{inset:6%;border-width:.5px}',
@@ -20719,15 +21093,16 @@
     // 桌上 / 翻开
     P + ' .ta-ask{text-align:center;font-size:14px;font-weight:600;letter-spacing:.06em;margin:10px 0 16px;text-shadow:0 1px 8px rgba(30,20,70,.35)}',
     P + ' .ta-table{display:flex;justify-content:center;gap:10px;padding:6px 0 10px}',
-    P + ' .ta-slot{flex:1;max-width:96px;perspective:900px;cursor:pointer;transition:transform .25s ease,opacity .45s ease;outline:none}',
+    P + ' .ta-slot{flex:1;max-width:96px;perspective:900px;cursor:pointer;transition:transform .25s ease,filter .3s ease,opacity .5s ease .12s;outline:none}',
     P + ' .ta-slot:nth-child(1){transform:rotate(-5deg) translateY(6px)}', P + ' .ta-slot:nth-child(3){transform:rotate(5deg) translateY(6px)}',
     P + ' .ta-slot:hover,' + P + ' .ta-slot:focus-visible{transform:translateY(-6px)}',
-    P + ' .ta-slot.pick{transform:translateY(-10px) scale(1.06);z-index:2}', P + ' .ta-slot.out{opacity:0;transform:translateY(14px) scale(.86);pointer-events:none}',
+    P + ' .ta-slot.pick{transform:translateY(-10px) scale(1.06);z-index:2}', P + ' .ta-slot.out{opacity:0;filter:brightness(.35);transform:translateY(8px) scale(.94);pointer-events:none}',
     P + ' .ta-flip{position:relative;width:100%;aspect-ratio:4/7;transform-style:preserve-3d;transition:transform .72s cubic-bezier(.2,.75,.25,1)}',
     P + ' .ta-flip.on{transform:rotateY(180deg)}',
     P + ' .ta-side{position:absolute;inset:0;-webkit-backface-visibility:hidden;backface-visibility:hidden}', P + ' .ta-sf{transform:rotateY(180deg)}',
     P + ' .ta-hint{text-align:center;font-size:10.5px;color:rgba(255,255,255,.66);line-height:1.6;margin:8px 16px 0}',
-    P + ' .ta-big{width:80%;max-width:270px;margin:6px auto 0;animation:' + NS + '-tain .5s ease both}',
+    P + ' .ta-big{position:relative;width:80%;max-width:270px;margin:6px auto 0;animation:' + NS + '-tain .5s ease both}', P + ' .ta-big.still{animation:none}',
+    P + ' .ta-lighting .ta-cn,' + P + ' .ta-lighting .ta-kw,' + P + ' .ta-lighting .ta-wait{animation:' + NS + '-tain .6s ease .5s both}',
     '@keyframes ' + NS + '-tain{from{opacity:.4;transform:translateY(6px) scale(.97)}to{opacity:1;transform:none}}',
     P + ' .ta-cn{display:flex;justify-content:center;align-items:baseline;gap:8px;margin-top:12px}', P + ' .ta-cn b{font-size:17px;letter-spacing:.08em}',
     P + ' .ta-cn em{font-style:normal;font-size:11px;padding:1px 8px;border-radius:999px;background:rgba(255,255,255,.18)}', P + ' .ta-cn em.rv{background:rgba(255,226,170,.25);color:#FFE9C2}',
@@ -20757,7 +21132,7 @@
     P + ' .ta-bub-c{flex:none;width:40px}', P + ' .ta-bub-t{min-width:0;display:flex;flex-direction:column;gap:1px}',
     P + ' .ta-bub-t small{font-size:9.5px;letter-spacing:.14em;color:#D2B274}', P + ' .ta-bub-t b{font-size:12.5px;color:#F3E7C8}',
     P + ' .ta-bub-t span{font-size:11px;line-height:1.45;color:#C9BFD9;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}',
-    '@media (prefers-reduced-motion: reduce){' + P + ' .ta-flip,' + P + ' .ta-slot,' + P + ' .ta-big,' + P + ' .ta-art{transition:none;animation:none}}'
+    '@media (prefers-reduced-motion: reduce){' + P + ' .ta-flip,' + P + ' .ta-slot,' + P + ' .ta-big,' + P + ' .ta-art,' + P + ' .ta-lighting .ta-cn,' + P + ' .ta-lighting .ta-kw,' + P + ' .ta-lighting .ta-wait{transition:none;animation:none}}'
   );
   // <<< fragment:tarot
 
@@ -34515,9 +34890,24 @@
       return typeof t === 'string' && t.trim() ? t : raw;
     } catch (e) { return raw; }
   }
+  // 楼的开头是没有标签的思维链（预设把 <thinking> 写丢了，又没有 <content> 包正文）：手机读正文时不带。只看开头那一截，词也只认写故事的人才说的，拿不准就原样留着
+  var STORY_META = /剧情时间|感知范围|认知(?:边界|屏障|范围)|(?:防|避免|规避)全知|信息差|不可知|本轮|人设|OOC|叙事|文风|八股|扁平化|对白|主线层面|语气(?:应|要|需)|(?:情感|关系)(?:阶段|基调)|结尾(?:保持|留)|字数|\{\{user\}\}/gi;
+  function storyMeta(l, min) { var a = {}, n = 0; (String(l).match(STORY_META) || []).forEach(function (w) { if (!a[w]) { a[w] = 1; n++; } }); return n >= min; }
+  function storyLead(t) {
+    var L = t.replace(COT_OPEN, '').split('\n'), i = 0, last = -1, end; while (i < L.length && !L[i].trim()) i++;
+    var from = i, some = L.slice(from).filter(function (l) { return l.trim(); }); if (!some.length) return t;
+    if (cotHead(some[0]) && looksCot(some)) {
+      for (i = from; i < L.length; i++) if (cotHead(L[i])) last = i;
+      for (end = last + 1; end < L.length && L[end].trim() && !/^\s*:::/.test(L[end]); end++);
+    } else if (some[0].length >= 45 && storyMeta(some[0], 2)) {
+      for (i = from; i < L.length && !/^\s*:::/.test(L[i]); i++) { if (!L[i].trim()) continue; if (storyMeta(L[i], L[i].length >= 45 ? 1 : 2)) last = i; else if (i - last > 3) break; }
+      end = last + 1;
+    } else return t;
+    var rest = L.slice(end).join('\n'); return rest.trim() ? rest : t;
+  }
   function storyClean(raw) {
     var t = String(raw || '').replace(/<!--\s*qrf-world-simulation-projection:v([12]):start\s*-->[\s\S]*?(?:<!--\s*qrf-world-simulation-projection:v\1:end\s*-->|$)/gi, ' ');
-    t = bodyOf(planTail(storyDrop(STORY_NOISE_RE, t)));
+    t = storyLead(bodyOf(planTail(storyDrop(STORY_NOISE_RE, t))));
     t = storyDrop(SKIP_RE, t).replace(FLOOR_NO_RE, ' ');
     return t.replace(STORY_DETAILS_RE, function (a, head, inner) { var h = storyTags(head); return STORY_SUM_HEAD.test(h) || STORY_COT_HEAD.test(h) ? ' ' : a; })
       .replace(STORY_TAG_RE, function (a) { return BODY_CLOSE_RE.test(a.slice(1)) ? a : ' '; })
@@ -40204,7 +40594,7 @@
       permOf: permOf, permOn: permOn, permSet: permSet, permStoryText: permStoryText, permRows: permRows, permRound: permRound,   // 12-10 开放权限
       avdFor: avdFor, avdPick: avdPick, avdHint: avdHint, avdLoad: avdLoad, avdState: function () { return { st: _avd.st, n: _avd.list ? _avd.list.length : 0, host: _avd.host, img: JSON.parse(JSON.stringify(_avd.img)) }; },
       // 12-03 别的预设（预设分析）：围栏位置、围栏还在不在、回话拆包、拒绝后用预设再问
-      fenceInsert: fenceInsert, fenceCheck: fenceCheck, fenceRecs: function () { return JSON.parse(JSON.stringify(_fenceRecs)); }, unwrapPreset: unwrapPreset, bodyOf: bodyOf, cotCut: cotCut, cotSkip: cotSkip, stampCut: stampCut,
+      fenceInsert: fenceInsert, fenceCheck: fenceCheck, fenceRecs: function () { return JSON.parse(JSON.stringify(_fenceRecs)); }, unwrapPreset: unwrapPreset, bodyOf: bodyOf, cotCut: cotCut, cotSkip: cotSkip, phoneTagged: phoneTagged, stampCut: stampCut,
       toolArgText: toolArgText, looksRefused: looksRefused, presetParts: presetParts, presetInfo: presetInfo, genPath: function () { return { last: _lastPath, won: JSON.parse(JSON.stringify(_presetWon)), defs: _foreignDefs.map(toolName) }; },
       genPathReset: function () { _lastPath = ''; _lastPresetName = ''; _presetWon = { main: 0, indep: 0 }; _foreignDefs = []; }, rptApps: rptApps,
       // 1.10.0：小黑板（§8k）/ 每个 app 的一两句 / 最新一楼
