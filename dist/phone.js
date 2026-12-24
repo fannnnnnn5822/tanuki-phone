@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.37.0';
+  var VERSION = '1.38.0';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -2819,6 +2819,8 @@
   //   [代号, 名字, 画师, 色块（设置里那颗小圆点）, 图]
   function wpSvg(s) { return 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%">' + s + '</svg>').replace(/[()']/g, function (c) { return '%' + c.charCodeAt(0).toString(16).toUpperCase(); }); }
   var WALL_PRESETS = [
+    // 12-24 jackkang 老师投稿（圣诞珐琅徽章铺）：画的那张在仓库 skins/；下不来就用老师另给的矢量菱格（第六格）
+    ['xmas_enamel', '圣诞珐琅徽章铺', 'jackkang', '#184f3d', skinImg('xmas_enamel/wall.webp'), wpSvg('<defs><radialGradient id="bg" cx="50%" cy="22%" r="85%"><stop offset="0%" stop-color="#1E5D47"/><stop offset="55%" stop-color="#144434"/><stop offset="100%" stop-color="#0C2C21"/></radialGradient><pattern id="foil" width="48" height="48" patternUnits="userSpaceOnUse"><path d="M24 0 L48 24 L24 48 L0 24 Z" fill="none" stroke="#E8C168" stroke-opacity=".14" stroke-width=".9"/><path d="M24 19 L25.5 22.5 L29 24 L25.5 25.5 L24 29 L22.5 25.5 L19 24 L22.5 22.5 Z" fill="#F2D182" fill-opacity=".22"/><circle cx="0" cy="0" r="1.4" fill="#C83846" fill-opacity=".28"/><circle cx="48" cy="0" r="1.4" fill="#C83846" fill-opacity=".28"/><circle cx="0" cy="48" r="1.4" fill="#C83846" fill-opacity=".28"/><circle cx="48" cy="48" r="1.4" fill="#C83846" fill-opacity=".28"/></pattern></defs><rect width="100%" height="100%" fill="url(#bg)"/><rect width="100%" height="100%" fill="url(#foil)"/>')],
     ['olive_lcd', '橄榄绿短信', '张伟', '#adb978', wpSvg('<defs><pattern id="g" width="3" height="3" patternUnits="userSpaceOnUse"><rect width="3" height="3" fill="#adb978"/>' +
       '<rect width="3" height="1" fill="#303a17" fill-opacity=".043"/><rect width="1" height="3" fill="#303a17" fill-opacity=".043"/></pattern></defs><rect width="100%" height="100%" fill="url(#g)"/>')]   // 屏幕 #ADB978 + #303A17 约 4% 的细格纹（和外壳的屏幕一样）
   ];
@@ -2885,6 +2887,7 @@
   //   12-09 老师的第二份投稿「蒋默_好大鱼」（impasto_calico，两款聊天气泡 + 外壳）也用这一个
   var FOX_BY = 'jackkang';
   var FLOOR_SKINS = [
+    ['xmas_enamel', '圣诞珐琅徽章铺', 12, FOX_BY + ' 画的珍珠白配香槟玫瑰：对方的名字旁边趴着圣诞小狸猫，你的贴一截红金条纹胶带；群里五个人各一枚圣诞小徽章', '新款'],   // 12-24 jackkang 老师投稿（图标、聊天气泡、外壳、壁纸是一套）
     ['sketch', '黑白猫手绘', 12, '奶油纸、深棕墨线，每个气泡歪一点点；照着张伟老师那张房客卡的冰箱状态栏画的，字体也是那块冰箱的', ''],
     ['puppy', '蜡笔小狗', 12, '张伟老师画的黑白蜡笔小狗：TA 的第一条上趴一只小狗，你的贴一截爪印胶带；群里每个人右边一样小花样', '新款'],
     ['olive_lcd', '橄榄绿短信', 12, '把狸猫机换成橄榄绿单色液晶屏，就像在老按键机上收一条短信。', '新款'],   // 12-08 张伟老师投稿；整块是一小片液晶屏，TA 的带像素描边
@@ -2904,6 +2907,7 @@
   // 手机外壳（12-07）：[代号, 名字, 价钱, 一句话, 标签]；'' = 核桃木（原来那个，免费，不在表里）。挂在手机最外层：class tk-shell-<代号>（样子在 APP_CSS，跟 PUP_* 那几张图放在一起）
   //   谁拥有：tanuki_phone_skins.shells（全局，跨卡）；用哪套：这张卡的设置 shell（叠层，作者写进卡里的这张卡上不用买）；画师自己的卡上默认穿他那套（creatorShell）
   var SHELL_SKINS = [
+    ['xmas_enamel', '圣诞珐琅徽章铺', 10, FOX_BY + ' 画的松柏绿烤漆手机壳，一圈鎏金包边，顶上坐着戴圣诞帽的小狸猫；和「圣诞珐琅徽章铺」气泡是一套', '新款'],   // 12-24 jackkang 老师投稿（样子在 XE 后面）
     ['puppy', '蜡笔小狗', 10, '张伟老师画的黑白蜡笔手机壳，顶上趴着一只小狗；和「蜡笔小狗」气泡是一套', '新款'],
     ['olive_lcd', '橄榄绿短信', 10, '把狸猫机换成橄榄绿单色液晶屏，就像在老按键机上收一条短信。', '新款'],   // 12-08 张伟老师投稿：壳还是核桃木，只把屏幕换成液晶（样子在 OLV_* 后面）
     ['foxtail_ribbon', '蓝裙绒草', 10, FOX_BY + ' 画的雾霾蓝手机壳，一圈白色缝线，顶上探出举着狗尾巴草的小人；和「蓝裙绒草」气泡是一套', '新款'],   // 12-08 jackkang 老师投稿：九宫格手机壳 + 顶上的小人（样子在 FOX_* 后面）
@@ -3693,7 +3697,7 @@
   // 壁纸：贴了链接用链接（挂了退回封面）；没贴 / 选了封面 = 这张卡的封面；都没有 = 屏幕自带的渐变
   function wallSources() {
     var w = authorCfg().wall, out = [], cv = safeUrl(coverPath()), wp = wallPreset(w);
-    if (wp) out.push(WALL_BY[wp][4]);                            // 自带的壁纸（12-08）：现画的图，不经过链接清洗（里面没有引号和括号）
+    if (wp) out.push.apply(out, WALL_BY[wp].slice(4));                            // 自带的壁纸（12-08）：现画的图，不经过链接清洗（里面没有引号和括号）
     else if (w && w !== 'cover') { var u = catUrl(w); if (u) out.push(u); }
     if (cv && out.indexOf(cv) === -1) out.push(cv);
     return out;
@@ -3846,6 +3850,7 @@
   var ICON_PACKS = [{ id: 'heibaimao', name: '黑白猫', by: '张伟', n: 20, say: '手绘的黑白小猫，趴在每一个 app 上', floor: 'puppy', shell: 'puppy' },   // 12-07 Fan：老师的卡默认穿小狗壳、正文气泡换成蜡笔小狗（原来是 sketch），图标和聊天气泡不变
     { id: 'puppy', name: '黑白蜡笔小狗', by: '张伟', n: 24, say: '蜡笔画的垂耳小狗，抱着每一个 app' },
     { id: 'olive_lcd', name: '橄榄绿短信', by: '张伟', n: 24, say: '把狸猫机换成橄榄绿单色液晶屏，就像在老按键机上收一条短信。' },   // 12-08 也只在商城里卖（creatorPack 认画师的第一套，老师的卡照旧黑白猫）
+    { id: 'xmas_enamel', name: '圣诞珐琅徽章铺', by: 'jackkang', n: 30, say: '鎏金凸边的圣诞珐琅徽章，30 个 app 一个不少', season: 1 },   // 12-24 投稿。season：过节的款，画师自己的卡上也不自动换上（creatorPack）
     { id: 'pixel_pudding', name: '像素布丁铺', by: '张伟&苹果', n: 18, say: '用八种柔粉色，把手机里的小日常画成一格格甜点。' },   // 12-10 投稿，只在商城里卖
     { id: 'otter', name: '像素水獭', by: 'wzqyyy', n: 24, say: '24个app全都画啦！圆墩墩小白水獭领衔，低饱和多巴胺色像素图标' },
     { id: 'berry_milk', name: '草莓牛奶布丁', by: '张伟&苹果', n: 18, say: '把草莓甜品画进一页食谱，奶粉色块配上细细的手绘线。' }];   // 只在商城里卖；bubble（画师卡上聊天气泡默认穿哪套）这一项现在没有包在用，机制留着   // floor：这位画师自己的卡上，正文里的气泡用哪套样子（12-04）   // index.json 拿不到时也认得的几套
@@ -3948,7 +3953,7 @@
   function creatorPack() {
     try {
       var cd = getCharData('current'), who = String((cd && (cd.creator || (cd.data && cd.data.creator))) || '').trim(); if (!who) return '';
-      var mine = iconPackList().filter(function (x) { return x && String(x.by || '').trim() === who; }), pk = mine[0];   // 画了好几套：认第一套（12-07 Fan：张伟老师的卡上只换外壳和正文气泡，「其他的他的卡不要改」，图标照旧黑白猫）
+      var mine = iconPackList().filter(function (x) { return x && String(x.by || '').trim() === who && !(ICON_PACKS.filter(function (y) { return y.id === x.id; })[0] || {}).season; }), pk = mine[0];   // 画了好几套：认第一套（12-07 Fan：张伟老师的卡上只换外壳和正文气泡，「其他的他的卡不要改」，图标照旧黑白猫）
       return pk ? icpId(pk.id) : '';
     } catch (e) { return ''; }
   }
@@ -4093,6 +4098,21 @@
     groups: ['#FBE3EB', '#F4E6D8', '#E2ECE3', '#EDE3F4', '#E0EBF2'],
     edge: 'border:1px solid #A67981;border-radius:15px 15px 12px 12px;box-shadow:0 1px 0 #D0ADB0;',
     image: 'url("' + skinImg('berry_milk/milk-flan.svg') + '")', width: 28, height: 18 };
+  // 圣诞珐琅徽章铺（12-24 jackkang 老师投稿）：松柏绿鎏金外壳，切法和蓝裙绒草一样（外框 384 切 156 画成 52px，气泡框 192 切 66 画成 22px，底纹 96 画成 32px）。
+  //   图在仓库 skins/xmas_enamel/：框、底纹、尾巴无损 webp，小狸猫 / 蝴蝶结 / 胶带 / 徽章 quality 90
+  function XE(f) { return 'url("' + skinImg('xmas_enamel/' + f + '.webp') + '")'; }
+  APP_CSS.push(
+    '@keyframes ' + NS + '-xeNod{0%,100%{transform:translateY(0) rotate(0)}50%{transform:translateY(-2px) rotate(1.4deg)}}',
+    P + '.tk-shell-xmas_enamel{border:3px solid transparent;padding:10px;border-radius:44px;background:transparent;border-image:' + XE('frame-phone') + ' 156/52px round;box-shadow:0 14px 30px rgba(16,52,38,.34)}',
+    P + '.tk-shell-xmas_enamel::before{content:"";position:absolute;pointer-events:none;z-index:3;width:64px;height:40px;top:-29px;right:34px;left:auto;bottom:auto;border:0;border-radius:0;box-shadow:none;opacity:1;' +
+      'background:' + XE('phone-deco') + ' center bottom/contain no-repeat;animation:' + NS + '-xeNod 2.4s ease-in-out 2}',
+    P + '.tk-shell-xmas_enamel::after{display:none}',
+    P + '.tk-shell-xmas_enamel .tk-screen{border-radius:33px;box-shadow:inset 0 0 0 2px #e8c168}',
+    P + '.tk-shell-xmas_enamel .tk-notch{background:#11382b;box-shadow:0 0 0 2px #e8c168,inset 0 1px 0 rgba(250,232,174,.4)}',
+    P + '.tk-shell-xmas_enamel.narrow{padding:6px;border-width:0;border-image:none;border-radius:30px;background:#184f3d;box-shadow:none}',   // 手机上铺满：圆角和别的壳一样（老师写的直角）
+    P + '.tk-shell-xmas_enamel.narrow::before{display:none}',
+    '@media (prefers-reduced-motion:reduce){' + P + ' .tk-skz .tk-msg .tk-bub.tk-sk-xmas_enamel.tk-sk-xmas_enamel::before,' + P + '.tk-shell-xmas_enamel::before{animation:none}}'
+  );
   var OT_FRAME = 'url("' + skinImg('otter/frame.png') + '")';
   var OT_TAIL_ME = 'url("' + skinImg('otter/tail-me.png') + '")';
   var OT_PAWS = 'url("' + skinImg('otter/deco-paws.png') + '")';
@@ -14287,6 +14307,7 @@
     ['comic', '漫画对白', 9, '粗黑描边加一道硬阴影，带小尾巴；和正文气泡的「漫画对白」是一套', '新款'],
     ['puppy', '蜡笔小狗', 12, '张伟老师画的黑白蜡笔小狗，趴在气泡上探头；和正文气泡的「蜡笔小狗」是一套', '新款'],
     ['olive_lcd', '橄榄绿短信', 12, '把狸猫机换成橄榄绿单色液晶屏，就像在老按键机上收一条短信。', '新款'],   // 12-08 张伟老师投稿（和正文气泡、外壳、图标、壁纸是一套，「套装」页签一键全换）   // 12-07 张伟老师投稿；老师自己的卡上默认穿（宿主 creatorBubbleOn）   // 12-05 Fan：「我们不是有个漫画气泡正文的美化吗，也做一套手机app 漫画气泡放在商城」
+    ['xmas_enamel', '圣诞珐琅徽章铺', 12, FOX_BY + ' 画的红金圣诞气泡：对方那边趴着圣诞小狸猫，你这边系着金铃冬青蝴蝶结；和正文气泡的「圣诞珐琅徽章铺」是一套', '新款'],   // 12-24 jackkang 老师投稿（图标、正文气泡、外壳、壁纸是一套）
     ['foxtail_ribbon', '蓝裙绒草', 12, FOX_BY + ' 画的奶油黄配雾霾蓝格子，金发小人举着狗尾巴草探头；和正文气泡的「蓝裙绒草」是一套', '新款'],   // 12-08 jackkang 老师投稿（和正文气泡、外壳是一套，「套装」页签一键全换）
     ['impasto_calico', '蒋默_好大鱼', 12, FOX_BY + ' 画的厚涂油画三花：TA 那边趴着戴蓝项圈小金铃的那只，你这边探出琥珀眼那只', '新款'],   // 12-09 jackkang 老师投稿（和正文气泡、外壳是一套，「套装」页签一键全换）
     ['impasto_calico_sw', '蒋默_好大鱼·互换版', 12, FOX_BY + ' 画的同一对三花换个边：TA 那边是琥珀眼那只，你这边是戴蓝项圈小金铃那只', '新款'],   // 12-09 同一份投稿的互换版
@@ -14628,6 +14649,7 @@
   //   「换上」就是把这几样分别写进这张卡的设置（iconPack / bubble 的 mine 和 all / floorSkin / shell / wall），和一件一件换一样——
   //   之后哪一样都能单独换掉，套装不锁什么。以后有成套的投稿，这里加一行就行。
   var BUNDLES = [
+    { id: 'xmas_enamel', name: '圣诞珐琅徽章铺', by: FOX_BY, tag: '新款', say: '圣诞珐琅徽章的图标、聊天气泡、正文气泡和松柏绿鎏金手机壳，再配一张圣诞壁纸，一次换上', icons: 'xmas_enamel', bubble: 'xmas_enamel', floor: 'xmas_enamel', shell: 'xmas_enamel', wall: 'xmas_enamel', price: 36 },   // 12-24 jackkang 老师投稿；单买 42
     { id: 'olive_lcd', name: '橄榄绿短信', by: '张伟', tag: '新款', say: '把狸猫机换成橄榄绿单色液晶屏，就像在老按键机上收一条短信。', icons: 'olive_lcd', bubble: 'olive_lcd', floor: 'olive_lcd', shell: 'olive_lcd', wall: 'olive_lcd', price: 36 },
     { id: 'puppy', name: '蜡笔小狗', by: '张伟', tag: '新款', say: '黑白蜡笔小狗的图标、聊天气泡、正文气泡和手机壳，一次换上', icons: 'puppy', bubble: 'puppy', floor: 'puppy', shell: 'puppy', price: 36 },
     { id: 'foxtail_ribbon', name: '蓝裙绒草', by: FOX_BY, tag: '新款', say: '奶油黄和雾霾蓝格子的手绘一套：聊天气泡、正文气泡和手机壳，一次换上', bubble: 'foxtail_ribbon', floor: 'foxtail_ribbon', shell: 'foxtail_ribbon', price: 29 },   // 12-08 jackkang 老师投稿；单买 34
@@ -14980,6 +15002,27 @@
     P + ' .tk-skbdl-parts em{font-style:normal;margin-left:4px;opacity:.85}',
     P + ' .tk-skprice s{margin-left:5px;font-weight:400;font-size:10.5px;color:#b9a7b5}'
   );
+  // 圣诞珐琅徽章铺（12-24 jackkang 老师投稿，照老师的 xmas_enamel.css；图在宿主 XE）：你=香槟玫瑰，右上一枚金铃冬青蝴蝶结；对方=珍珠象牙，左上趴着圣诞小狸猫。
+  //   和蓝裙绒草一样：小狸猫和蝴蝶结只挂在一串连发的第一条上，字号不写
+  APP_CSS.push.apply(APP_CSS, (function () {
+    var K = '.tk-sk-xmas_enamel.tk-sk-xmas_enamel', B = P + ' .tk-skz .tk-msg .tk-bub' + K, T = P + ' .tk-skz .tk-msg .tk-bub.them' + K, me = P + ' .tk-skz .tk-msg.me+.tk-msg.me .tk-bub' + K, th = P + ' .tk-skz .tk-msg:not(.me)+.tk-msg:not(.me) .tk-bub' + K;
+    return [
+      B + '{background:' + XE('tile-me') + ' 0 0/32px 32px repeat,#fbeae6;background-clip:padding-box;color:#2d1418;padding:8px 13px;border-radius:17px;border:2.5px solid transparent;border-image:' + XE('frame-me') + ' 66/22px round;box-shadow:0 2px 8px rgba(45,20,24,.12);margin:28px 0 13px}',
+      B + '::before{content:"";opacity:1;z-index:2;width:54px;height:30px;top:-25px;right:2px;left:auto;bottom:auto;background:' + XE('deco-me') + ' center bottom/contain no-repeat;animation:' + NS + '-xeNod 2.2s ease-in-out 2}',
+      B + '::after{content:"";opacity:1;z-index:1;width:16px;height:14px;right:12px;left:auto;top:auto;bottom:-11.5px;background:' + XE('tail-me') + ' center top/contain no-repeat}',
+      T + '{background:' + XE('tile-them') + ' 0 0/32px 32px repeat,#fffbf2;background-clip:padding-box;color:#1b2e26;border-image:' + XE('frame-them') + ' 66/22px round;margin:30px 0 13px}',
+      T + '::before{content:"";opacity:1;z-index:2;width:52px;height:32px;top:-27px;right:auto;left:2px;bottom:auto;background:' + XE('deco-paw') + ' center bottom/contain no-repeat;animation:none}',
+      T + '::after{content:"";opacity:1;z-index:1;width:16px;height:14px;right:auto;left:12px;top:auto;bottom:-11.5px;background:' + XE('tail-them') + ' center top/contain no-repeat}',
+      me + ',' + th + '{margin-top:0}', me + '::before,' + th + '::before{content:none}',
+      P + '.tk-wa .tk-cs .tk-chat .tk-mb:has(>.tk-bub.tk-sk-xmas_enamel) .tk-mt{bottom:18px}',   // WhatsApp 的时间往上挪回气泡里
+      // 这张壁纸是深绿的：群里的名字和时间一样垫一块浅色底牌（微信灰字、LINE 深蓝字直接压上去看不清）；夜间模式有自己的字色，不垫
+      P + ':not(.tk-night):has(.tk-wall[data-own*="xmas_enamel"]) .tk-cs .tk-chat .tk-sn{width:fit-content;max-width:100%;box-sizing:border-box;padding:1px 7px;border-radius:6px;background:rgba(255,251,242,.9)}',
+      P + '.tk-wx:not(.tk-night):has(.tk-wall[data-own*="xmas_enamel"]) .tk-cs .tk-chat .tk-sn.tk-sn,' + P + '.tk-ln:not(.tk-night):has(.tk-wall[data-own*="xmas_enamel"]) .tk-cs .tk-chat .tk-sn.tk-sn{color:#3f4b45!important}',
+      P + ' .tk-shprev.sh-xmas_enamel{background:transparent;border:1.5px solid transparent;border-image:' + XE('frame-phone') + ' 156/20px round;border-radius:18px;padding:4.5px;box-shadow:0 8px 14px -6px rgba(16,52,38,.4)}',
+      P + ' .tk-shprev.sh-xmas_enamel .tk-shprev-s{border-radius:13px;box-shadow:inset 0 0 0 1px #e8c168}',
+      P + ' .tk-shprev.sh-xmas_enamel::before{content:"";position:absolute;right:10px;top:-14.5px;width:28.4px;height:17.7px;pointer-events:none;background:' + XE('phone-deco') + ' center bottom/contain no-repeat}'
+    ];
+  })());
   // 蒋默_好大鱼（12-09 jackkang 老师投稿，照老师的 impasto_calico.css；图在宿主 ICA_*）：蜂蜜色手绘画框（九宫格，切 66 画成 22px）+ 32px 画布底纹；
   //   你=暖杏色画布，右上探出一只猫（晃两下就停）、右下尾巴；TA=暖白画布，左上趴一只猫、左下尾巴。两款只差猫在哪边：me 你那边的、them TA 那边的。
   //   和蓝裙绒草一样，猫只挂在一串连发的第一条上（前一行是同一边的就不画、上边距收掉，尾巴照旧）；字号不写（聊天页本来就是 13.5，商城小预览照别的款缩小）
@@ -37831,6 +37874,36 @@
     /* 蓝裙绒草（12-08 jackkang 老师投稿，照老师的 foxtail_ribbon.css）：手绘九宫格框（FOX_FRAME_*）+ 32px 底纹；TA=雾霾蓝格子，第一条的名字左边趴着金发小人、左下一截尾巴；
        你=奶油黄，第一条右上贴一截蓝格子蝴蝶结胶带、右下尾巴（接着说的那几条是素的）；群里五个人五种底色（第 2 个人是奶油黄框），每人第一条右端一枚小徽章，第 2–5 个人不带尾巴。
        气泡、名字条、分割线、系统小字、折叠条都自己带底色，酒馆黑白主题都看得清 */
+    // 圣诞珐琅徽章铺（12-24 jackkang 老师投稿，照老师的 xmas_enamel.css；图是宿主的 XE）
+    '.tk-fl-xmas_enamel{--fink:#1b2e26;--ffaint:#5a5046;--fpaper:#fffbf2;--frose:#fbeae6;--frose-ink:#2d1418;--fline:#b8882c;--fsky:#184f3d;--ft1:#fffbf2;--ft2:#fbeae6;--ft3:#ebf5f0;--ft4:#fbf2dd;--ft5:#eef0f9;color:#1b2e26}',
+    '.tk-fl-xmas_enamel .bb,.tk-fl-xmas_enamel .br.me .bb{position:relative;line-height:1.5;color:#1b2e26;padding:8px 14px;border:2.5px solid transparent;border-radius:17px;background-clip:padding-box;box-shadow:0 2px 8px rgba(24,52,40,.1)}',
+    '.tk-fl-xmas_enamel .bb{background:' + XE('tile-them') + ' 0 0/32px 32px repeat,var(--fpaper);background-clip:padding-box;border-image:' + XE('frame-them') + ' 66/22px round}',
+    '.tk-fl-xmas_enamel .br.me .bb{background:' + XE('tile-me') + ' 0 0/32px 32px repeat,var(--frose);background-clip:padding-box;color:#2d1418;border-image:' + XE('frame-me') + ' 66/22px round}',
+    '.tk-fl-xmas_enamel .av,.tk-fl-xmas_enamel .br.me .av{border:2px solid #c69638;border-radius:50%;background-color:#fffbf2;color:#1b2e26}',
+    '.tk-fl-xmas_enamel .bn{position:relative;z-index:2;display:inline-flex;align-items:flex-end;min-height:24px;margin:0 4px 2px;padding:2px 10px 2px 44px;border-radius:99px;background:#fffbf2;border:1.5px solid #c69638;color:#1b2e26;font-size:11.5px;line-height:1.3}',
+    '.tk-fl-xmas_enamel .bn::before{content:"";position:absolute;left:3px;bottom:-3px;z-index:2;width:40px;height:25px;pointer-events:none;background:' + XE('deco-paw') + ' center bottom/contain no-repeat}',
+    '.tk-fl-xmas_enamel .br:not(.me):not(.cont){margin:8px 0 12px}',
+    '.tk-fl-xmas_enamel .br:not(.me):not(.cont) .bb::before{content:"";position:absolute;left:12px;bottom:-11.5px;z-index:1;width:16px;height:14px;pointer-events:none;background:' + XE('tail-them') + ' center top/contain no-repeat}',
+    '.tk-fl-xmas_enamel .br.me:not(.cont){margin:18px 0 12px}',
+    '.tk-fl-xmas_enamel .br.me:not(.cont) .bb::before{content:"";position:absolute;top:-11px;right:12px;z-index:3;width:44px;height:17px;transform:rotate(9deg);pointer-events:none;background:' + XE('tape') + ' center/contain no-repeat}',
+    '.tk-fl-xmas_enamel .br.me:not(.cont) .bb::after{content:"";position:absolute;right:12px;bottom:-11.5px;z-index:1;width:16px;height:14px;pointer-events:none;background:' + XE('tail-me') + ' center top/contain no-repeat}',
+    '.tk-fl-xmas_enamel .br[data-tt="1"] .bb{background:var(--ft1);background-clip:padding-box}',
+    '.tk-fl-xmas_enamel .br[data-tt="2"] .bb{background:var(--ft2);background-clip:padding-box;color:#2d1418;border-image:' + XE('frame-me') + ' 66/22px round}',
+    '.tk-fl-xmas_enamel .br[data-tt="3"] .bb{background:var(--ft3);background-clip:padding-box}',
+    '.tk-fl-xmas_enamel .br[data-tt="4"] .bb{background:var(--ft4);background-clip:padding-box;border-image:' + XE('frame-me') + ' 66/22px round}',
+    '.tk-fl-xmas_enamel .br[data-tt="5"] .bb{background:var(--ft5);background-clip:padding-box}',
+    '.tk-fl-xmas_enamel .br[data-tt="2"]:not(.cont) .bb::before,.tk-fl-xmas_enamel .br[data-tt="3"]:not(.cont) .bb::before,.tk-fl-xmas_enamel .br[data-tt="4"]:not(.cont) .bb::before,.tk-fl-xmas_enamel .br[data-tt="5"]:not(.cont) .bb::before{content:none}',
+    '.tk-fl-xmas_enamel .br[data-tt]:not([data-tt="0"]):not(.cont) .bb{padding-right:34px}',
+    '.tk-fl-xmas_enamel .br[data-tt]:not([data-tt="0"]):not(.cont) .bb::after{content:"";position:absolute;right:8px;top:50%;z-index:2;width:18px;height:18px;margin-top:-9px;pointer-events:none;background-position:center;background-size:contain;background-repeat:no-repeat}',
+    '.tk-fl-xmas_enamel .br[data-tt="1"]:not(.cont) .bb::after{background-image:' + XE('mark-1') + '}',
+    '.tk-fl-xmas_enamel .br[data-tt="2"]:not(.cont) .bb::after{background-image:' + XE('mark-2') + '}',
+    '.tk-fl-xmas_enamel .br[data-tt="3"]:not(.cont) .bb::after{background-image:' + XE('mark-3') + '}',
+    '.tk-fl-xmas_enamel .br[data-tt="4"]:not(.cont) .bb::after{background-image:' + XE('mark-4') + '}',
+    '.tk-fl-xmas_enamel .br[data-tt="5"]:not(.cont) .bb::after{background-image:' + XE('mark-5') + '}',
+    '.tk-fl-xmas_enamel .bd{color:#fffbf2;font-size:11.5px;letter-spacing:.5px;background:#184f3d;border:1.5px solid #d4a446;border-radius:99px;padding:2px 12px}',
+    '.tk-fl-xmas_enamel .bd::before,.tk-fl-xmas_enamel .bd::after{height:0;background:none;border-top:1.5px dashed #c69638}',
+    '.tk-fl-xmas_enamel .bs{color:#2d1418;background:#fbeae6;border:1px solid #c69638;border-radius:99px;padding:2px 10px}',
+    '.tk-bubs-fold.tk-fl-xmas_enamel>summary{border:2px solid #c69638;border-radius:16px;padding:6px 14px;color:#1b2e26;background:' + XE('tile-them') + ' 0 0/32px 32px repeat,#fffbf2}',
     '.tk-fl-foxtail_ribbon{--fink:#4d3d39;--ffaint:#6f5a54;--fpaper:#f2f7fe;--frose:#fff9e7;--frose-ink:#4d3d39;--fline:#4d3d39;--fsky:#5a7099;--ft1:#edf4fd;--ft2:#fff8e3;--ft3:#f3eefc;--ft4:#fdeff0;--ft5:#f4faf6;color:#4d3d39}',
     '.tk-fl-foxtail_ribbon .bb,.tk-fl-foxtail_ribbon .br.me .bb{position:relative;line-height:1.5;color:#4d3d39;padding:8px 14px;border:2.5px solid transparent;border-radius:18px;background-clip:padding-box;box-shadow:0 2px 6px rgba(77,61,57,.08)}',
     '.tk-fl-foxtail_ribbon .bb{background:' + FOX_TILE_THEM + ' 0 0/32px 32px repeat,var(--fpaper);background-clip:padding-box;border-image:' + FOX_FRAME_THEM + ' 66/22px round}',
