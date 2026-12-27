@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.39.2';
+  var VERSION = '1.39.3';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -1615,8 +1615,36 @@
       else if (!genHookArm.on && typeof eventOn === 'function') { eventOn(ev, genHook); genHookArm.on = true; }
     } catch (e) {}
   }
+  // ─── 别的插件别把手机的请求当成「玩家发了正文」（1.39.3；玩家报「本轮向量召回尚未完成」）───
+  //   酒馆助手的 generateRaw 会先喊一声 GENERATION_AFTER_COMMANDS('normal', {}, false)，和玩家发正文分不出来。「数据库」插件开着混合算法召回时，
+  //   只要输入框里有没发的字、或者最后一楼是玩家的，就开始等「玩家那条消息」；手机的请求没有那条消息，到 GENERATE_AFTER_DATA 就被它停掉。
+  //   ① 喊的那一声补上酒馆本来就有的 automatic_trigger（不是玩家点的发送），它就不为手机排队，也不会挡住玩家下一次发正文；
+  //   ② 玩家的正文正在召回时手机也在找 AI：贴上它给别的脚本留的放行标记（1.3.8 起，不进请求体），不停手机的，也不动正文那一次
+  //   只认手机自己的：酒馆发正文的那一声带着一串字段，酒馆助手替脚本喊的是空的 {}；一个手机请求只补一次
+  function genCmdHook(type, params, dry) {
+    try {
+      if (dry || type !== 'normal' || !params || typeof params !== 'object' || Object.keys(params).length) return;
+      for (var i = 0; i < _genPend.length; i++) if (!_genPend[i].cmd) { _genPend[i].cmd = true; params.automatic_trigger = true; return; }
+    } catch (e) {}
+  }
+  function genDataHook(data, dry) {
+    try {
+      if (dry || !_genPend.length || !data || !Array.isArray(data.prompt)) return;
+      var all = data.prompt.map(msgText).join('\n');
+      if (GEN_MARKS.some(function (k) { return all.indexOf(k) !== -1; })) Object.defineProperty(data, '_acu_bypass_vector_wait_gate', { value: true, configurable: true });
+    } catch (e) {}
+  }
+  function genGateArm() {
+    var te = (typeof tavern_events !== 'undefined' && tavern_events) || {}, first = typeof eventMakeFirst === 'function' ? eventMakeFirst : null;
+    [[te.GENERATION_AFTER_COMMANDS || 'GENERATION_AFTER_COMMANDS', genCmdHook], [te.GENERATE_AFTER_DATA || 'generate_after_data', genDataHook]].forEach(function (x) {
+      try { if (first) first(x[0], x[1]); else if (!genGateArm.on && typeof eventOn === 'function') eventOn(x[0], x[1]); } catch (e) {}
+    });
+    genGateArm.on = true;
+  }
+  // 出的错是记忆插件拦的，不是接口的事
+  function looksPluginStop(e) { return /(?:向量|纪要|算法)召回/.test(String((e && e.message) || e || '')); }
   function genWatchStart(mark, stream, tool, keep) {
-    genHookArm();
+    genHookArm(); genGateArm();
     var rec = { mark: String(mark || '').replace(/^\s+/, '').slice(0, 40), seen: false, stream: null, foreign: [], ours: false, stripped: false, askStream: !!stream, askTool: !!tool, keep: !!keep };
     _genPend.push(rec); return rec;
   }
@@ -7458,11 +7486,11 @@
   // 结果卡上写什么：{ ok, head, rows: [[标签, 内容]…], tip, tipOk }
   function checkView(x) {
     var a = x.a || {}, foreign = a.foreign || [], calls = a.calls || [], conn = !x.err, got = !!x.text, inTool = a.from === 'phone_content' || a.from === 'tool';
-    var parseFail = !conn && looksParseErr(x.err);
+    var parseFail = !conn && looksParseErr(x.err), held = !conn && looksPluginStop(x.err);
     // 答非所问（12-06 玩家报论坛一直「格式不对」：检查这一问一个字剧情都没有，回来的却是接着写的剧情，检查还说一切正常）：
     //   没有「收到」、又是一大段 → 它答的是别的对话，手机的哪个功能都会「格式不对」
     var off = conn && got && !/收到/.test(x.text) && String(x.text).length > 12;
-    var head = parseFail ? '连上了，但回复没收下来' : !conn ? '没连上' : off ? '连上了，但 AI 答的不是这一问' : got ? '连上了，手机能用' : a.refused ? '连上了，但 AI 不肯回' : '连上了，但 AI 没说话';
+    var head = parseFail ? '连上了，但回复没收下来' : held ? '没发出去，被插件拦下了' : !conn ? '没连上' : off ? '连上了，但 AI 答的不是这一问' : got ? '连上了，手机能用' : a.refused ? '连上了，但 AI 不肯回' : '连上了，但 AI 没说话';
     var rows = [['线路', (x.route === 'indep' ? '手机专用 API' : '酒馆现在接的 AI') + (x.model ? ' · ' + x.model : '')]];
     rows.push(['流式', a.seen ? (a.stream ? '是' : '不是') : '看不到']);
     rows.push(['工具', !a.seen ? '看不到'
@@ -7476,7 +7504,8 @@
     rows.push(['用时', (Math.max(0, Number(x.ms) || 0) / 1000).toFixed(1) + ' 秒']);
     if (!conn) rows.push(['出错', x.err.slice(0, 200)]);
     var tip = '', tipOk = false;
-    if (!conn) tip = parseFail ? '回复被改成了流式，手机这次没收下来。手机下次会自动换成流式收；再点一次检查，还是不行就把这段复制给作者。'
+    if (held) tip = '是记忆插件（多半是「数据库」）拦下的：它还在给正文找记忆。地址、密钥和模型名不用改。等正文回完再点一次；总是这样，先把那个插件更新到最新版。';
+    else if (!conn) tip = parseFail ? '回复被改成了流式，手机这次没收下来。手机下次会自动换成流式收；再点一次检查，还是不行就把这段复制给作者。'
       : x.route === 'indep' ? '没连上手机专用 API：检查地址、密钥和模型名；把地址清空，手机就改用酒馆现在接的 AI。'
       : '没连上酒馆现在接的 AI：先在酒馆里正常发一句话试试，酒馆能回，手机才能用。';
     else if (off) tip = '检查只让 AI 回「收到」，这一问里一个字剧情都没有，回来的却是别的内容（比如接着写剧情）。说明 AI 看到的不是手机发的这一条：多半是这条线路把同一个密钥的别的对话接了进来（有的中转会这样），或者有插件改了发出去的请求。手机里每个功能都会因此「格式不对」。' +
