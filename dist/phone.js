@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.40.0';
+  var VERSION = '1.40.1';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -1193,6 +1193,7 @@
     var es = await wbEntries(); if (!es.length) return c.voice || await looseProfile(c, es);
     var own = wbOwnEntry(es, c); if (own) return whole(own.text);
     var npc = wbNpcSection(es, c); if (npc) return whole(npc);
+    var tt = c.voice ? [] : wbTitled(es, c); if (tt.length) return whole(tt[0].text);   // 通讯录里没写人设的，才拿条目名里点了名字的那一条
     return c.voice || await looseProfile(c, es);
   }
   function personNames(c) { return [c.name].concat(c.aliases || []).filter(Boolean); }
@@ -1206,6 +1207,24 @@
       if (names.some(function (x) { return n === x || n.indexOf(x + '完整人设') === 0 || n.indexOf(x + '（') === 0; }) && String(e.content || '').trim()) return { name: n, text: String(e.content || '') };
     }
     return null;
+  }
+  // 条目名里点了这个人名字的（1.40.1）：「[npc]云舒」「【人物】夏侯瑾轩」「NPC_桐生司」「11 NPC·谢书砚主任」「NPC·吴琳与吴芃」。以前只认条目名刚好是人名的，这些都没读到。
+  //   先去掉开头的编号、符号和「npc / 人物」这类字，剩下的以名字开头才算；别的联系人名字更长、正好也对上的（顾维 / 顾维钧）算那个人的；写给程序看的（林晚·变量）不算
+  var WB_TITLE_HEAD = /^(?:[\s\d.、·・:：_\-—|｜\[\]【】()（）<>《》「」『』#*✦★☆†┈═▶]|\p{Extended_Pictographic}|\uFE0F|(?:主|男|女)?npc|人物|角色|人设|档案|配角|主角|男主|女主|常开|基础信息)+/iu;
+  function wbTitled(es, c) {
+    var names = personNames(c).filter(function (n) { return n.length >= 2; }), others = [];
+    allContacts().forEach(function (x) { if (x && x.id !== c.id) others = others.concat(personNames(x)); });
+    function hit(t) {
+      return names.some(function (n) {
+        if (t.indexOf(n) !== 0 || (/[A-Za-z]$/.test(n) && /^[A-Za-z]/.test(t.slice(n.length)))) return false;
+        return !others.some(function (o) { return o.length > n.length && o.indexOf(n) === 0 && t.indexOf(o) === 0; });
+      });
+    }
+    return (es || []).filter(function (e) {
+      var t = String((e && e.name) || '').trim(); if (!t || e.enabled === false || !String(e.content || '').trim() || CARD_WB_NAME.test(t)) return false;
+      var ps = t.replace(WB_TITLE_HEAD, '').split(/\s*(?:与|和|、|&|＆|\/|，|,)\s*/);
+      return (ps[0] && ps.some(hit)) || hit(t);
+    }).map(function (e) { return { name: String(e.name), text: String(e.content) }; });
   }
   // NPC 合集（条目名以「NPC（」开头）里 [NPC·名] 那一段；只认开着的
   function wbNpcSection(es, c) {
@@ -1750,7 +1769,7 @@
     // mode：这一次怎么收（从这一页学到的开始）；resent：照旧的那一次重发（空了 / 出错）用过没有；
     // swTool / swStream：改带工具、换流式 / 非流式，各最多一次；viaPreset：被拒后用预设重发的那一次（总共最多三个请求）
     var cotRe = false;                     // 回来的全是思维链、已经换自带的说明再要过一次
-    var mode = { tool: _genMode.tool, stream: _genMode.stream }, resent = false, swTool = false, swStream = false, toolFallback = false, viaPreset = false;
+    var mode = { tool: _genMode.tool, stream: _genMode.stream }, resent = !!opt.noRe, swTool = false, swStream = false, toolFallback = false, viaPreset = false;
     var imgs = opt.images && opt.images.length ? opt.images.slice(0, 3) : null;   // 这一次给 AI 看的图（data URL）；模型 / 接口不收图就去掉再发一次
     var MAX = (opt.once ? 1 : 3) + (imgs ? 1 : 0);
     var rep = opt.report && typeof opt.report === 'object' ? opt.report : null; if (rep) { rep.attempts = []; rep.text = ''; rep.path = ''; rep.presetName = pp0 && pp0.name || ''; }
@@ -1849,7 +1868,7 @@
         resent = true;
       }
     }
-    if (rf && !opt.once && !gone()) { try { refusalReport(rf, opt); } catch (er) { console.log('[狸猫机] 拒绝的原话没弹出来', er); } }
+    if (rf && !opt.once && !opt.hush && !gone()) { try { refusalReport(rf, opt); } catch (er) { console.log('[狸猫机] 拒绝的原话没弹出来', er); } }
     return '';
   }
   function genPathCn(p) { return { own: '手机自带的说明', preset: _lastPresetName ? presetLabel(_lastPresetName) : '跟着你的预设（设置里选的）', retry: '被拒后用你的预设再问' }[p] || ''; }
@@ -5916,11 +5935,11 @@
     if (cd && cd.stale) h += '<div class="tk-cstale"><i class="tk-cdot"></i><div><b>' + esc(cardDotTip()) + '</b><small>' + esc(cd.stale.why || '') + '</small></div></div>';
     if (cd) {
       if (open === 'edit') {
-        h += '<textarea class="tk-ctext" id="' + NS + '-pc-text" maxlength="3000"' + (busy ? ' disabled' : '') + '>' + esc(cd.text) + '</textarea>' +
+        h += '<textarea class="tk-ctext" id="' + NS + '-pc-text" maxlength="6000"' + (busy ? ' disabled' : '') + '>' + esc(cd.text) + '</textarea>' +
           '<div class="tk-btns"><button class="tk-btn pri" id="' + NS + '-pc-save"' + (busy ? ' disabled' : '') + '>保存修改</button><button class="tk-btn" id="' + NS + '-pc-cancel">不改了</button></div>';
       } else {
         h += '<div class="tk-pf-ctext' + (open === 'full' ? ' full' : '') + '" id="' + NS + '-pc-view">' + esc(cd.text) + '</div>' +
-          '<p class="tk-hint">第 ' + (cd.floor + 1) + ' 楼时读的' + (cd.src === 'edit' ? ' · 你手改过' : cd.src === 'auto' ? ' · 剧情变了自动重读的' : '') + (cd.cut ? ' · 资料太长，读的时候截掉了一部分' : '') + '</p>' +
+          '<p class="tk-hint">第 ' + (cd.floor + 1) + ' 楼时读的' + (cd.src === 'edit' ? ' · 你手改过' : cd.src === 'auto' ? ' · 剧情变了自动重读的' : '') + cardReadNote(cd) + '</p>' +
           '<div class="tk-btns tk-pf-cbtns"><button class="tk-btn" id="' + NS + '-pc-more">' + (open === 'full' ? '收起' : '展开') + '</button>' +
           '<button class="tk-btn" id="' + NS + '-pc-edit"' + (busy ? ' disabled' : '') + '>手改</button>' +
           '<button class="tk-btn" id="' + NS + '-pc-build"' + (busy ? ' disabled' : '') + '>更新小卡</button>' +
@@ -5939,10 +5958,10 @@
     var cc = $('pc-cancel'); if (cc) cc.addEventListener('click', function () { _pfOpen[id] = ''; redraw(); });
     var sv = $('pc-save');
     if (sv) sv.addEventListener('click', function () {
-      var t = cleanText($('pc-text').value, 3000, true); if (!t) { note('小卡不能是空的', 'bad'); return; }
+      var t = cleanText($('pc-text').value, CARD_TEXT_MAX, true); if (!t) { note('小卡不能是空的', 'bad'); return; }
       updatePhone(function (p) {
         var o = p.cards && p.cards[id]; if (!o || o.text === t) return;
-        p.cards[id] = Object.assign({}, o, { text: t, src: 'edit', at: Date.now(), prev: { text: o.text, at: o.at, floor: o.floor, src: o.src, mh: o.mh, alarms: o.alarms, stage: o.stage } });
+        p.cards[id] = Object.assign({}, o, { text: t, src: 'edit', at: Date.now(), prev: { text: o.text, at: o.at, floor: o.floor, src: o.src, mh: o.mh, mv: o.mv, alarms: o.alarms, stage: o.stage } });
       }).then(function () { _pfOpen[id] = ''; _pfFlash = { text: '存好了（只在这个聊天里）', cls: 'ok' }; redraw(); });
     });
     var bd = $('pc-build'); if (bd) bd.addEventListener('click', function () { manualBuild(id); });
@@ -37699,10 +37718,14 @@
   //    下次给 TA（或 TA 在的群）发消息时顺便重读（设置里能关；同一楼每人最多自动重读一次）。
   //  · 用主模型（不走手机专用 API），手机自带的创作说明、被拒后用预设再问一次那套照常。
   // ══════════════════════════════════════
-  // CARD_OLD_MAX：更早剧情的摘要 / 记忆表格 / 酒馆总结（§8s）另给 3000 字，帮小卡写「现状」；总数跟着多 3000，人分到的不变
-  // CARD_EXTRA_MIN：一起读时顺带的人每人至少要放得下这么多字资料（资料比这少的按资料算），放不下就少带几个
-  var CARD_EXTRA_MIN = 400;
-  var CARD_VER = 1, CARD_BATCH = 6, CARD_TOTAL_MAX = 27000, CARD_DESC_MAX = 7000, CARD_CTX_MAX = 5000, CARD_OLD_MAX = 3000, CARD_VARS_MAX = 1500, CARD_COND_MAX = 800, CARD_ALARMS = 6;
+  // 1.40.1（Fan：「重要人物，世界书全部发过去得了，干嘛要截断」）：角色卡介绍、讲这个人的设定一个字不截；世界书其他开着的条目也整条带上当背景。
+  //   CARD_ALL_MAX：背景条目最多把这一次的资料加到这么多字，放不下的整条不带（先带提到这几个人的，再带常驻的）；自己的设定不管多长都全带
+  //     （量过 Fan 酒馆里 63 本：一半不到 2.4 万字，九成不到 7.5 万）
+  //   CARD_RIDE_MAX：资料已经这么多了，就不再顺带别人；CARD_CTX_MAX / CARD_OLD_MAX：剧情取最近几楼 / 更早的摘要（§8s），给「现状」用
+  var CARD_VER = 1, CARD_BATCH = 6, CARD_ALL_MAX = 100000, CARD_RIDE_MAX = 50000, CARD_CTX_MAX = 5000, CARD_OLD_MAX = 3000, CARD_VARS_MAX = 6000, CARD_COND_MAX = 3000, CARD_ALARMS = 6, CARD_TEXT_MAX = 6000;
+  // 写给程序看的条目（状态栏、变量、输出格式、界面代码）不当背景带：AI 会照着去输出状态栏
+  var CARD_WB_NAME = /格式|输出|状态栏|变量|mvu|initvar|思维链|\bcot\b|文风|指令|前端|美化|正则|小剧场|选项|破限|jailbreak|禁词/i;
+  var CARD_WB_CODE = /<script|<style|<div|```html|UpdateVariable|JSONPatch|_\.set\(|format_\w+_variable|<StatusPlaceHolder/i, CARD_WB_TAG = /\[[A-Z][A-Z_]{2,15}\s*[:：|]/;   // 最后一种：[TIME:…] [WALLET:…] 这类要每楼输出的标记（真 AI 试过，会抄到小卡末尾）
   var STAGE_KEYS = ['阶段', 'stage', 'phase', '章', 'chapter', '幕', '路线', '剧情线', '故事线', '感情线', '个人线', '结局线', 'route', '关系阶段'];          // 像「剧情阶段」的变量名（最后一段键名里有这些字）
   var STAGE_KEYS_NOT = ['在线', '离线', '视线', '线索', '毛线', '电线', '天线', '屏幕', '字幕', '弹幕', '徽章', '印章', '文章', '勋章', '奖章', '肩章', '规章', '图章', '乐章', '幕后', '内幕', '开幕', '谢幕', '夜幕', '银幕', '行动路线', '路线图'];
   var STAGE_RE = new RegExp(STAGE_KEYS.map(reEsc).join('|'), 'i'), STAGE_NOT_RE = new RegExp(STAGE_KEYS_NOT.map(reEsc).join('|'));
@@ -37717,11 +37740,13 @@
   function strHash(s) { s = String(s || ''); var h = 2166136261; for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } return h.toString(36) + '.' + s.length.toString(36); }
   function matHash(parts) { return strHash(parts.map(function (x) { return x.text; }).join('\n\u0001\n')); }
   // 世界书里关于这个人的材料（只读开着的条目，原文，不截）：自己的条目 / [NPC·名] / 以名字起头的段落 / 线上人设里的几行
-  function personWbParts(c, es) {
+  // old：1.40.0 以前的读法（不含条目名里点了名字的那些），只用来核对老小卡：更新手机不算「设定变了」，不替玩家多花一次
+  function personWbParts(c, es, old) {
     var parts = [], seen = {};
     function add(label, text) { text = String(text || '').trim(); if (!text || seen[text]) return; seen[text] = 1; parts.push({ label: label, text: text }); }
     es = es || [];
     var own = wbOwnEntry(es, c); if (own) add('世界书条目「' + own.name + '」', own.text);
+    if (!old) wbTitled(es, c).forEach(function (x) { add('世界书条目「' + x.name + '」', x.text); });
     var npc = wbNpcSection(es, c); if (npc) add('世界书 NPC 合集里的 [NPC·' + c.name + ']', npc);
     looseSections(c, es, true).forEach(function (s) { add('世界书条目「' + s.name + '」里讲 TA 的一段', s.text); });
     var on = onlineLines(es, c); if (on) add('世界书「线上人设」里提到 TA 的几行', on);
@@ -37790,10 +37815,16 @@
   // 一次建 / 重读请求（主模型）。o.manual：玩家在小卡页点的；o.extra：顺带的人的 id（一起读，材料只分剩下的，放不下就少带几个；没读成不记失败）
   async function buildCards(batch, o) {
     o = o || {};
-    var g0 = _chGen, floor = curFloor(), mat = await cardMaterial(batch, o.extra), raw = '', ext = o.extra || [];
+    var g0 = _chGen, floor = curFloor(), mat = await cardMaterial(batch, o.extra), raw = '', ext = o.extra || [], rp = {};
     if (g0 !== _chGen) return { ok: [], bad: [], raw: '' };
     batch = mat.order;
-    try { raw = await phoneGenerate(cardPrompt(mat), { raw: true, mainApi: true, noWatch: true, board: false, pp: false, feature: '人物小卡' }); } catch (e) { raw = ''; }
+    // hush：带着整本世界书这一次没读成不弹卡，后面还有只带设定的那一次；noRe：两次都不照原样重发，没读成时花的次数和以前一样
+    try { raw = await phoneGenerate(cardPrompt(mat), { raw: true, mainApi: true, noWatch: true, board: false, pp: false, feature: '人物小卡', report: rp, hush: !!mat.rest, noRe: !!mat.rest }); } catch (e) { raw = ''; }
+    if (!raw && mat.rest && g0 === _chGen && !(rp.attempts || []).some(function (x) { return x.halt === 'stop'; })) {                  // 有的模型装不下这么多：去掉背景条目，只留讲这几个人的，再读一次
+      console.log('[狸猫机] 人物小卡：带着整本世界书没读成，只带这几个人的设定再读一次');
+      mat.rest = ''; mat.lean = 1;
+      try { raw = await phoneGenerate(cardPrompt(mat), { raw: true, mainApi: true, noWatch: true, board: false, pp: false, feature: '人物小卡', noRe: true }); } catch (e2) { raw = ''; }
+    }
     if (g0 !== _chGen) return { ok: [], bad: [], raw: '' };   // 读的时候换了聊天：这份是照上一个聊天的剧情写的
       // 玩家的手机提示词也不带：小卡是整理资料，要求在写内容的那一次带   // 小黑板不带：小卡是这个人长期的样子，不记一时的事
     var got = raw ? cardParse(raw, batch) : {};
@@ -37805,9 +37836,10 @@
         var g = got[c.id], old = cs[c.id], per = mat.per[c.id] || {};
         if (!(g && g.text) && ext.indexOf(c.id) !== -1) return;          // 顺带的人没读成：什么都不记，下一次建的时候再带上
         if (g && g.text) {
-          var nc = { text: g.text, at: Date.now(), floor: floor, src: o.manual ? 'manual' : (old && old.text ? 'auto' : 'build'), ver: CARD_VER, mh: per.hash,
-            alarms: alarmsResolve((per.ejsAlarms || []).concat(g.alarms || []), mat.flat, c, fm), stage: stageSnap(mat.flat, c), cut: per.cut || 0 };
-          if (old && old.text) nc.prev = { text: old.text, at: old.at, floor: old.floor, src: old.src, mh: old.mh, alarms: old.alarms, stage: old.stage };
+          var nc = { text: g.text, at: Date.now(), floor: floor, src: o.manual ? 'manual' : (old && old.text ? 'auto' : 'build'), ver: CARD_VER, mh: per.hash, mv: 2,
+            alarms: alarmsResolve((per.ejsAlarms || []).concat(g.alarms || []), mat.flat, c, fm), stage: stageSnap(mat.flat, c) };
+          if (mat.lean) nc.lean = 1; else if (mat.restSkip) nc.skip = mat.restSkip;
+          if (old && old.text) nc.prev = { text: old.text, at: old.at, floor: old.floor, src: old.src, mh: old.mh, mv: old.mv, alarms: old.alarms, stage: old.stage };
           if (!o.manual && old && old.text) nc.auto = floor;
           cs[c.id] = nc; delete fl[c.id]; ok.push(c);
         } else {
@@ -37857,12 +37889,6 @@
     var cut = s.length - n;
     return tail ? { t: '……（前面截掉约 ' + cut + ' 字）\n' + s.slice(-n), cut: cut } : { t: s.slice(0, n) + '\n……（截掉约 ' + cut + ' 字）', cut: cut };
   }
-  // 每个人能分到多少字：资料少的人用不完的份额匀给资料多的人（注水法）
-  function fairShare(lens, budget) {
-    var idx = lens.map(function (_, i) { return i; }).sort(function (a, b) { return lens[a] - lens[b]; }), alloc = lens.map(function () { return 0; }), left = Math.max(0, budget);
-    idx.forEach(function (i, k) { var share = Math.floor(left / (idx.length - k)); alloc[i] = Math.min(lens[i], share); left -= alloc[i]; });
-    return alloc;
-  }
   async function cardMaterial(batch, extraIds) {
     var ext = extraIds || [], isX = function (c) { return ext.indexOf(c.id) !== -1; };
     batch = batch.filter(function (c) { return !isX(c); }).concat(batch.filter(isX));      // 要开口的人在前，顺带的在后
@@ -37888,29 +37914,16 @@
       ea.forEach(function (x) { per[c.id].conds.push(x.raw); if (!isX(c) && conds.indexOf(x.raw) === -1) conds.push(x.raw); });
       for (var k = 0; k < parts.length; k++) out.push({ label: parts[k].label, text: sub(await render(parts[k].text)) });
       if (c.voice) out.push({ label: '通讯录里写的一句话', text: c.voice });
-      per[c.id] = { hash: matHash(parts), parts: out, ejsAlarms: ea, conds: per[c.id].conds, live: liveVarsFor(c, flat), len: out.reduce(function (s, x) { return s + x.text.length + x.label.length + 4; }, 0) };
+      per[c.id] = { hash: matHash(parts), raws: parts.map(function (x) { return x.text; }), parts: out, ejsAlarms: ea, conds: per[c.id].conds, live: liveVarsFor(c, flat), len: out.reduce(function (s, x) { return s + x.text.length + x.label.length + 4; }, 0) };
     }
-    // 截：介绍 7000、最近的剧情 5000（留最近的）＋更早的摘要 / 表格 / 总结 3000、变量 1500、条件 800，剩下的人分（总共约 27000 字）
-    // 一起读：要开口的人先照只有他们时那样分（一个字不少），顺带的人分剩下的；每人放不下 min(资料, CARD_EXTRA_MIN) 字的就不带了
+    // 要开口的人：设定全带。顺带的人：资料还不多时带上，也是全带；放不下就不带，等他们自己开口时再读
     var must = batch.filter(function (c) { return !isX(c); }), xs = batch.filter(isX), keep = [];
     var stx = { text: '', cut: 0 }; try { stx = storyText({ recent: CARD_CTX_MAX, older: CARD_OLD_MAX }); } catch (eS) { console.log('[狸猫机] 读主线出错', eS); }
-    var dsc = clipKeep(sub(desc), CARD_DESC_MAX, false), ctx = { t: stx.text, cut: stx.cut };
-    var vt = clipKeep(cardVarsText(flat, must), CARD_VARS_MAX, false), ct = clipKeep(conds.join('\n'), CARD_COND_MAX, false);
-    var base = CARD_TOTAL_MAX - dsc.t.length - ctx.t.length - vt.t.length, left = base - ct.t.length;
-    var alloc = fairShare(must.map(function (c) { return per[c.id].len; }), left), usedM = alloc.reduce(function (s, n) { return s + n; }, 0);
-    if (xs.length) {
-      var cK = conds.slice(), need = 0;
-      xs.forEach(function (c) {
-        var cT = cK.slice(); per[c.id].conds.forEach(function (r) { if (cT.indexOf(r) === -1) cT.push(r); });
-        var n = Math.min(per[c.id].len, CARD_EXTRA_MIN), room = base - clipKeep(cT.join('\n'), CARD_COND_MAX, false).t.length - usedM;
-        if (need + n <= room) { keep.push(c); need += n; cK = cT; }
-      });
-      if (keep.length) {
-        ct = clipKeep(cK.join('\n'), CARD_COND_MAX, false);
-        vt = clipKeep(cardVarsText(flat, must, keep), CARD_VARS_MAX, false);          // 同样那些行，只是顺带的人的排在要开口的人后面，长度不变
-        alloc = alloc.concat(fairShare(keep.map(function (c) { return per[c.id].len; }), base - ct.t.length - usedM));
-      }
-    }
+    var dsc = String(sub(desc) || '').trim(), ctx = { t: stx.text, cut: stx.cut }, used = dsc.length + ctx.t.length;
+    must.forEach(function (c) { used += per[c.id].len; });
+    xs.forEach(function (c) { if (used + per[c.id].len <= CARD_RIDE_MAX) { keep.push(c); used += per[c.id].len; per[c.id].conds.forEach(function (r) { if (conds.indexOf(r) === -1) conds.push(r); }); } });
+    var vt = clipKeep(cardVarsText(flat, must, keep), CARD_VARS_MAX, false), ct = clipKeep(conds.join('\n'), CARD_COND_MAX, false);
+    used += vt.t.length + ct.t.length;
     batch = must.concat(keep);
     // 谁是这张卡的主角：名字和卡名对得上；对不上就看谁的资料多出一大截
     var main = null;
@@ -37920,17 +37933,27 @@
       if (per[sorted[0].id].len >= 1500 && (sorted.length === 1 || per[sorted[0].id].len >= 2 * per[sorted[1].id].len)) main = sorted[0];
     }
     batch.forEach(function (c) { per[c.id].weight = c === main ? 'main' : (per[c.id].len >= 800 ? 'major' : 'minor'); });
-    var cuts = dsc.cut + ctx.cut + vt.cut + ct.cut;
-    batch.forEach(function (c, i) {
-      var room = alloc[i], txt = [], cut = 0;
-      per[c.id].parts.forEach(function (x) {
-        var head = '〔' + x.label + '〕\n', body = x.text;
-        if (room <= head.length + 40) { cut += body.length; return; }
-        var cl = clipKeep(body, room - head.length, false); cut += cl.cut; txt.push(head + cl.t); room -= head.length + cl.t.length + 2;
-      });
-      per[c.id].mat = txt.join('\n\n'); per[c.id].cut = cut; cuts += cut;
+    var cuts = ctx.cut + vt.cut + ct.cut, raws = [];
+    batch.forEach(function (c) {
+      per[c.id].mat = per[c.id].parts.map(function (x) { return '〔' + x.label + '〕\n' + x.text; }).join('\n\n');
+      raws = raws.concat(per[c.id].raws);
     });
-    return { cardName: cn, desc: dsc.t, ctx: ctx.t, vars: vt.t, conds: ct.t, per: per, order: batch, flat: flat, ejsUsed: ejsUsed, ejsRaw: ejsRaw, cuts: cuts, main: main,
+    // 世界书其他开着的条目：背景。上面已经带过的、写给程序看的不带；带变量分支的渲染一遍，渲染不了的不带
+    var names = []; batch.forEach(function (c) { names = names.concat(personNames(c)); });
+    var bg = [], skip = 0;
+    for (var w = 0; w < es.length; w++) {
+      var e = es[w], t = e && e.enabled !== false ? String(e.content || '').trim() : '', nm = String((e && e.name) || '').trim();
+      if (!t || CARD_WB_NAME.test(nm) || CARD_WB_CODE.test(t) || CARD_WB_TAG.test(t)) continue;
+      var had = 0; raws.forEach(function (r) { if (t.indexOf(r) !== -1) had += r.length; });
+      if (had >= t.length * 0.8) continue;
+      if (hasEjs(t)) { var raw0 = ejsRaw; t = String(await render(t)).trim(); ejsRaw = raw0; if (!t || hasEjs(t)) continue; }
+      t = '〔' + (nm || '没写名字的条目') + '〕\n' + sub(t);
+      bg.push({ i: w, t: t, r: names.some(function (n) { return t.indexOf(n) !== -1; }) ? 0 : (e.strategy && e.strategy.type === 'constant' ? 1 : 2) });
+    }
+    bg.sort(function (x, y) { return x.r - y.r || x.i - y.i; });
+    bg = bg.filter(function (x) { if (used + x.t.length + 2 > CARD_ALL_MAX) { skip++; return false; } used += x.t.length + 2; return true; }).sort(function (x, y) { return x.i - y.i; });
+    return { cardName: cn, desc: dsc, ctx: ctx.t, vars: vt.t, conds: ct.t, per: per, order: batch, flat: flat, ejsUsed: ejsUsed, ejsRaw: ejsRaw, cuts: cuts, main: main,
+      rest: bg.map(function (x) { return x.t; }).join('\n\n'), restN: bg.length, restSkip: skip,
       extra: keep.map(function (c) { return c.id; }), dropped: xs.filter(function (c) { return keep.indexOf(c) === -1; }).map(function (c) { return c.id; }) };
   }
   // 给模型看的变量：提到这批人的、（顺带的人的、）像阶段的、其余的；「路径：值」一行一个
@@ -37969,12 +37992,14 @@
         '比较只用 >= <= > < == != 变化 其中一个；变量路径照【当前变量】里的路径原样抄。每人最多 6 行。资料里看不出这种分界，就不写闹钟行。\n' : '') +
       '\n只输出这几块小卡。\n\n' +
       (m.ejsRaw ? '【说明】资料里 <% %> 包着的是按变量分支的写法：照【当前变量】的值，只取现在成立的那一支来写。\n\n' : '') +
-      (m.cuts ? '【说明】资料太长，有几处截掉了，截的地方标着「截掉约 N 字」。\n\n' : '') +
+      (m.cuts ? '【说明】剧情和变量只取了一部分，截的地方标着「截掉约 N 字」。\n\n' : '') +
       (m.desc ? '【角色卡介绍】\n' + m.desc + '\n\n' : '') +
       (m.vars ? '【当前变量（路径：值）】\n' + m.vars + '\n\n' : '') +
       (m.conds ? '【条目里按变量分支的条件（原文）】\n' + m.conds + '\n\n' : '') +
       m.order.map(function (c) { var p = m.per[c.id]; return '【' + c.name + '的资料】\n' + (p.mat || '（世界书里没找到专门写 TA 的条目，从介绍和剧情里看）') + (p.live ? '\n〔此刻和 TA 有关的变量〕\n' + p.live : ''); }).join('\n\n') + '\n\n' +
-      (m.ctx ? '【剧情（有更早的摘要就在前面，后面是最近几楼原文）】\n' + m.ctx : '');
+      (m.rest ? '【世界书里的其他条目】（这个故事的背景。和上面几个人有关的家人、过去、地方、规矩从这里找，别的略过）\n' + m.rest + '\n\n' : '') +
+      (m.ctx ? '【剧情（有更早的摘要就在前面，后面是最近几楼原文）】\n' + m.ctx : '') +
+      (m.rest ? '\n\n资料到这里。现在照开头【每张小卡怎么写】，写出【要整理的人】里这几个人的小卡，最后一张写完就结束。' : '');
   }
 
   // ─── 解析：认【名字】/ ## 名字 / **名字** / 1. 名字 / 名字： 这些标题，也认 JSON；认不出的人就是没小卡（退回现查），不抛错 ───
@@ -38003,10 +38028,11 @@
       if (/^\s*闹钟\s*[:：]/.test(ln.replace(/\*\*/g, ''))) return;               // 写坏的闹钟行也不进小卡正文
       var l = ln.replace(/\*\*|__/g, '').replace(/^\s*[-*•]\s+/, '').replace(/\s+$/, '');
       if (/^\s*(-{3,}|\*{3,}|={3,}|`{3}.*)\s*$/.test(l)) return;
+      if (/^\s*[\[<][A-Z][A-Z_]{2,15}\s*[:：|][^\]>]*[\]>]\s*$/.test(l)) return;   // 照世界书抄来的 [TIME:15:30|…] 这类标记
       lines.push(l);
     });
     var t = lines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
-    if (t.length > 2400) t = t.slice(0, 2400) + '…';
+    if (t.length > CARD_TEXT_MAX) t = t.slice(0, CARD_TEXT_MAX) + '…';
     return { text: t, alarms: alarms };
   }
   function cardFromObj(o) {
@@ -38160,7 +38186,7 @@
     });
     var snap = cd.stage || {};
     Object.keys(snap).forEach(function (p) { if (p in fm && vstr(fm[p]) !== snap[p]) why.push('「' + shortPath(p) + '」从 ' + snap[p] + ' 变成了 ' + vstr(fm[p])); });
-    if (es && es.length && cd.mh) { if (matHash(personWbParts(c, es)) !== cd.mh) why.push('世界书里关于 TA 的设定变了'); }
+    if (es && es.length && cd.mh) { if (matHash(personWbParts(c, es, cd.mv !== 2)) !== cd.mh) why.push('世界书里关于 TA 的设定变了'); }
     return why.join('；').slice(0, 300);
   }
   // 剧情走了一楼（新楼 / 翻页 / 删楼）：本地查一遍，只改「过期」标记，不调模型
@@ -38205,6 +38231,10 @@
 
   // ─── 小卡页：看 / 手改（存进这个聊天）/ 更新小卡（一次主模型）/ 退回上一版 / 给 TA 建档 ───
   var _cardBack = null, _cardBusy = {}, _cardFlash = null;
+  // 这张小卡读的时候有没有少读什么
+  function cardReadNote(cd) {
+    return cd.cut ? ' · 以前的版本读的时候截掉了一部分，点「更新小卡」会读全' : cd.lean ? ' · 带着整本世界书没读成，这次只读了讲这个人的部分' : cd.skip ? ' · 世界书太长，有 ' + cd.skip + ' 条背景没放下' : '';
+  }
   function openCard(id, from) { _cardBack = { s: currentScreen, id: currentChatId, from: from }; showScreen('pcard', id); }
   function renderCard(id) {
     var c = findContact(id); if (!c) { showScreen('home'); return; }
@@ -38213,9 +38243,9 @@
     if (busy) h += '<div class="tk-fp-busy"><i class="tk-spin"></i><b>正在读 TA 的设定……</b><small>用酒馆现在接的 AI 读一次，一般十几秒到一分钟。</small></div>';
     if (cd && cd.stale) h += '<div class="tk-cstale"><i class="tk-cdot"></i><div><b>' + esc(cardDotTip()) + '</b><small>' + esc(cd.stale.why || '') + '</small></div></div>';
     if (cd) {
-      var meta = '第 ' + (cd.floor + 1) + ' 楼时读的' + (cd.src === 'edit' ? ' · 你手改过' : cd.src === 'auto' ? ' · 剧情变了自动重读的' : '') + (cd.cut ? ' · 资料太长，读的时候截掉了一部分' : '');
+      var meta = '第 ' + (cd.floor + 1) + ' 楼时读的' + (cd.src === 'edit' ? ' · 你手改过' : cd.src === 'auto' ? ' · 剧情变了自动重读的' : '') + cardReadNote(cd);
       h += '<div class="tk-card"><p class="tk-hint">' + esc(meta) + '</p>' +
-        '<textarea class="tk-ctext" id="' + NS + '-pc-text" maxlength="3000"' + (busy ? ' disabled' : '') + '>' + esc(cd.text) + '</textarea>' +
+        '<textarea class="tk-ctext" id="' + NS + '-pc-text" maxlength="6000"' + (busy ? ' disabled' : '') + '>' + esc(cd.text) + '</textarea>' +
         ((cd.alarms || []).length ? '<p><b>跟着这些剧情数值换阶段</b></p><div class="tk-calarm">' + cd.alarms.map(function (a) { return '<span>' + esc(shortPath(a.path) + ' ' + opText(a) + (a.note ? ' · ' + a.note : '')) + '</span>'; }).join('') + '</div>' : '') +
         '<div class="tk-btns"><button class="tk-btn pri" id="' + NS + '-pc-save"' + (busy ? ' disabled' : '') + '>保存修改</button>' +
         '<button class="tk-btn" id="' + NS + '-pc-build"' + (busy ? ' disabled' : '') + '>更新小卡</button>' +
@@ -38232,11 +38262,11 @@
     function note(t, cls) { var n = $('pc-note'); if (n) { n.textContent = t; n.className = 'tk-note ' + (cls || ''); } }
     var sv = $('pc-save');
     if (sv) sv.addEventListener('click', function () {
-      var t = cleanText($('pc-text').value, 3000, true); if (!t) { note('小卡不能是空的', 'bad'); return; }
+      var t = cleanText($('pc-text').value, CARD_TEXT_MAX, true); if (!t) { note('小卡不能是空的', 'bad'); return; }
       updatePhone(function (p) {
         var o = p.cards && p.cards[id]; if (!o) return;
         if (o.text === t) return;
-        p.cards[id] = Object.assign({}, o, { text: t, src: 'edit', at: Date.now(), prev: { text: o.text, at: o.at, floor: o.floor, src: o.src, mh: o.mh, alarms: o.alarms, stage: o.stage } });
+        p.cards[id] = Object.assign({}, o, { text: t, src: 'edit', at: Date.now(), prev: { text: o.text, at: o.at, floor: o.floor, src: o.src, mh: o.mh, mv: o.mv, alarms: o.alarms, stage: o.stage } });
       }).then(function () { _cardFlash = { text: '存好了（只在这个聊天里）', cls: 'ok' }; renderCard(id); });
     });
     var bd = $('pc-build'); if (bd) bd.addEventListener('click', function () { manualBuild(id); });
@@ -41380,7 +41410,7 @@
       genSet: function (o) { Object.assign(_genMode, o || {}); return JSON.parse(JSON.stringify(_genMode)); },
       cardParse: cardParse, alarmParse: alarmParse, resolvePath: resolvePath, alarmHit: alarmHit, alarmsResolve: alarmsResolve, flatVars: flatVars, flatMap: flatMap,
       liveVars: liveVars, liveVarsFor: liveVarsFor, staleWhy: staleWhy, stageSnap: stageSnap, cardMaterial: cardMaterial, cardPrompt: cardPrompt, personWbParts: personWbParts,
-      ejsConditions: ejsConditions, cardNeed: cardNeed, ensureCards: ensureCards, cardsCheck: cardsCheck, buildCards: buildCards, fairShare: fairShare,
+      ejsConditions: ejsConditions, cardNeed: cardNeed, ensureCards: ensureCards, cardsCheck: cardsCheck, buildCards: buildCards,
       lookupPersona: lookupPersona, personaOf: personaOf, wbEntries: wbEntries, findContact: findContact, contactByName: contactByName, allContacts: allContacts,
       storyClock: function () { _story.id = -1; _lv.v = null; return storyClock(); }, storyClockNow: storyClock, clockFromText: clockFromText, clockFromValue: clockFromValue, phoneData: phoneData,
       pickContact: pickContact, showScreen: showScreen,
