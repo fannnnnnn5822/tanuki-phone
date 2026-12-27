@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.39.3';
+  var VERSION = '1.40.0';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -23828,8 +23828,9 @@
   //  玩法：从通讯录挑一个人 → 翻开 TA 的手机（一次请求，整部手机一次写完）→ 聊天 / 浏览记录 / 购物车 / 备忘录 / 相册 / 私密记录，
   //    按回来的顺序一格一格看。好看的地方是无聊、具体、很像他的琐事，和他不想被看见的东西挨在一起。
   //  Fan 定的几件事：
-  //    没有倒计时，没有「他在洗澡」，没有被发现的风险；
-  //    翻过不写进正文：不往聊天里加东西、不悄悄告诉正文、不告诉正文里的 AI 她翻过（没有小黑板，没有注入）；
+  //    没有倒计时，没有「他在洗澡」；
+  //    可能被发现（12-27 Fan：「那加进去吧」）：放下手机时有一定机会被看出来，被发现了才写进下一轮正文、私聊里对方也知道；没被发现就照旧谁也不告诉。
+  //    首页有开关（cfg.pkRisk，默认开），关了就和以前一样：翻过的只有玩家知道，不写进正文；
   //    一次翻一页：一次请求；只有她自己点「重新翻一遍」才再请求一次。
   //  私密记录那一格：标签在，内容先盖着一层磨砂，点「看」才揭开（只管这一次看，不存）。
   //  存档：聊天变量 phoneData().peek = { looks: { 联系人id: { at: 剧情日, ts: 时间戳, secs: [{ name, items: [{ time, title, body }] }] } } }
@@ -23844,7 +23845,7 @@
 
   // 界面状态（只在内存里）：busy＝正在翻的那个人的 id；err＝{id, msg, busy}；strict＝{id:true} 上一次没认出分栏；gen＝换聊天 +1；
   // ask＝{c, redo} 开着的确认框；tab＝{id: 第几栏}；reveal＝{id: 1} 这一次看已经揭开了私密那一格
-  var _pk = { busy: '', err: null, strict: {}, gen: 0, ask: null, tab: {}, reveal: {}, way: {} };
+  var _pk = { busy: '', err: null, strict: {}, gen: 0, ask: null, tab: {}, reveal: {}, way: {}, seen: {}, putting: {} };   // seen＝这一次看过哪几栏；putting＝正在算放下以后那一下
 
   // ─── 小工具 ───
   function pkCut(s, n) {
@@ -23900,7 +23901,7 @@
       }) };
     }).filter(function (s) { return s.items.length; });
     if (!secs.length) return null;
-    return { at: String(x.at || ''), ts: +x.ts || 0, way: (+x.way === 3 ? 3 : 1), secs: secs };
+    return { at: String(x.at || ''), ts: +x.ts || 0, way: (+x.way === 3 ? 3 : 1), secs: secs, due: !!x.due, hit: !!x.hit };
   }
   function pkWrite(fn) {
     return updatePhone(function (p) {
@@ -23933,6 +23934,7 @@
   }
   async function pkSave(cid, secs) {
     var look = { at: pkStoryDate(), ts: Date.now(), way: (_pk.way[cid] === 3 ? 3 : 1), secs: pkFit(secs) };
+    if (pkRisk()) look.due = 1;                 // 这一次还没放下：放下时算一次会不会被发现
     await pkWrite(function (s) {
       s.looks[cid] = look;
       var ks = Object.keys(s.looks);
@@ -23943,6 +23945,52 @@
       }
     });
   }
+
+  // ─── 可能被发现：翻完放下手机时算一次（每翻一遍只算一次；再打开存着的那份来看，不再算）───
+  //   没看藏起来的那一格 15%，看了 35%。被发现：一件事挂进下一轮正文（§11 extHappen 那一套，重新生成、删楼都跟着），小黑板记一条（私聊里对方也知道）。
+  //   从底下那条横线直接回桌面的，下次打开查岗再算
+  var PK_P = 0.15, PK_P_HOT = 0.35;
+  function pkRisk() { return cfg.pkRisk !== false; }
+  function pkSaw(cid, sec, kind) {
+    if (kind === 'priv' && !_pk.reveal[cid]) return;
+    var m = _pk.seen[cid] || (_pk.seen[cid] = { names: [], tip: '', hot: false });
+    if (m.names.indexOf(sec.name) === -1) m.names.push(sec.name);
+    var t = sec.items[0] && sec.items[0].title;
+    if (t && (kind === 'priv' ? !m.hot : !m.tip)) m.tip = pkCut(t, 24);
+    if (kind === 'priv') m.hot = true;
+  }
+  function pkHitText(c, m) {
+    var nm = c.name;
+    return '{{user}}翻过' + nm + '的手机，' + nm + '发现了。' + (m.names.length ? '{{user}}看过的有：' + m.names.slice(0, 6).join('、') + (m.tip ? '，其中一条是「' + m.tip + '」' : '') + '。' : '') +
+      '这一轮写' + nm + '察觉这件事：怎么看出来的、当场问还是先放在心里，都照' + nm + '的性子和眼下的处境来。两个人不在一处时，' + nm + '可以发消息来问。';
+  }
+  async function pkPut(cid) {
+    var look = pkLooks()[cid], c = findContact(cid), m = _pk.seen[cid] || { names: [], tip: '', hot: false };
+    if (!look || !look.due || !c || _pk.putting[cid]) return;
+    _pk.putting[cid] = 1; delete _pk.seen[cid];
+    try {
+      var on = pkRisk(), hit = on && Math.random() < (m.hot ? PK_P_HOT : PK_P), gen = _pk.gen;
+      await pkWrite(function (s) { var l = s.looks[cid]; if (!l) return; delete l.due; if (hit) l.hit = 1; else delete l.hit; });
+      if (gen !== _pk.gen || !on) return;
+      if (!hit) { phoneToast('info', '手机放回原处，没被发现', PK_APP); return; }
+      var e = extEntry('peek'), old = (e ? extPendingText('peek') : '').split('\n').filter(function (l) { return l && l.indexOf('{{user}}翻过' + c.name + '的手机') !== 0; }).join('\n');   // 另一个人那件还没写进正文：两件一起；同一个人的换成新的
+      if (e) await extHappen(e, (old ? old + '\n' : '') + pkHitText(c, m));
+      await bbAdd('peek', c.name + '发现{{user}}翻过自己的手机' + (m.names.length ? '（看了' + m.names.slice(0, 3).join('、') + '）' : ''), { c: cid, key: 'peek:' + cid });
+      if (gen !== _pk.gen) return;
+      if (isOpen() && currentScreen === 'peek') { _pk.ask = { c: cid, got: 1, old: old }; pkRerender(); }
+      else phoneToast('info', '被发现了：' + c.name + '看出来有人翻过手机', PK_APP);
+    } catch (e1) { console.log('[狸猫机·' + PK_APP + '] 放下手机那一下没算成', e1); }
+    finally { delete _pk.putting[cid]; }
+  }
+  // 「这次不算」：挂着的拿下来（另一个人那件留着），小黑板那条撤掉
+  async function pkForgive(cid, old) {
+    var e = extEntry('peek');
+    if (e) { if (old) await extHappen(e, old); else await extCancel(e); }
+    await updatePhone(function (p) { bbDrop(p, function (x) { return x.key === 'peek:' + cid; }); });
+    await pkWrite(function (s) { if (s.looks[cid]) delete s.looks[cid].hit; });
+    pkRerender();
+  }
+  function pkPutRest() { var l = pkLooks(); Object.keys(l).forEach(function (k) { if (l[k] && l[k].due && k !== _pk.busy) pkPut(k); }); }
 
   // ─── 提示词：短。写法一打底，加写法三那一问；人物小卡 / 档案和塔罗「看看 TA」同一个来源（cardOf + personaOf）───
   function pkWay(cid, strict) {
@@ -24107,8 +24155,9 @@
   function pkLeave() {
     _pk.ask = null;
     if (currentChatId) _pk.reveal[currentChatId] = 0;
-    if (_pk.err && !_pk.err.busy && _pk.err.id === currentChatId && !_pk.busy) {} // 错误留着，回来还能再试
+    var cid = currentChatId;                      // 没翻成的错误留着，回来还能再试
     showScreen('peek');
+    if (cid && _pk.busy !== cid) pkPut(cid);
   }
 
   // ══ 小图标 ══
@@ -24164,8 +24213,11 @@
   function pkSheetHtml() {
     var a = _pk.ask; if (!a) return '';
     var c = findContact(a.c); if (!c) { _pk.ask = null; return ''; }
+    if (a.got) return '<div class="tk-pk-mask" data-pk="no"><div class="tk-pk-sheet" data-pk="stay" role="dialog" aria-modal="true">' +
+      '<b>被发现了</b><p>' + esc(c.name) + '拿起手机，看出来有人翻过。下一轮正文会写到这件事，你们私聊时' + esc(c.name) + '也知道。<br>点「这次不算」，就当没被发现。</p><div class="tk-pk-shb">' +
+      '<button class="tk-pk-btn ghost" data-pk="forgive">这次不算</button><button class="tk-pk-btn" data-pk="no">知道了</button></div></div></div>';
     var t = a.redo ? '重新翻一遍？' : '翻开' + c.name + '的手机？';
-    var p = a.redo ? '会消耗 1 次回复。翻出来的这一份会换掉现在存着的。' : '会消耗 1 次回复。翻过的只有你知道，不会写入正文。';
+    var p = a.redo ? '会消耗 1 次回复。翻出来的这一份会换掉现在存着的。' : '会消耗 1 次回复。' + (pkRisk() ? '放下手机时，有可能被发现。' : '翻过的只有你知道，不会写入正文。');
     return '<div class="tk-pk-mask" data-pk="no"><div class="tk-pk-sheet" data-pk="stay" role="dialog" aria-modal="true">' +
       '<b>' + esc(t) + '</b><p>' + esc(p) + '</p><div class="tk-pk-shb">' +
       '<button class="tk-pk-btn ghost" data-pk="no">算了</button>' +
@@ -24175,7 +24227,10 @@
   // 首页：一句话说这是什么 + 能翻谁
   function pkRenderHome() {
     var ppl = pkPeople(), h = '';
-    h += '<div class="tk-pk-intro"><b>拿起 TA 的手机翻一翻</b><p>聊天、浏览记录、购物车、备忘录、相册，还有藏起来的那一格。翻过的只有你知道，不会写入正文。</p></div>';
+    var risk = pkRisk();
+    h += '<div class="tk-pk-intro"><b>拿起别人的手机翻一翻</b><p>聊天、浏览记录、购物车、备忘录、相册，还有藏起来的私密记录。</p></div>' +
+      '<div class="tk-pk-risk"><span><b>可能被发现</b><small>' + (risk ? '放下手机时有时会被看出来，看过「私密记录」更容易。被发现了，正文和私聊里对方都会知道。' : '关着：翻过的只有你知道，不会写入正文。') + '</small></span>' +
+      '<button type="button" class="tk-pf-tg' + (risk ? ' on' : '') + '" data-pk="risk" role="switch" aria-checked="' + risk + '" aria-label="可能被发现"><i></i></button></div>';
     if (!ppl.length) h += '<div class="tk-pk-empty">通讯录里还没有人。先去通讯录加个联系人，再回来翻。</div>';
     else {
       h += '<div class="tk-pk-h3">翻谁的手机</div>';
@@ -24186,7 +24241,7 @@
         else if (_pk.err && _pk.err.id === c.id && !_pk.err.busy) st = '上次没翻成';
         else st = '还没翻过';
         h += '<button class="tk-pk-who" data-pk="who" data-c="' + esc(c.id) + '">' + avBox(c, 'tk-pk-av') +
-          '<span class="tk-pk-wi"><b>' + esc(c.name) + '</b><small class="' + cls + '">' + esc(st) + '</small></span><i>›</i></button>';
+          '<span class="tk-pk-wi"><b>' + esc(c.name) + '</b><small class="' + cls + '">' + esc(st) + (lk && lk.hit && _pk.busy !== c.id ? '<em> · 被发现了</em>' : '') + '</small></span><i>›</i></button>';
       });
     }
     pkMount(pkNav(PK_APP), 'home', h, pkSheetHtml(), function () { _pk.ask = null; showScreen(homeScreen()); }, '');
@@ -24268,9 +24323,10 @@
     });
     h += '</div>';
     var sec = secs[ti], kind = pkKind(sec.name), inner = pkItemsHtml(kind, sec.items, c && c.name);
+    if (look.due) pkSaw(cid, sec, kind);
     if (kind === 'priv' && !_pk.reveal[cid]) {
       inner = '<div class="tk-pk-veil"><div class="tk-pk-under" aria-hidden="true">' + inner + '</div>' +
-        '<div class="tk-pk-frost">' + PK_LOCK + '<p>这一格是 TA 藏起来的。</p><button class="tk-pk-btn" data-pk="see">看</button></div></div>';
+        '<div class="tk-pk-frost">' + PK_LOCK + '<p>这是藏起来的私密记录。</p><button class="tk-pk-btn" data-pk="see">看</button></div></div>';
     }
     h += '<div class="tk-pk-sec k-' + kind + '">' + inner + '</div>';
     h += '<div class="tk-pk-foot"><button class="tk-pk-btn ghost" data-pk="redo">重新翻一遍</button><button class="tk-pk-btn" data-pk="down">放下手机</button></div>';
@@ -24298,6 +24354,8 @@
     else if (act === 'redo') { _pk.ask = { c: currentChatId, redo: 1 }; pkRerender(); }
     else if (act === 'retry') { _pk.err = null; pkStart(currentChatId); }
     else if (act === 'old') { _pk.err = null; pkRerender(); }
+    else if (act === 'forgive') { var g = _pk.ask; _pk.ask = null; pkRerender(); if (g && g.got) pkForgive(g.c, g.old); }
+    else if (act === 'risk') { saveCfg(Object.assign({}, cfg, { pkRisk: !pkRisk() })); pkRerender(); }
     else if (act === 'down') pkLeave();
   }
 
@@ -24326,12 +24384,12 @@
   registerApp({
     id: 'peek', name: PK_APP, color: 'linear-gradient(135deg,#8293B4,#1B2238)',
     icon: PK_ICON, note: true,
-    open: function () { _pk.ask = null; if (!_pk.busy && _pk.err && !_pk.err.busy) _pk.err = null; showScreen('peek'); }
+    open: function () { _pk.ask = null; if (!_pk.busy && _pk.err && !_pk.err.busy) _pk.err = null; showScreen('peek'); pkPutRest(); }
   });
   registerScreen('peek', pkRenderHome);
   registerScreen('peekview', pkRenderView);
   // 换聊天：界面状态全清（存档跟着聊天走）；正在翻的那一次回来会对不上 gen，直接丢
-  try { eventOn(tavern_events.CHAT_CHANGED, function () { _pk.gen++; _pk.busy = ''; _pk.err = null; _pk.strict = {}; _pk.ask = null; _pk.tab = {}; _pk.reveal = {}; }); } catch (e) {}
+  try { eventOn(tavern_events.CHAT_CHANGED, function () { _pk.gen++; _pk.busy = ''; _pk.err = null; _pk.strict = {}; _pk.ask = null; _pk.tab = {}; _pk.reveal = {}; _pk.seen = {}; _pk.putting = {}; }); } catch (e) {}
   // 测试台用：页面上事先放了 __peekTestHook 才把几个内部函数递出去（真酒馆里没有，这一行什么都不做）
   try {
     if (typeof VIEW.__peekTestHook === 'function') VIEW.__peekTestHook({
@@ -24359,6 +24417,10 @@
     P + ' .tk-pk-intro{padding:4px 4px 14px}',
     P + ' .tk-pk-intro b{display:block;font-size:15.5px;font-weight:600;color:#EEF2F8;letter-spacing:.03em}',
     P + ' .tk-pk-intro p{margin:6px 0 0;font-size:12px;line-height:1.7;color:#A9B4C6}',
+    P + ' .tk-pk-wi small em{font-style:normal;color:#F2A48E}',
+    P + ' .tk-pk-risk{display:flex;align-items:center;gap:12px;padding:11px 12px;margin:0 0 16px;border-radius:14px;background:rgba(160,180,215,.07);border:1px solid rgba(160,180,215,.12)}',
+    P + ' .tk-pk-risk>span{flex:1;min-width:0}', P + ' .tk-pk-risk b{display:block;font-size:13px;font-weight:600;color:#EEF2F8}', P + ' .tk-pk-risk small{display:block;margin-top:3px;font-size:11.5px;line-height:1.6;color:#A9B4C6}',
+    P + ' .tk-pk-risk .tk-pf-tg{background:#465069}', P + ' .tk-pk-risk .tk-pf-tg.on{background:#E8B86B}',
     P + ' .tk-pk-h3{display:flex;align-items:center;gap:8px;font-size:11px;letter-spacing:.14em;color:#8E9AB0;margin:4px 4px 8px}',
     P + ' .tk-pk-h3::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,rgba(232,184,107,.5),rgba(232,184,107,0))}',
     P + ' .tk-pk-who{display:flex;width:100%;box-sizing:border-box;align-items:center;gap:11px;padding:9px 12px 9px 9px;margin:0 0 7px;border-radius:14px;background:rgba(160,180,215,.07);border:1px solid rgba(160,180,215,.12);color:inherit;font-family:inherit;text-align:left;cursor:pointer}',
@@ -24375,7 +24437,7 @@
     '@keyframes ' + NS + '-pkup{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}',
     P + ' .tk-pk-sheet b{display:block;font-size:15px;font-weight:600;color:#EEF2F8}',
     P + ' .tk-pk-sheet p{margin:7px 0 14px;font-size:12.5px;line-height:1.7;color:#AEB9CB}',
-    P + ' .tk-pk-shb{display:flex;gap:8px;justify-content:flex-end}', P + ' .tk-pk-shb .tk-pk-btn{flex:1;max-width:150px}',
+    P + ' .tk-pk-shb{display:flex;gap:8px;justify-content:flex-end}', P + ' .tk-pk-shb .tk-pk-btn{flex:1}',
     // 锁屏
     P + ' .tk-pk-lock{flex:1 0 auto;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;padding:30px 18px 22px;text-align:center;color:#DCE3EE;',
     'background:radial-gradient(120% 50% at 80% 0%,hsla(var(--pk-h),50%,55%,.24),hsla(var(--pk-h),50%,55%,0) 70%),radial-gradient(100% 45% at 0% 100%,hsla(var(--pk-h),40%,45%,.18),hsla(var(--pk-h),40%,45%,0) 70%),linear-gradient(180deg,#161D2C 0%,#111724 55%,#0B1019 100%)}',
@@ -39230,8 +39292,11 @@
     extDropNow(e, '作者的脚本拿掉了它'); return true;
   }
   // 登记处里的一个（它的脚本没了就顺手拿掉，返回 null）
+  // 手机自己的 app 也用这一套把事情挂进下一轮正文的（1.40.0 查岗）：id 在 EXT_RESERVED 里，卡里的 app 撞不上；不上桌面单子、不收事件
+  var EXT_HOST = { peek: { id: 'peek', name: '查岗', host: true } };
   function extEntry(id) {
     if (!_xReady) return null;
+    if (Object.prototype.hasOwnProperty.call(EXT_HOST, id)) return EXT_HOST[id];
     var H = extHub(), e = H.apps[id];
     if (!e) return null;
     if (!extAlive(e)) { extDropNow(e, '作者的脚本已经关了'); return null; }
@@ -39239,7 +39304,8 @@
   }
   function extList() { if (!_xReady) return []; var H = extHub(); return H.order.slice().map(function (id) { return extEntry(id); }).filter(Boolean); }
   function extKeys() { return extList().map(function (e) { return e.key; }); }
-  function extHidden(id) { try { return (authorCfg().appsOff || []).indexOf(extKey(id)) !== -1; } catch (x) { return false; } }
+  function extHList() { return !_xReady ? [] : extList().concat(Object.keys(EXT_HOST).map(function (k) { return EXT_HOST[k]; })); }
+  function extHidden(id) { try { if (Object.prototype.hasOwnProperty.call(EXT_HOST, id)) return enabledApps().indexOf(id) === -1; return (authorCfg().appsOff || []).indexOf(extKey(id)) !== -1; } catch (x) { return false; } }
   function extOn(id) { return !!extEntry(id) && !extHidden(id) && !phoneOff(); }
   // 桌面上要摆的（设置里没点灭的），排在自带的后面（enabledApps 接上）
   function extOnKeys() {
@@ -39652,7 +39718,7 @@
     extArmWith(e, p);
     extCtxArm(e);                                                      // 一直挂着的状态（第 2 版）
   }
-  function extArmAll() { if (!_live || !_xReady) return; extList().forEach(function (e) { extArmOne(e.id); }); }
+  function extArmAll() { if (!_live || !_xReady) return; extHList().forEach(function (e) { extArmOne(e.id); }); }
   function extDisarm(id) { try { uninjectPrompts([extInjId(id)]); } catch (x) {} delete _xh.armed[id]; }
   function extDisarmAll() {
     if (!_xReady) return;
@@ -39712,7 +39778,7 @@
   function extOnSwiped(mid) {
     if (!_live) return;
     var fl = extFloor(mid), sw = extSwipeOf(fl);
-    extList().forEach(function (e) {
+    extHList().forEach(function (e) {
       var L = extLastOf(e.id); if (!L || L.fl !== fl) return;
       if (L.sws.indexOf(sw) === -1) extRepend(e, L);
       else if (_xh.armed[e.id] && _xh.armed[e.id].at === L.at) { extDisarm(e.id); _xh.drop[e.id + ':' + L.at] = 1; extHWrite(function (h) { if (h[e.id] && h[e.id].at === L.at) delete h[e.id]; }); }
@@ -39721,7 +39787,7 @@
   function extOnDeleted() {
     if (!_live) return;
     var last = null; try { last = getLastMessageId(); } catch (x) {}
-    extList().forEach(function (e) {
+    extHList().forEach(function (e) {
       var L = extLastOf(e.id);
       if (!L || L.fl == null || last == null || last >= L.fl || _xh.armed[e.id]) return;
       extRepend(e, L);
@@ -39735,7 +39801,7 @@
     var p = { text: t, at: Date.now() }, had = _xh.armed[e.id];
     delete _xh.drop[e.id + ':' + p.at];
     if (!extArmWith(e, p)) return Promise.reject(extErr('fail', '没挂上，下一轮写不进去'));
-    phoneToast('success', (had ? '换成了这一件，' : '') + '下一轮正文会写到它（不消耗回复，发出去之前还能取消）', e.name);
+    if (!e.host) phoneToast('success', (had ? '换成了这一件，' : '') + '下一轮正文会写到它（不消耗回复，发出去之前还能取消）', e.name);
     return extHWrite(function (h) { h[e.id] = p; }).then(function () { return true; });
   }
   function extCancel(e) {
