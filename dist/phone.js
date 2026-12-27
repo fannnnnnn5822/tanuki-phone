@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.40.1';
+  var VERSION = '1.40.2';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -1107,6 +1107,8 @@
     }
     return '';
   }
+  // 12-27 Fan：「重要人物，世界书全部发过去得了，干嘛要截断」「你再自查截断」。人设、{{user}}的设定、消息一律全带；下面两个数只是防有人贴进一整本书的保险，不是平时的上限
+  var WHOLE = 20000, MSG_MAX = 5000;
   function whole(s) { return String(s || '').trim(); }   // 世界书条目整段喂，不截断（9-16 去掉了一路抄下来的字数上限）
   // 一个人的档案：这个聊天里给 TA 建好的人物小卡（§8d）> 现查（lookupPersona）。
   // personaOf 只读不建：聊天以外的 app（信息流 / 小游戏 / 外卖 / 翻糖）有小卡就用，没有就现查，不会偷偷调模型。
@@ -1152,7 +1154,7 @@
       if (inSpans(noise, m.index)) continue;                       // 思维链、规划里抄的格式不算
       try {
         var o = JSON.parse(m[1]), nick = cleanText(o.nick, 16), of = cleanText(o.of, 16);
-        if (nick && of && nick !== of && nick !== '网名' && nick !== '__proto__' && !inlIsUser(of) && !meByNick(nick)) out.push({ nick: nick, of: of, goal: cleanText(o.goal, 120), style: cleanText(o.style, 120), known: o.known === true });
+        if (nick && of && nick !== of && nick !== '网名' && nick !== '__proto__' && !inlIsUser(of) && !meByNick(nick)) out.push({ nick: nick, of: of, goal: cleanText(o.goal, 300), style: cleanText(o.style, 300), known: o.known === true });
       } catch (e) { console.log('[狸猫机] 小号那一行写坏了，跳过'); }
     }
     return out;
@@ -1260,7 +1262,11 @@
   async function looseProfile(c, es) {
     var s = looseSections(c, es || [], false);
     if (s.length) return whole(s[0].text);
-    try { var d = substitudeMacros('{{description}}'); if (d && d.indexOf(c.name) !== -1) return whole(d.slice(0, 2500)); } catch (e2) {}
+    // 主角：介绍全文。别的人：只要提到名字的那几段（以前是介绍的前 2500 字，常常一个字都没提到这个人）
+    try {
+      var d = substitudeMacros('{{description}}'), mc = cardMainContact();
+      if (d && d.indexOf(c.name) !== -1) return whole(mc && mc.id === c.id ? d : d.split(/\n\s*\n/).filter(function (x) { return x.indexOf(c.name) !== -1; }).join('\n\n'));
+    } catch (e2) {}
     return '';
   }
   // 线上说话方式：「线上人设」条目里提到这个人的那几段（去掉纯头像/背景清单行）
@@ -3015,15 +3021,15 @@
       al = al.map(function (x) { return cleanText(x, 40); }).filter(function (x, i, arr) { return x && x !== name && arr.indexOf(x) === i; }).slice(0, 8);
       var o = { id: id, name: name };
       if (al.length) o.aliases = al;
-      o.relation = cleanText(c.relation, 20);
-      o.voice = cleanText(c.voice, 1500, true);
+      o.relation = cleanText(c.relation, 60);
+      o.voice = cleanText(c.voice, Infinity, true);
       o.theme = /^#[0-9a-f]{6}$/i.test(String(c.theme || '')) ? String(c.theme) : themeFor(name);
       o.avatar = cleanAvatar(c.avatar);
       if (!o.avatar && (c.avd === 'off' || /^a\d{3}\.webp$/.test(String(c.avd)))) o.avd = c.avd;   // 不用头像 / 图库里挑的那张（avdWants）
       var rk = cleanText(c.remark, 16); if (rk && rk !== name) o.remark = rk;                     // 备注：只有{{user}}看得到（showName）
       var rl = cleanText(c.real, 40), ac = c.acct === 'alt' ? (c.expose === 'open' ? 'ask' : 'hide') : c.acct;   // 'alt' / expose：Between 自改版 v10 的写法
       if (rl && rl !== name && /^(hide|ask|known)$/.test(ac)) { o.acct = ac; o.real = rl; }       // 这是谁的小号（npcInfo）
-      if (c.npc && c.npc.of) o.npc = { nick: cleanText(c.npc.nick, 16) || name, of: cleanText(c.npc.of, 40), goal: cleanText(c.npc.goal, 120), style: cleanText(c.npc.style, 120) };   // 正文里开的小号，存进通讯录的
+      if (c.npc && c.npc.of) o.npc = { nick: cleanText(c.npc.nick, 16) || name, of: cleanText(c.npc.of, 40), goal: cleanText(c.npc.goal, 300), style: cleanText(c.npc.style, 300) };   // 正文里开的小号，存进通讯录的
       if (c.nf === 1 || c.nf === true) o.nf = 1;          // 开局还没加好友（12-24，Between 老师的好友申请）：每个新聊天都得先加上才能聊
       if (c.memo === 0 || c.memo === false) o.memo = 0;   // 📝 桌面备忘录（12-12 第四批）：资料页里给 TA 关了＝0；开着不存
       if (langId(c.lang)) { o.lang = c.lang; if (c.trs === 1) o.trs = 1; }   // 双语聊天（12-23）：发消息用的语言、译文一直显示
@@ -3041,7 +3047,7 @@
       var mem = (Array.isArray(g.members) ? g.members : []).map(function (x) { return String(x || '').trim().slice(0, 40); })
         .filter(function (x, i, arr) { return x && arr.indexOf(x) === i; }).slice(0, 60);
       ids[id] = 1;
-      out.push({ id: id, name: name, icon: cleanText(g.icon, 4) || '\u{1F4AC}', members: mem, open: g.open === true || g.open === 'true', desc: cleanText(g.desc, 300, true) });
+      out.push({ id: id, name: name, icon: cleanText(g.icon, 4) || '\u{1F4AC}', members: mem, open: g.open === true || g.open === 'true', desc: cleanText(g.desc, Infinity, true) });
     });
     return out.slice(0, 40);
   }
@@ -3084,7 +3090,7 @@
   var SHELL_BY = {}; SHELL_SKINS.forEach(function (x) { SHELL_BY[x[0]] = x; });
   // 12-13 锁脸按名字跟卡走，和相册里 AI 写的长相用同样的长度。玩家分行填的标签接回一串。
   var FACE_MAX = 40;
-  function faceTags(s) { return typeof s === 'string' ? cleanText(s.trim().replace(/[\s,，]*[\r\n]+[\s,，]*/g, ', '), 400) : ''; }
+  function faceTags(s) { return typeof s === 'string' ? cleanText(s.trim().replace(/[\s,，]*[\r\n]+[\s,，]*/g, ', '), 1000) : ''; }
   function faceLockCfgOf(f) {
     var o = {}, count = 0;
     Object.keys(f).some(function (k) {
@@ -3138,7 +3144,7 @@
   //  手机找 AI 写这个 app 时（phoneGenerate 的 opt.app）放在要求最前面；没写就什么都不加，提示词和以前一字不差。
   //  设置 →「这张卡的手机」里，每个点亮的、会找 AI 的 app 下面一个小输入框（作者向导第 4 步「手机上装什么」就到这儿）。
   //  别的 app（以后加的）想要这个框：registerApp 时给 note: true，调 phoneGenerate 时给 app: 自己的 id。
-  var APP_NOTE_MAX = 120;
+  var APP_NOTE_MAX = 1000;
   var APP_NOTE_EG = { weibo: '星网上的公开广场，大家用代号发言', xhs: '联邦女孩分享穿搭和约会的地方', ins: '上流圈子晒日常的地方', forum: '军校内部的匿名墙', fan: '书粉追更、嗑男女主的地方',
     swipe: '只给哨兵和向导配对的软件', food: '黑市跑腿，什么都能送', games: '古代的投壶、行酒令', toy: '研究所发的神经同步装置' };
   function noteApp(id) { var a = APPS[id]; return !!a && id !== 'chat' && (Object.prototype.hasOwnProperty.call(APP_NOTE_EG, id) || a.note === true); }
@@ -5755,9 +5761,9 @@
     var h = navHtml(id ? '编辑联系人' : '加个联系人') + '<div class="tk-list"><div class="tk-card">' +
       '<div class="tk-pe-head" id="' + NS + '-pe-prev">' + avBox(c.name ? c : { name: '?', theme: theme }) + '<div><b>' + esc(c.name || '新联系人') + '</b><p>' + esc(c.relation || '') + '</p></div></div>' +
       '<div class="tk-f"><label>名字（必填）</label><input id="' + NS + '-pe-name" value="' + esc(c.name) + '" maxlength="40" autocomplete="off" placeholder="和卡里写的一样，手机才找得到 TA 的设定"></div>' +
-      '<div class="tk-f"><label>别名（可不填，用顿号隔开：小名、外号、称呼）</label><input id="' + NS + '-pe-al" value="' + esc((c.aliases || []).join('、')) + '" maxlength="80" autocomplete="off"></div>' +
-      '<div class="tk-f"><label>和你的关系（几个字）</label><input id="' + NS + '-pe-rel" value="' + esc(c.relation || '') + '" maxlength="20" autocomplete="off" placeholder="哥哥 / 同桌 / 上司"></div>' + nfFieldHtml(c) +
-      '<div class="tk-f"><label>一句话人设 / 说话方式（可不填）</label><textarea id="' + NS + '-pe-voice" maxlength="1500" placeholder="比如：嘴硬心软，句子短，不爱用标点">' + esc(c.voice || '') + '</textarea>' +
+      '<div class="tk-f"><label>别名（可不填，用顿号隔开：小名、外号、称呼）</label><input id="' + NS + '-pe-al" value="' + esc((c.aliases || []).join('、')) + '" maxlength="300" autocomplete="off"></div>' +
+      '<div class="tk-f"><label>和你的关系（几个字）</label><input id="' + NS + '-pe-rel" value="' + esc(c.relation || '') + '" maxlength="60" autocomplete="off" placeholder="哥哥 / 同桌 / 上司"></div>' + nfFieldHtml(c) +
+      '<div class="tk-f"><label>一句话人设 / 说话方式（可不填）</label><textarea id="' + NS + '-pe-voice" placeholder="比如：嘴硬心软，句子短，不爱用标点">' + esc(c.voice || '') + '</textarea>' +
         '<p class="tk-hint">第一次和 TA 聊天时，手机会用酒馆现在接的 AI 把卡里关于 TA 的设定读一遍，记成这个聊天里的「人物小卡」；这里写的会作为一行速记一起带上。</p>' +
         (id ? '<div class="tk-btns"><button class="tk-btn" id="' + NS + '-pe-card">看 TA 在这个聊天里的人物小卡' + cardDotHtml(id) + '</button></div>' : '') + '</div>' +
       '<p><b>颜色</b>（群里 TA 名字的颜色、没头像时的底色）</p>' +
@@ -5775,7 +5781,7 @@
     function read() {
       var col = colBox.querySelector('.tk-pill.on'), m = avmBox.querySelector('.tk-pill.on'), mode = m ? m.dataset.v : 'lib';
       var av = mode === 'cover' ? 'cover' : (mode === 'url' ? $('pe-url').value.trim() : (mode === 'file' ? (picked || (isPickedImg(c.avatar) ? c.avatar : '')) : ''));
-      return { name: cleanText($('pe-name').value, 40), aliases: $('pe-al').value, relation: cleanText($('pe-rel').value, 20), voice: cleanText($('pe-voice').value, 1500, true),
+      return { name: cleanText($('pe-name').value, 40), aliases: $('pe-al').value, relation: cleanText($('pe-rel').value, 60), voice: cleanText($('pe-voice').value, Infinity, true),
         theme: col ? col.dataset.v : (theme || themeFor($('pe-name').value)), avatar: av, mode: mode, avd: mode === 'none' ? 'off' : mode === 'lib' ? c.avd : '' };
     }
     function preview() {
@@ -6167,10 +6173,10 @@
       h += '<div class="tk-card tk-pf-sec"><div class="tk-pf-h"><h3>资料</h3><small>改了只存在你这边</small></div>' +
         '<div class="tk-f"><label>备注（只有你看得到）</label><input id="' + NS + '-pe-rmk" value="' + esc(c.remark || '') + '" maxlength="16" autocomplete="off" placeholder="不填就显示名字"></div>' +
         '<div class="tk-f"><label>名字</label><input id="' + NS + '-pe-name" value="' + esc(c.name) + '" maxlength="40" autocomplete="off"></div>' +
-        '<div class="tk-f"><label>别名（顿号隔开，可不填）</label><input id="' + NS + '-pe-al" value="' + esc((c.aliases || []).join('、')) + '" maxlength="80" autocomplete="off"></div>' +
-        '<div class="tk-f"><label>和你的关系</label><input id="' + NS + '-pe-rel" value="' + esc(c.relation || '') + '" maxlength="20" autocomplete="off" placeholder="哥哥 / 同桌 / 上司"></div>' + nfFieldHtml(c) +
+        '<div class="tk-f"><label>别名（顿号隔开，可不填）</label><input id="' + NS + '-pe-al" value="' + esc((c.aliases || []).join('、')) + '" maxlength="300" autocomplete="off"></div>' +
+        '<div class="tk-f"><label>和你的关系</label><input id="' + NS + '-pe-rel" value="' + esc(c.relation || '') + '" maxlength="60" autocomplete="off" placeholder="哥哥 / 同桌 / 上司"></div>' + nfFieldHtml(c) +
         '<div class="tk-f"><label>颜色</label><div class="tk-pills" id="' + NS + '-pe-col">' + PERSON_SWATCHES.map(function (hx) { return '<span class="tk-pill tk-pf-sw' + (theme.toLowerCase() === hx.toLowerCase() ? ' on' : '') + '" data-v="' + hx + '" title="' + hx + '"><i class="tk-sw" style="background:' + hx + '"></i></span>'; }).join('') + '</div></div>' +
-        '<div class="tk-f"><label>说话方式（一句就够，可不填）</label><input id="' + NS + '-pe-voice" value="' + esc(c.voice || '') + '" maxlength="1500" autocomplete="off" placeholder="比如：嘴硬心软，句子短，不爱用标点"></div>' +
+        '<div class="tk-f"><label>说话方式 / 人设（一句就够，写长也行，可不填）</label><textarea id="' + NS + '-pe-voice" autocomplete="off" placeholder="比如：嘴硬心软，句子短，不爱用标点">' + esc(c.voice || '') + '</textarea></div>' +
         '<div class="tk-btns"><button class="tk-btn pri" id="' + NS + '-pe-save">保存</button></div><div class="tk-note" id="' + NS + '-pe-note"></div></div>';
     } else if (temp && c.grp) {
       h += '<div class="tk-card tk-pf-sec"><p>这是正文里写到的一个群，手机里还没有这个群，群里的话先放在这里，每句前面写着是谁说的。只在这个聊天里。</p></div>';
@@ -6275,7 +6281,7 @@
       var name = cleanText($('pe-name').value, 40), col = colBox.querySelector('.tk-pill.on');
       if (!name) { note('名字要填', 'bad'); $('pe-name').focus(); return; }
       if (CONTACTS.concat(EXTRAS).some(function (x) { return x.name === name && x.id !== id; })) { note('已经有一个叫「' + name + '」的人了', 'bad'); return; }
-      var obj = Object.assign({}, c, { name: name, remark: $('pe-rmk').value, aliases: keepOldName(c, name, $('pe-al').value), relation: cleanText($('pe-rel').value, 20), voice: cleanText($('pe-voice').value, 1500, true), theme: col ? col.dataset.v : theme, nf: nfFieldOn() ? 1 : 0 });
+      var obj = Object.assign({}, c, { name: name, remark: $('pe-rmk').value, aliases: keepOldName(c, name, $('pe-al').value), relation: cleanText($('pe-rel').value, 60), voice: cleanText($('pe-voice').value, Infinity, true), theme: col ? col.dataset.v : theme, nf: nfFieldOn() ? 1 : 0 });
       var btn = $('pe-save'); btn.disabled = true; btn.textContent = '正在存…';
       savePlayerCfg({ contacts: CONTACTS.map(function (x) { return x.id === id ? obj : x; }) }).then(function () { if (typeof fdRename === 'function') fdRename(c.name, name); refreshSyncRule(); refreshInjection(); redraw(true); var n2 = $('pe-note'); if (n2) { n2.textContent = '存好了'; n2.className = 'tk-note ok'; } },
         function (e) { btn.disabled = false; btn.textContent = '保存'; note('没存上：' + ((e && e.message) || e), 'bad'); });
@@ -6799,9 +6805,9 @@
     '@media (hover:hover){' + P + ' .tk-redo::after{content:"重新回";position:absolute;right:4px;bottom:calc(100% - 3px);padding:2px 7px;border-radius:999px;background:rgba(255,255,255,.96);color:var(--ink2);font-size:10.5px;line-height:1.5;white-space:nowrap;box-shadow:0 2px 6px rgba(42,34,26,.14);opacity:0;pointer-events:none;transition:opacity .12s}' + P + ' .tk-redo:hover::after,' + P + ' .tk-redo:focus-visible::after{opacity:1}}'
   );
 
-  // ─── 从这张卡里找人：读卡的介绍 + 世界书里讲人物的几段（合计约一万六千字；12-03 真机：四千字时 8 个人只找回 5 个、家里人和群全丢），调一次模型，回来是一张勾选单 ───
-  var FP_WB_MAX = 16000, FP_DESC_MAX = 6000, FP_FIRST_MAX = 1500, FP_ENTRY_MAX = 3000;
-  var FP_STORY_RECENT = 4000, FP_STORY_OLDER = 8000;   // 聊天的剧情（12-11）：最近几楼原文 / 记忆插件和摘要，各最多多少字
+  // ─── 从这张卡里找人：读卡的介绍 + 世界书里讲人物的几段（12-27 起开着的条目都整条读，加到十万字为止；12-03 真机：四千字时 8 个人只找回 5 个、家里人和群全丢），调一次模型，回来是一张勾选单 ───
+  var FP_WB_MAX = 100000, FP_DESC_MAX = WHOLE * 2, FP_FIRST_MAX = WHOLE;
+  var FP_STORY_RECENT = 12000, FP_STORY_OLDER = 12000;   // 聊天的剧情（12-11）：最近几楼原文 / 记忆插件和摘要，各最多多少字
   var FP_PEOPLE_RE = /NPC|人物|角色|人设|配角|主角|关系|家人|家庭|亲属|亲友|朋友|同学|同事|队友|室友|邻居|通讯录|联系人|群聊|线上|cast|character|people|relationship/i;
   var FP_SKIP_RE = /格式|规则|输出|状态栏|变量|mvu|initvar|思维链|\bcot\b|预设|指令|前端|美化|正则|示例|example|format|jailbreak|破限|总结|summary/i;
   var FP_SAMPLE = ['顾北', '阿杰', '周末打球群'];       // 提示词里的样例名字：资料里没有就当模型抄了样例，丢掉
@@ -6823,7 +6829,7 @@
     desc = fpClip(sub(desc), FP_DESC_MAX);
     var first = d && d.first_mes ? fpClip(sub(d.first_mes), FP_FIRST_MAX) : '';
     var es = []; try { es = await wbEntries(); } catch (e2) {}
-    var on = (es || []).filter(function (e) { return e && e.enabled !== false && String(e.content || '').trim() && !FP_SKIP_RE.test(String(e.name || '')); });
+    var on = (es || []).filter(function (e) { return e && e.enabled !== false && String(e.content || '').trim() && !FP_SKIP_RE.test(String(e.name || '')) && !CARD_WB_CODE.test(e.content); });
     var ranked = on.map(function (e, i) {
       var n = String(e.name || ''), t = String(e.content || ''), r = 3;
       if (FP_PEOPLE_RE.test(n)) r = 0;
@@ -6832,10 +6838,10 @@
       return { e: e, r: r, i: i };
     }).sort(function (a, b) { return a.r - b.r || a.i - b.i; });
     var parts = [], left = FP_WB_MAX;
-    for (var k = 0; k < ranked.length && left > 200; k++) {
+    for (var k = 0; k < ranked.length; k++) {
       var head = '〔' + String(ranked[k].e.name || '').slice(0, 24) + '〕\n';
-      var txt = fpClip(sub(ranked[k].e.content), Math.min(ranked[k].r < 3 ? FP_ENTRY_MAX : 1200, left - head.length));
-      if (txt) { parts.push(head + txt); left -= head.length + txt.length + 2; }
+      var txt = fpClip(sub(ranked[k].e.content), Infinity);
+      if (txt && head.length + txt.length <= left) { /* 整条带，放不下的这一条不带，接着看后面短的 */ parts.push(head + txt); left -= head.length + txt.length + 2; }
     }
     var wb = parts.join('\n\n'), name = cardName();
     // 12-11 玩家青空（卡里的人是剧情里随机生成的，只记在柏宝书里）+ Fan「其他记忆插件也是」：聊天的剧情也读——
@@ -6878,7 +6884,7 @@
       };
       var addP = function (name, rel, voice) {
         var n = nameOf(name); if (!n) return;
-        var r = cleanText(String(rel == null ? '' : rel).replace(/\*\*/g, ''), 20), v = cleanText(String(voice == null ? '' : voice).replace(/\*\*/g, ''), 200);
+        var r = cleanText(String(rel == null ? '' : rel).replace(/\*\*/g, ''), 60), v = cleanText(String(voice == null ? '' : voice).replace(/\*\*/g, ''), 500);
         if (FP_JUNK.test(r)) r = '';
         for (var i = 0; i < out.people.length; i++) if (out.people[i].name === n) { if (!out.people[i].relation) out.people[i].relation = r; if (!out.people[i].voice) out.people[i].voice = v; return; }
         if (out.people.length < 30) out.people.push({ name: n, relation: r, voice: v });
@@ -8068,8 +8074,8 @@
   var SW_DAY_LIKES = 5;         // 每个剧情日能点几个 ♥（撤回一张喜欢＝还回一个）。稀缺才让每一下有分量
   var SW_DAY_SUPERS = 1;        // 每个剧情日能点几个 ★
   var SW_HIST_MAX = 40;         // 划过的记录留多少条（撤回 + 「刷到过的人」名单用）
-  var SW_WB_MAX = 1500;         // 世界书最多摘多少字进提示词（只挑几小段，绝不整本拉）
-  var SW_CTX_MAX = 3000;        // 主线剧情最多带多少字（取最近的那一截）
+  var SW_WB_MAX = 4000;         // 世界书最多摘多少字进提示词（只挑几小段，绝不整本拉）
+  var SW_CTX_MAX = 6000;        // 主线剧情最多带多少字（取最近的那一截）
   var SW_COPY = {
     sub: '附近',
     busyT: '正在找附近的人…', busyS: '今天附近的人一次刷出来，要等一小会儿',
@@ -9413,7 +9419,7 @@
     var nn = hasPh && slots.some(function (x) { return x.ph && x.ph.sex === 'nn'; });
     var me = '';
     try { me = String(substitudeMacros('{{persona}}') || ''); if (me.indexOf('{{') !== -1) me = ''; } catch (e) {}
-    me = swClip(me, 400);
+    me = swClip(me, 20000);
     // 宿主 mainContext(上限)：先放最近几楼（留最后的），还有地方才往前加更早的摘要（§8s）；后面那句是保险
     var ctx = mainContext(SW_CTX_MAX); if (ctx.length > SW_CTX_MAX) ctx = '…' + ctx.slice(-SW_CTX_MAX);
     var known = swNames(CONTACTS.concat(EXTRAS, dynContacts()).map(function (c) { return c && c.name ? c.name + (c.relation ? '（' + c.relation + '）' : '') : ''; }), 40);
@@ -9529,8 +9535,8 @@
     taken[key] = 1;
     var out = {
       id: 'sw' + stamp + '_' + i, name: name, age: age > 0 ? Math.max(18, Math.min(age, 90)) : '',
-      job: job.slice(0, 120), pic: swTxt(o.pic).slice(0, 80), bio: bio.slice(0, 300), tags: swTags(o.tags),
-      q: q.slice(0, 80), a: a.slice(0, 300),
+      job: job.slice(0, 120), pic: swTxt(o.pic).slice(0, 80), bio: bio.slice(0, 1000), tags: swTags(o.tags),
+      q: q.slice(0, 80), a: a.slice(0, 600),
       match: m == null ? Math.random() < 0.8 : m,   // 模型漏写配对：按「大多数会配上」掷一下
       cat: swTxt(o.cat).slice(0, 30)
     };
@@ -10504,7 +10510,7 @@
       fdUnswap(list);
       (list || []).forEach(function (c) {
         if (!c) return;
-        var au = who(c.au), tx = fdClip(fdNone(c.tx), 200);
+        var au = who(c.au), tx = fdClip(fdNone(c.tx), 600);
         if (!tx || mine(au) || FD_PREAMBLE.test(au) || seen[au + '|' + tx]) return;
         seen[au + '|' + tx] = 1; res.push({ au: au, tx: tx });
       });
@@ -10513,7 +10519,7 @@
     var posts = [], seenP = {};
     (out.posts || []).forEach(function (p) {
       if (!p) return;
-      var q = { au: who(p.au), ti: fdClip(fdNone(p.ti), 40), tx: fdClip(fdNone(p.tx), 800),
+      var q = { au: who(p.au), ti: fdClip(fdNone(p.ti), 40), tx: fdClip(fdNone(p.tx), 5000),
         img: fdClip(fdNone(fdStr(p.img).replace(/^(图|配图)\s*[:：]\s*/, '')), 80), tags: fdTagList(p.tags), bd: fdClip(fdNone(fdStr(p.bd).replace(/[【】\[\]]/g, '')), 8), lk: fdStr(p.lk).slice(0, 160), cm: cms(p.cm) };   // lk 放宽到 160：朋友圈的赞是一串人名（数字的照样只读前面的数）
       if (mine(q.au) || !(q.tx || q.ti || q.img)) return;
       var k = q.au + '|' + q.ti + '|' + q.tx; if (seenP[k]) return; seenP[k] = 1;
@@ -10629,7 +10635,7 @@
     for (var i = 0; i < picked.length; i++) {
       var c = picked[i], per = '';
       try { per = al && circle ? await personaBase(npcBase(c)) : await personaOf(c); } catch (e) {}
-      per = fdOneLine(per || c.voice || '', 200);
+      per = fdOneLine(per || c.voice || '', 1000);
       out.push('· ' + c.name + rel(c) + '：' + (per || '照这个人在剧情里的样子写'));
     }
     if (circle) {
@@ -11052,7 +11058,7 @@
     var inp = $('fd-in'); if (!inp || FD_JOB) return;
     var tx = inp.value.trim(); if (!tx) { inp.focus(); return; }
     var key = pid + ':' + postId;
-    var cm = { id: fdId('c'), au: fdMe(pid).nm, me: true, tx: tx.slice(0, 300), t: hhmm(), d: fdToday(), wait: true };
+    var cm = { id: fdId('c'), au: fdMe(pid).nm, me: true, tx: tx.slice(0, 1000), t: hhmm(), d: fdToday(), wait: true };
     inp.value = ''; delete FD_DRAFT['c:' + key];
     fdSave(pid, function (f) { var p = fdPostIn(f, postId); if (p) p.cm = p.cm.concat(cm).slice(-FD_CM_MAX); }).then(function () {
       FD_JUMP = { key: key, to: 'bottom', at: Date.now() };
@@ -11072,7 +11078,7 @@
     if (!tx && !img) { say('写点什么再发。'); if ($('fd-tx')) $('fd-tx').focus(); return; }
     var on = $('fd-bd') ? $('fd-bd').querySelector('.tk-pill.on') : null;
     var id = fdId('m');
-    var post = { id: id, au: fdMe(pid).nm, me: true, ti: ti.slice(0, 40), tx: tx.slice(0, 800), img: img.slice(0, 80), tags: [],
+    var post = { id: id, au: fdMe(pid).nm, me: true, ti: ti.slice(0, 40), tx: tx.slice(0, 5000), img: img.slice(0, 80), tags: [],
       bd: on ? on.getAttribute('data-v') : '', t: hhmm(), d: fdToday(), lk: 0, cm: [], wait: true };
     if (fdHas(pid, '题') && !post.ti) post.ti = fdOneLine(tx || img, 20);
     delete FD_DRAFT[pid];
@@ -11107,7 +11113,7 @@
   function fdShareTo(pid, p, c, inView, aid) {
     var a = FEED_APPS[pid], ph = null, cid = aid || c.id;
     if (p.img && typeof alKey === 'function' && typeof alByKey === 'function') ph = alByKey(alKey(fdPicFrom(p), p.img));   // 配图冲洗过：小卡上带那张照片
-    var s = { app: fdRoot(pid), an: a.name, w: a.postWord, id: p.id, au: fdAu(pid, p), me: !!p.me, ti: fdOneLine(p.ti, 40), tx: fdClip(p.tx, 300), img: p.img ? fdOneLine(p.img, 80) : '', ph: ph ? ph.id : '' };
+    var s = { app: fdRoot(pid), an: a.name, w: a.postWord, id: p.id, au: fdAu(pid, p), me: !!p.me, ti: fdOneLine(p.ti, 40), tx: fdClip(p.tx, 5000), img: p.img ? fdOneLine(p.img, 80) : '', ph: ph ? ph.id : '' };
     var m = { sender: 'user', kind: 'post', text: fdShareText(s), time: hhmm(), d: stampD(), id: phoneUid('u'), post: s };
     return Promise.resolve(histAppend(cid, [m], 1)).then(function () {   // 攒着：和回车攒一条一样
       try { chatBackTo(inView ? 'feedpost' : 'feed', cid, inView ? pid + ':' + p.id : pid); } catch (e) {}
@@ -11231,7 +11237,7 @@
   function fdPicCtx(ref) {
     var m = String(ref || '').match(/^([\w@]+):(.+)$/); if (!m || !fdGet(m[1])) return null;
     var a = FEED_APPS[m[1]], p = fdFind(m[1], m[2]); if (!p) return null;
-    return { app: a.name, word: a.postWord, text: [p.ti, p.tx].filter(Boolean).join('\n').slice(0, 600), pt: p.pt || null };
+    return { app: a.name, word: a.postWord, text: [p.ti, p.tx].filter(Boolean).join('\n').slice(0, 5000), pt: p.pt || null };
   }
   function fdRich(pid, s) {
     var h = esc(s || '');
@@ -11520,7 +11526,7 @@
   }
   function mmCmBar(pid) {
     if (!MM_CM) return '';
-    return '<div class="fd-bar fd-mmbar"><input id="' + NS + '-fd-in" placeholder="' + esc(MM_CM.to ? '回复' + mmShow(MM_CM.to) + '：' : FEED_APPS[pid].say) + '" maxlength="280" autocomplete="off" name="tk-fd-cm">' +
+    return '<div class="fd-bar fd-mmbar"><input id="' + NS + '-fd-in" placeholder="' + esc(MM_CM.to ? '回复' + mmShow(MM_CM.to) + '：' : FEED_APPS[pid].say) + '" maxlength="1000" autocomplete="off" name="tk-fd-cm">' +
       '<button class="fd-go" data-fd="msend"' + (FD_JOB ? ' disabled' : '') + '>' + (FD_JOB ? '稍等' : '发送') + '</button></div>';
   }
   function mmCmBind(pid) {
@@ -11842,7 +11848,7 @@
     else if (fail) h += fdState(fail, 'bad', 'retry', '再试一次');
     else if (p.wait) h += fdState('还没有人' + a.cmWord + '。', 'wait', 'retry', '叫大家来看看');
     else if (waitCm) h += fdState('你的' + a.cmWord + '还没人回。', 'wait', 'retry', '叫人回复');
-    h += '</div><div class="fd-bar"><input id="' + NS + '-fd-in" placeholder="' + esc(a.say) + '" maxlength="300" autocomplete="off" name="tk-fd-cm">' +
+    h += '</div><div class="fd-bar"><input id="' + NS + '-fd-in" placeholder="' + esc(a.say) + '" maxlength="1000" autocomplete="off" name="tk-fd-cm">' +
       '<button class="fd-go" data-fd="send"' + (FD_JOB ? ' disabled' : '') + '>' + (FD_JOB ? '稍等' : '发送') + '</button></div></div>';
     body().innerHTML = h;
     fdBind(pid, postId);
@@ -11866,7 +11872,7 @@
       return '<span class="tk-pill' + ((d.bd ? d.bd === b : i === 0) ? ' on' : '') + '" data-fd="bd" data-v="' + esc(b) + '">' + esc(b) + '</span>';
     }).join('') + '</div>';
     if (fdHas(pid, '题')) h += '<label>标题</label><input id="' + NS + '-fd-ti" maxlength="40" autocomplete="off" name="tk-fd-ti" placeholder="' + esc(ph.ti || '') + '" value="' + esc(d.ti || '') + '">';
-    h += '<label>' + (fdRoot(pid) === 'ins' ? '配文' : '正文') + '</label><textarea id="' + NS + '-fd-tx" maxlength="800" autocomplete="off" name="tk-fd-tx" placeholder="' + esc(ph.tx || '') + '">' + esc(d.tx || '') + '</textarea>';
+    h += '<label>' + (fdRoot(pid) === 'ins' ? '配文' : '正文') + '</label><textarea id="' + NS + '-fd-tx" maxlength="5000" autocomplete="off" name="tk-fd-tx" placeholder="' + esc(ph.tx || '') + '">' + esc(d.tx || '') + '</textarea>';
     if (fdHas(pid, '图')) h += '<label>配图' + (a.img === 'always' ? '' : '（可不填）') + '</label><input id="' + NS + '-fd-img" maxlength="80" autocomplete="off" name="tk-fd-img" placeholder="' + esc(ph.img || '写一句照片里拍了什么') + '" value="' + esc(d.img || '') + '">';
     h += '<p class="fd-tip">' + (fdHas(pid, '图') ? '配图不用真图片：写一句画面描述，手机会做成一张图卡。' : '') + (a.circle ? '发出去后' + (a.acct ? '这个号的好友' : '通讯录里的朋友') + '会来点赞、' : '发出去后大家会来') + a.cmWord + '（消耗 1 次回复）。</p>' +
       '<div class="tk-btns"><button class="tk-btn pri fd-pub" data-fd="publish">发布</button></div><div class="tk-note" id="' + NS + '-fd-note"></div></div></div></div>';
@@ -12385,8 +12391,8 @@
   // ══════════════════════════════════════
   var FO_APP = '外卖';          // app 叫什么只改这一行
   var FO_N = 8;                 // 一次写几家店
-  var FO_WB_MAX = 1200;         // 世界书最多摘多少字（借翻糖 swWorld() 挑的世界观段落）
-  var FO_CTX_MAX = 2000;        // 主线剧情最多带多少字（取最近的那一截）
+  var FO_WB_MAX = 3000;         // 世界书最多摘多少字（借翻糖 swWorld() 挑的世界观段落）
+  var FO_CTX_MAX = 5000;        // 主线剧情最多带多少字（取最近的那一截）
   var FO_ORDERS_MAX = 30;
   var FO_STEPS = ['商家接单', '骑手取餐', '配送中', '已送达'];
 
@@ -12949,7 +12955,7 @@
   }
 
   // ─── SD 原样的数（五子棋 13×13 五连胜；表情包局 5 个来回一换边；假装发图 10 张；凑单 5 项；二十问）───
-  var VG_N = 13, VG_ROUNDS = 5, VG_PIC_N = 10, VG_BILL_N = 5, VG_WHAT_MAX = 40, VG_TEXT_MAX = 200;
+  var VG_N = 13, VG_ROUNDS = 5, VG_PIC_N = 10, VG_BILL_N = 5, VG_WHAT_MAX = 40, VG_TEXT_MAX = 1000;
   var VG_DIRS = [[1, 0], [0, 1], [1, 1], [1, -1]];
   var VG_PIC_RE = /^\[发送了照片[：:][^\[\]]+\]$/;
   var VG_GQ_N = 20, VG_GW_MAX = 20, VG_GA = ['是', '不是', '无关'];
@@ -13094,7 +13100,7 @@
     return out.sort(function (a, z) { return (z.lastAt || 0) - (a.lastAt || 0); });
   }
   // 这一局里冒出来的一句（s：'me' 你 / 'ta' TA / 'sys' 旁白）：先攒在 G._out 里，同一笔写入时换成聊天记录里的消息（gmOutMsgs），_out 不进存档
-  function gmPush(G, s, k, x) { (G._out = G._out || []).push({ s: s, k: k || 'text', x: String(x == null ? '' : x).slice(0, 400) }); }
+  function gmPush(G, s, k, x) { (G._out = G._out || []).push({ s: s, k: k || 'text', x: String(x == null ? '' : x).slice(0, 2000) }); }
   function gmSys(G, x) { if (x) gmPush(G, 'sys', 'text', x); }
   var _gmSeq = 0;
   // 一句 → 聊天记录里的一条（和宿主私聊的消息一个样子，多一个 g＝这一局；照片是 kind:'pic'，表情包是 <bqb>名字</bqb>，旁白是 sender:'system'）
@@ -13132,7 +13138,7 @@
       if (L.length) {
         if (!G.cid) G.cid = cid;
         adds.push(Object.assign(gmMsgOf(G, { s: 'sys', x: '之前在「' + GM_APP + '」里玩「' + (GM[G.t] ? GM[G.t].name : '小游戏') + '」时说的话' }, c, String(L[0].tm || ''), d), { mig: 1 }));
-        L.forEach(function (o) { adds.push(Object.assign(gmMsgOf(G, { s: o.s, k: o.k, x: String(o.x).slice(0, 400) }, c, String(o.tm || ''), d), { mig: 1 })); });
+        L.forEach(function (o) { adds.push(Object.assign(gmMsgOf(G, { s: o.s, k: o.k, x: String(o.x).slice(0, 2000) }, c, String(o.tm || ''), d), { mig: 1 })); });
         gmHistPush(p, cid, adds);
       }
       delete G.talk; G.mig = 1;
@@ -13189,7 +13195,7 @@
       if (pm) {
         var before = t.slice(0, pm.index).trim(), after = t.slice(pm.index + pm[0].length).trim();
         if (before) text(before);
-        out.push({ k: 'pic', x: pm[1].trim().slice(0, 200) });
+        out.push({ k: 'pic', x: pm[1].trim().slice(0, 1000) });
         if (after) text(after);
         return;
       }
@@ -18188,7 +18194,7 @@
   }
   // 念一句：喘息句（拟声 + 省略号两处以上）放慢、在省略号处拆段分开合成，段间真停顿；句首提示只给 Fish 加标签
   async function vcSay(c, text, cid, sig, cue) {
-    if (text.length > 240) text = text.slice(0, 240);
+    if (text.length > 1000) text = text.slice(0, 1000);
     var cueTag = (c.backend === 'fish' && cue && VC_CUE_TAG[cue]) || '';
     if ((text.match(VC_MOAN_RE) || []).length < 2) return vcSpeakOne(c, cueTag ? cueTag + ' ' + text : text, cid, sig);
     c = Object.assign({}, c, { speed: vcMoanSpeedOf(c) });
@@ -18383,7 +18389,7 @@
     var k = info.key;
     if (_vbCache[k]) return Promise.resolve(_vbCache[k]);
     if (_vbBusy[k]) return _vbBusy[k];
-    var text = info.say.length > 240 ? info.say.slice(0, 240) : info.say, c2 = tc;
+    var text = info.say.length > 1000 ? info.say.slice(0, 1000) : info.say, c2 = tc;
     if ((text.match(VC_MOAN_RE) || []).length >= 2) { c2 = Object.assign({}, tc, { speed: vcMoanSpeedOf(tc) }); text = vcMoanTag(c2, text); }
     var p = vcTts(c2, text, info.cid).then(function (got) {
       if (vcCtx(true)) return vcDecode(got.ab);
@@ -19012,11 +19018,11 @@
       if (!cs.length) return;
       out.push('【{{user}}和' + c.name + '之前的通话 — 仅' + c.name + '与{{user}}知晓，其他角色不应知情】\n' + cs.map(function (r) {
         return '◆ ' + callCn(r.mode) + (r.dur ? ' · ' + r.dur : '') + (r.status === 'interrupted' ? ' · 中断' : '') + (r.d || r.time ? '（' + [r.d, r.time].filter(Boolean).join(' ') + '）' : '') + '：' +
-          String(r.summary || callTranscript(c.name, r.lines, 12).replace(/\n/g, ' / ')).replace(/\s+/g, ' ').slice(0, 600);
+          String(r.summary || callTranscript(c.name, r.lines, 12).replace(/\n/g, ' / ')).replace(/\s+/g, ' ').slice(0, 2000);
       }).join('\n'));
     });
     var s = out.join('\n\n');
-    return s.length > 2400 ? s.slice(0, 2399) + '…' : s;
+    return s.length > 8000 ? s.slice(0, 7999) + '…' : s;
   }
 
   // ── 提示词（dm_generator.js callRules / handleCall，改成手机的口径：私信 → 私聊，User → {{user}}）──
@@ -19703,9 +19709,9 @@
   var NW_INJ_ID = VAR_NS + '_news_pend';   // 一次性提示的 id（和围观群的 _watch_adopt 各是各的）
   var NW_EV_MIN = 8;                       // 提示词里「去处至少几条」
   var NW_MAX = { days: 5, evs: 14, news: 6 };
-  var NW_CARD_MAX = 1500;                  // 卡的介绍（描述 + 场景）最多带多少字
-  var NW_WB_MAX = 1800;                    // 世界书里讲世界 / 城市的几段，合计最多多少字
-  var NW_CTX_MAX = 2400;                   // 最近的剧情最多多少字（宿主 mainContext：先放最近几楼）
+  var NW_CARD_MAX = 4000;                  // 卡的介绍（描述 + 场景）最多带多少字
+  var NW_WB_MAX = 4000;                    // 世界书里讲世界 / 城市的几段，合计最多多少字
+  var NW_CTX_MAX = 5000;                   // 最近的剧情最多多少字（宿主 mainContext：先放最近几楼）
   var NW_PREV_MAX = 40;                    // 记住多少条写过的标题
   var NW_SKIP_TYPES = ['extension', 'first_message', 'command', 'quiet', 'impersonate'];
 
@@ -20317,7 +20323,7 @@
     return '📍 ' + tag + ' ' + it.title + (wh ? '（' + wh + '）' : '') + (it.text ? '——' + it.text : '');
   }
   async function nwSendTo(it, c) {
-    var m = { sender: 'user', text: nwShareText(it).slice(0, 220), time: hhmm(), d: stampD(), id: phoneUid('u') };
+    var m = { sender: 'user', text: nwShareText(it).slice(0, 1000), time: hhmm(), d: stampD(), id: phoneUid('u') };
     await histAppend(c.id, [m], 1);
     try { if (typeof chatBackTo === 'function') chatBackTo('news', c.id); } catch (e) {}
     phoneToast('success', '攒进和 ' + c.name + ' 的聊天了，补一句再点 ➤ 发', NW_APP);
@@ -20800,7 +20806,7 @@
   var TA_KEEP = 30;               // 存最近几次
   var TA_OLD_MAX = 5000;          // 更早的剧情（摘要 / 总结 / 记忆表格）最多带多少字
   var TA_CTX_MAX = 9000;          // 正文最多带多少字（mainContext：先放最近几楼，有地方才往前加摘要）
-  var TA_ME_MAX = 800, TA_PER_MAX = 2400, TA_DM_N = 16, TA_Q_MAX = 80;
+  var TA_ME_MAX = 20000, TA_PER_MAX = 20000, TA_DM_N = 16, TA_Q_MAX = 80;
   var TA_REV_P = 0.35;            // 逆位的机会（动森卡占卜馆也是 35%）
   var TA_HOSTS = ['testingcf.jsdelivr.net', 'fastly.jsdelivr.net', 'cdn.jsdelivr.net'];   // 和在线版加载器同一个顺序
   if (typeof APP_ORDER !== 'undefined' && APP_ORDER.indexOf('tarot') === -1) APP_ORDER.push('tarot');   // 宿主 APP_ORDER 没写上也能装（hooks H1）
@@ -22465,8 +22471,8 @@
   var SK_PLAY_MAX = 100;                    // 一共最多留多少出
   var SK_PLAY_CHARS = 600000;               // 一共最多留多少字
   var SK_PLAY_XMAX = 40000;                 // 一出最多留多少字
-  var SK_WISH_MAX = 300;                    // 许愿最多写多少字
-  var SK_CTX_MAX = 3200, SK_CHAR_MAX = 4000, SK_ME_MAX = 1200;   // 请求里带多少最近剧情 / 角色人设 / 她的人设
+  var SK_WISH_MAX = 1000;                    // 许愿最多写多少字
+  var SK_CTX_MAX = 8000, SK_CHAR_MAX = 20000, SK_ME_MAX = 20000;   // 请求里带多少最近剧情 / 角色人设 / 她的人设
   // busy＝正在演的那一出 { key, job }；err＝没演成的那一次 { key, msg, job }
   // tab＝首页看哪一页（list 剧目单 / mine 我演过的）；scope＝「我演过的」看这张卡（card）还是全部（all）
   // wish＝许愿框里还没演的字；view＝演出页看的是哪一出（'busy'＝正在演 / 没演成）；from＝从哪儿进的演出页
@@ -23858,8 +23864,8 @@
   // ══════════════════════════════════════
   var PK_APP = '查岗';            // app 叫什么只改这一行（12-03 Fan：「改成查手机或者查岗」，先用查岗）
   var PK_KEEP = 12;               // 最多存几个人的手机
-  var PK_SECS = 8, PK_ITEMS = 14, PK_TITLE_MAX = 80, PK_BODY_MAX = 600, PK_TOTAL = 9000;   // 一份里：几栏、每栏几条、标题 / 内容多长、一共多少字
-  var PK_TIME_MAX = 24, PK_NAME_MAX = 12, PK_PER_MAX = 1600;
+  var PK_SECS = 12, PK_ITEMS = 30, PK_TITLE_MAX = 200, PK_BODY_MAX = 3000, PK_TOTAL = 30000;   // 一份里：几栏、每栏几条、标题 / 内容多长、一共多少字
+  var PK_TIME_MAX = 24, PK_NAME_MAX = 12, PK_PER_MAX = 20000;
   if (typeof APP_ORDER !== 'undefined' && APP_ORDER.indexOf('peek') === -1) APP_ORDER.push('peek');   // 宿主 APP_ORDER 没写上也能装（hooks H1）
 
   // 界面状态（只在内存里）：busy＝正在翻的那个人的 id；err＝{id, msg, busy}；strict＝{id:true} 上一次没认出分栏；gen＝换聊天 +1；
@@ -24026,7 +24032,7 @@
     var L = [];
     L.push('写出' + nm + '此刻手机里的内容：');
     if (per) L.push('', '【' + nm + (cd ? '的人物小卡' : '的人物档案') + '】', per, '');
-    var ctx = ''; try { ctx = mainContext(3600); if (ctx.length > 3600) ctx = '…' + ctx.slice(-3600); } catch (e) {}
+    var ctx = ''; try { ctx = mainContext(8000); if (ctx.length > 8000) ctx = '…' + ctx.slice(-8000); } catch (e) {}
     if (ctx) L.push('【最近的剧情】', ctx, '');
     var day = ''; try { day = pkStoryDate() + ' ' + hhmm(); } catch (e) {}
     if (day) L.push('现在是' + day + '。');
@@ -27080,8 +27086,8 @@
   var RD_ID_RE = /^[a-z0-9][a-z0-9-]{1,40}$/;
   var RD_CATS = [['all', '全部'], ['novel', '小说'], ['prose', '散文'], ['poem', '诗'], ['tale', '童话'], ['joke', '笑话'], ['adult', '涩涩']];
   var RD_HUE = { novel: ['#E8A783', '#A4532F'], prose: ['#AFC98F', '#56794A'], poem: ['#A8BCEB', '#4A5FA6'], tale: ['#F4CC78', '#B98222'], joke: ['#F6A893', '#C2503B'], adult: ['#EB97A9', '#8A1D3B'], own: ['#B9B4DE', '#5B5596'] };
-  var RD_QMAX = 300;                           // 一次最多选多少字（分享、问 AI）；英文书 RD_QMAX_EN 个字母
-  var RD_QMAX_EN = 600;
+  var RD_QMAX = 1000;                          // 一次最多选多少字（分享、问 AI）；英文书 RD_QMAX_EN 个字母
+  var RD_QMAX_EN = 2000;
   function rdQmax() { return _rd.book && _rd.book.meta && _rd.book.meta.lang === 'en' ? RD_QMAX_EN : RD_QMAX; }
   var RD_AROUND = 200;                         // 问 AI：选中那段前后各带多少字
   var RD_TURNS = 4;                            // 问 AI：带最近几轮
@@ -28370,7 +28376,7 @@
       var a = s.a, b = s.b;
       st.marks = st.marks.filter(function (m) { if (m.c === s.c && m.b >= a - 0 && m.a <= b) { a = Math.min(a, m.a); b = Math.max(b, m.b); if (m.id) st.gone = (st.gone || []).concat([m.id]); return false; } return true; });
       var q = rdSelText(_rd.sents, a, b);
-      st.marks.push({ id: 'm' + Date.now().toString(36) + Math.floor(Math.random() * 1000), c: s.c, a: a, b: b, q: q.length > 600 ? q.slice(0, 599) + '…' : q, ct: bk.chapters[s.c].t, at: Date.now() });
+      st.marks.push({ id: 'm' + Date.now().toString(36) + Math.floor(Math.random() * 1000), c: s.c, a: a, b: b, q: q.length > 2000 ? q.slice(0, 1999) + '…' : q, ct: bk.chapters[s.c].t, at: Date.now() });
       if (st.marks.length > RD_MARK_MAX) st.marks = st.marks.slice(-RD_MARK_MAX);
     }
     st.id = bk.id; rdStSave(bk.id);
@@ -28575,7 +28581,7 @@
     h += '</div>';
     var chips = ctx && ctx.q ? ['这段在说什么', '为什么这么写', '你怎么看这段'] : ['这一章讲了什么', '这本书好在哪', '作者是个怎样的人'];
     h += '<div class="tk-rd-abar"><div class="tk-rd-chips">' + chips.map(function (c) { return '<button type="button" data-rd="chip">' + esc(c) + '</button>'; }).join('') + '</div>' +
-      '<div class="tk-rd-ain"><textarea id="' + NS + '-rd-aq" rows="1" maxlength="300" placeholder="想问什么都行" autocomplete="off" name="tk-rd-aq">' + esc(A.q || '') + '</textarea>' +
+      '<div class="tk-rd-ain"><textarea id="' + NS + '-rd-aq" rows="1" maxlength="2000" placeholder="想问什么都行" autocomplete="off" name="tk-rd-aq">' + esc(A.q || '') + '</textarea>' +
       '<button type="button" class="tk-rd-asend' + (A.busy ? ' busy' : '') + '" data-rd="asend" aria-label="问 AI（消耗 1 次回复）" title="问 AI（消耗 1 次回复）">' + RD_SV.send + '</button></div></div></div>';
     body().innerHTML = navHtml('和 AI 聊这本书', rdPlain('《' + bk.meta.title + '》')) + h;
     var log = $('rd-alog'); if (log) log.scrollTop = stick ? log.scrollHeight : keepTop;
@@ -28623,7 +28629,7 @@
   }
   async function rdAskSend(again) {
     var A = _rd.ask, id = A.id, bk = _rd.book && _rd.book.id === id ? _rd.book : null; if (!bk || A.busy) return;
-    var ta = $('rd-aq'), q = String(again || (ta ? ta.value : A.q) || '').trim().slice(0, 300);
+    var ta = $('rd-aq'), q = String(again || (ta ? ta.value : A.q) || '').trim().slice(0, 2000);
     if (!q) { if (ta) ta.focus(); return; }
     if (generating) { A.err = '手机正忙（有人在回消息），等它忙完再问一次。'; A.pend = q; rdAskRender(); return; }
     var st = rdSt(id), ctx = A.ctx, turns = st.chat.slice(-RD_TURNS);
@@ -28636,7 +28642,7 @@
     } catch (e) { raw = ''; console.log('[手机·' + RD_APP + '] 问 AI 出错', e); }
     finally { generating = false; }
     var a = String(raw || '').replace(/^\s*(你|AI|回答|答)\s*[:：]\s*/, '').trim();
-    if (a.length > 900) a = a.slice(0, 899) + '…';
+    if (a.length > 5000) a = a.slice(0, 4999) + '…';
     A.busy = false;
     if (a) {
       st.chat.push({ q: q, a: a, ct: ctx ? ctx.ct : '', sq: ctx && ctx.q ? (ctx.q.length > 60 ? ctx.q.slice(0, 59) + '…' : ctx.q) : '', at: Date.now() });
@@ -28893,7 +28899,7 @@
   var AL_LS = 'tanuki_phone_img';
   var AL_DB = 'tanuki_phone_album';
   var AL_MAX = 300;                                   // 一个故事里最多留多少张记录（再多删最早的记录，图片文件留着）
-  var AL_SEL_MAX = 1200;                              // 选中的字最多带多少给 AI
+  var AL_SEL_MAX = 5000;                              // 选中的字最多带多少给 AI
   // stnai：酒馆里已经存了 NovelAI 的密钥（API 连接 → NovelAI），借酒馆自己的后台 /api/novelai/generate-image 画，手机里不用再填（12-05 Fan：「我们手机也支持NovelAI吗，大部分人用这个」）
   // stcomfy（12-06，有玩家问本地的 ComfyUI；Fan：「那做吧」）：借酒馆「扩展 → 图像生成」里配好的 ComfyUI（地址、工作流、模型都在那里），
   //   照酒馆自己的做法拿工作流、填 %prompt% 这些空、交给酒馆后台 /api/sd/comfy/generate 排队等图（浏览器直连 ComfyUI 常被跨域挡）
@@ -29428,10 +29434,10 @@
       var c = ppl[i];
       if (looks[c.name]) { lines.push('- ' + c.name + '：长相已经定好（' + looks[c.name] + '）'); continue; }
       var pf = ''; try { pf = String(await personaOf(c) || ''); } catch (e) {}
-      lines.push('- ' + c.name + '：长相还没定。档案：' + (pf.replace(/\s+/g, ' ').slice(0, 500) || '（没有，照正文里写的）'));
+      lines.push('- ' + c.name + '：长相还没定。档案：' + (pf.replace(/\s+/g, ' ') || '（没有，照正文里写的）'));
     }
     var mp = ''; try { mp = String(substitudeMacros('{{persona}}') || ''); if (mp.indexOf('{{') !== -1) mp = ''; } catch (e) {}
-    lines.push('- ' + me + '（手机的主人）：' + (looks[me] ? '长相已经定好（' + looks[me] + '）' : '长相还没定。设定：' + (mp.replace(/\s+/g, ' ').slice(0, 500) || '（没写，照正文里写的）')));
+    lines.push('- ' + me + '（手机的主人）：' + (looks[me] ? '长相已经定好（' + looks[me] + '）' : '长相还没定。设定：' + (mp.replace(/\s+/g, ' ') || '（没写，照正文里写的）')));
     Object.keys(looks).forEach(function (n) { if (n !== me && !seen[n] && hay.indexOf(n) !== -1) lines.push('- ' + n + '：长相已经定好（' + looks[n] + '）'); });
     return (recv && recv.app
       ? recv.from + '在「' + recv.app + '」上发了一条' + recv.word + '，配了一张照片' + (recv.from === me ? '' : '，' + me + '刷到了') + '。把这张照片画出来，放进' + me + '的手机相册。\n\n〈照片上的画面〉\n' + sel + '\n\n' +
@@ -29476,7 +29482,7 @@
       else if (k === '人物') o.who = /^(无|没有|none)$/i.test(v) ? [] : v.split(/[、,，\/]/).map(function (x) { return x.trim(); }).filter(Boolean).slice(0, 6);
       else if (k === '画面') o.tags = alCamTags(v.replace(/[，、]/g, ', ').replace(/\s+/g, ' ')).slice(0, 1200);
       else if (k === '长相') { var p = v.split(/[|｜]/); if (p.length >= 2 && p[0].trim() && p[1].trim()) o.looks[p[0].trim().slice(0, 20)] = p.slice(1).join(', ').replace(/[，、]/g, ', ').trim().slice(0, 400); }
-      else if (k === '那天') o.note = (o.note ? o.note + ' ' : '') + v.slice(0, 300);
+      else if (k === '那天') o.note = (o.note ? o.note + ' ' : '') + v.slice(0, 1000);
     });
     return o.tags && /[a-z]/i.test(o.tags) ? o : null;
   }
@@ -30016,7 +30022,7 @@
     var h = '<div class="al-big' + (busy ? ' busy' : '') + '" data-al="zoom"><img alt="" data-al-src="' + esc(p.id) + '">' + (busy ? '<div class="al-bigwait"><i class="al-spin"></i>在重画…</div>' : '') + '</div>' +
       '<div class="al-card"><div class="al-ch">那天</div>' +
       '<div class="al-meta">' + esc([p.d, p.t].filter(Boolean).join(' ') || '某一天') + (p.fl != null ? ' · 第 ' + esc(String(p.fl)) + ' 楼' : '') + (p.up ? ' · 从手机里传的' : p.shared ? ' · ' + esc(p.sel || '') : p.from ? ' · ' + esc(p.from) + (p.app ? '发在' + esc(p.app) + '的' : '发来的') : p.who && p.who.length ? ' · ' + esc(p.who.join('、')) : '') + '</div>' +
-      '<textarea class="al-note" id="' + NS + '-al-note" rows="3" maxlength="600" placeholder="那天发生了什么（可以自己改）">' + esc(p.note || '') + '</textarea>' +
+      '<textarea class="al-note" id="' + NS + '-al-note" rows="3" maxlength="2000" placeholder="那天发生了什么（可以自己改）">' + esc(p.note || '') + '</textarea>' +
       (p.up || p.shared ? '' : '<details class="al-src"><summary>' + (p.from ? (p.app ? '帖子里写的画面' : '消息里写的画面') : '拍的是正文里这一段') + '</summary><p>' + esc(p.sel || '') + '</p></details>') +
       // 12-11 玩家青空「单张图要是可以查看提示词 / 编辑提示词 / 重 roll 就好啦」：画面那串英文标签能看能改，改完点「重画」照改过的画（翻糖主页照只能看）
       (p.up || !p.tags ? '' : '<details class="al-src al-pt"><summary>画图提示词</summary>' + (p.shared
@@ -30028,7 +30034,7 @@
       '<button class="al-btn ghost bad" data-al="del" data-id="' + esc(p.id) + '">删掉</button></div></div>';
     var root = alMount(alNav(p.d || AL_APP, p.t || ''), h, function () { showScreen('album'); });
     var ta = $('al-note');
-    if (ta) ta.addEventListener('change', function () { var v = String(ta.value || '').slice(0, 600); alEdit(id, function (x) { x.note = v; }); });
+    if (ta) ta.addEventListener('change', function () { var v = String(ta.value || '').slice(0, 2000); alEdit(id, function (x) { x.note = v; }); });
     return root;
   }
   function alSetInner(scope) {
@@ -30210,7 +30216,7 @@
         '<div class="al-stg">' + (t ? esc(t) : '还没定：第一次拍到 TA 时，AI 照人设写一串') + '</div></div>' +
         '<button class="al-btn ghost sm" data-face="edit">改</button></div>';
       if (!edit) return h;
-      return h + '<div class="tk-f al-sted"><textarea rows="4" maxlength="400" aria-label="' + esc(n) + '的长相">' + esc(t) + '</textarea>' +
+      return h + '<div class="tk-f al-sted"><textarea rows="4" maxlength="1000" aria-label="' + esc(n) + '的长相">' + esc(t) + '</textarea>' +
         '<p class="tk-hint">英文标签，用逗号隔开：发型发色、眼睛、身材、看着多大、常穿的衣服。</p>' +
         '<div class="al-stacts"><button class="al-btn sm" data-face="lock">锁住</button>' +
         (on ? '<button class="al-btn ghost sm" data-face="unlock">不锁了</button>' : t ? '<button class="al-btn ghost sm" data-face="reset">让 AI 重新定</button>' : '') +
@@ -30585,7 +30591,7 @@
     try { d = typeof getCharData === 'function' ? getCharData('current') : null; } catch (e) {}
     var t = d ? [d.description, d.scenario].filter(Boolean).join('\n\n') : '';
     try { if (typeof substitudeMacros === 'function') t = substitudeMacros(t); } catch (e2) {}
-    return webClip(t, 1500);
+    return webClip(t, 4000);
   }
   function webWorld() {
     return Promise.resolve().then(function () { return wbEntries(); }).catch(function () { return []; }).then(function (es) {
@@ -30611,7 +30617,7 @@
     var now = (sc.y ? sc.y + '年' : '') + storyDateStr() + ' ' + hhmm();
     var people = allContacts().slice(0, 16).map(function (c) { return c.name + '（' + (c.relation || '认识的人') + '）：' + webClip(c.voice, 100); }).join('\n');
     var text = '【现在】剧情里的 ' + now + '\n' + (sc.m && sc.d ? '' : '日期没有写明时，以最近剧情的线索为准。\n') +
-      '【通讯录】\n' + people + '\n【这张卡的设定（摘录）】\n' + webCardText() + '\n【最近的剧情】\n' + mainContext(2400);
+      '【通讯录】\n' + people + '\n【这张卡的设定（摘录）】\n' + webCardText() + '\n【最近的剧情】\n' + mainContext(5000);
     return webWorld().then(function (world) { return text + '\n【世界书里讲这个世界的几段】\n' + world + '\n'; });
   }
   function webPrompt(q, it, strict) {
@@ -31038,9 +31044,9 @@
   //    privateLines / replyPrivate / generatePrivate / parseNpcLine 接野生胶囊。
   // ══════════════════════════════════════
   var CP_APP = '时光胶囊';           // app 叫什么只改这一行
-  var CP_MAX = 500, CP_TA_MAX = 600, CP_KEEP = 60, CPW_MAX = 500;
+  var CP_MAX = 3000, CP_TA_MAX = 3000, CP_KEEP = 60, CPW_MAX = 2000;
   var CP_WHEN = [[3, '3 天后'], [7, '7 天后'], [30, '30 天后'], [365, '一年后']];
-  var CP_CTX_MAX = 7000, CP_OLD_MAX = 3000, CP_PER_MAX = 2400, CP_ME_MAX = 600, CP_DM_N = 16;
+  var CP_CTX_MAX = 7000, CP_OLD_MAX = 3000, CP_PER_MAX = 20000, CP_ME_MAX = 20000, CP_DM_N = 16;
   var CP_AGE = [30, 180, 730];        // 封了以后剧情里过了几天开始：微微发黄 / 泛黄发旧 / 落灰
   var CP_SHAKE_N = 4, CP_SHAKE_MS = 3000;   // 晃瓶子：多少秒里点几下算「想拆」
   var CPW_FIRST = 3, CPW_EVERY = 6;   // 野生胶囊那一行规矩：第几轮第一次提，之后每几轮提一次
@@ -33405,7 +33411,7 @@
         ppCardHtml() +   // 手机提示词（12-08，§4b）：玩家写给手机的要求和挂上的世界书，所有卡通用
 
         '<div class="tk-card"><h3>手机读多少正文</h3>' +
-          '<p>回消息、刷动态之前，手机先读正文最近这么多楼的原文（每楼最多 ' + STORY_FLOOR_MAX + ' 字；楼里有 &lt;content&gt; 就只读那一段，思维链、吐槽、弹幕不读）。人设另外从卡的世界书里拉，不用设。</p>' +
+          '<p>回消息、刷动态之前，手机先读正文最近这么多楼的原文（每楼读全文；楼里有 &lt;content&gt; 就只读那一段，思维链、吐槽、弹幕不读）。人设另外从卡的世界书里拉，不用设。</p>' +
           '<div class="tk-pills" id="' + NS + '-plotn">' + PLOTN_CHOICES.map(function (n) { return '<span class="tk-pill' + (plotN() === n ? ' on' : '') + '" data-v="' + n + '">' + n + ' 楼</span>'; }).join('') + '</div>' +
           '<p><b>更早的剧情也读摘要</b>：再往前的楼不读原文，读每楼的摘要（预设让 AI 写在楼里的 &lt;摘要&gt;、&lt;Memory&gt; 这类，手机自己认，中途换了预设也认）；装了柏宝书、数据库、记忆表格（柚月の记忆），开了酒馆的总结，也一起读。只读不写，不消耗回复。</p>' +
           '<p class="tk-hint tk-plotinfo" id="' + NS + '-plotinfo">' + esc(storyInfo()) + '</p>' +
@@ -33868,7 +33874,7 @@
           '<button class="tk-go vc" id="' + NS + '-vc-go">发送语音</button><div class="tk-tip">对方看到的是语音条，时长按字数算；点语音条能展开文字</div></div>' +
         // 📷 照片（12-06 玩家：「微信可以给对方发图吗」）：写下照片上拍的是什么，对方读的是这段字；相册里有照片的，可以挑一张一起发（聊天里显示那张图）
         '<div class="tk-form" data-f="ph">' + (typeof albumPickHtml === 'function' ? albumPickHtml() : '') +
-          '<textarea id="' + NS + '-ph-text" placeholder="照片上拍的是什么（挑了图可以不写）" maxlength="200" autocomplete="off" name="tk-ph-text"></textarea>' +
+          '<textarea id="' + NS + '-ph-text" placeholder="照片上拍的是什么（挑了图可以不写）" maxlength="1000" autocomplete="off" name="tk-ph-text"></textarea>' +
           '<button class="tk-go" id="' + NS + '-ph-go">发送照片</button><div class="tk-tip">挑了图的：能看图的模型（Claude、GPT、Gemini 这类）真的看得到；看不了图的读这段字</div></div>' +
         // 📍 位置（12-12 Fan）：一格「你在哪」+ 发送；对方看到的是一张小地图卡
         '<div class="tk-form" data-f="lc"><input id="' + NS + '-lc-place" placeholder="你在哪（比如 公司楼下）" maxlength="24" autocomplete="off" name="tk-lc-place">' +
@@ -33917,7 +33923,7 @@
     });
     $('vc-go').addEventListener('click', function () {
       var t = $('vc-text').value.trim(); if (!t) { $('vc-text').focus(); return; }
-      queueRich(chatId, { kind: 'voice', text: t.slice(0, 200), secs: voiceSecs(t) });
+      queueRich(chatId, { kind: 'voice', text: t.slice(0, MSG_MAX), secs: voiceSecs(t) });
       $('vc-text').value = ''; closeMore();
     });
     var phPick = '', phAuto = '';   // 相册里挑中的那张（id）；phAuto：替玩家填进去的那句（玩家没改过就跟着换）
@@ -33927,7 +33933,7 @@
     });
     $('ph-go').addEventListener('click', function () {
       var t = $('ph-text').value.trim(); if (!t && !phPick) { $('ph-text').focus(); return; }
-      var pm = { kind: 'pic', text: (t || '一张照片').slice(0, 200) }; if (phPick) pm.al = phPick;
+      var pm = { kind: 'pic', text: (t || '一张照片').slice(0, 1000) }; if (phPick) pm.al = phPick;
       queueRich(chatId, pm);
       $('ph-text').value = ''; phPick = ''; phAuto = ''; if (typeof albumPickBind === 'function') albumPickBind($('more'), null, true); closeMore();
     });
@@ -34617,7 +34623,7 @@
     if (nar.length) console.log('[狸猫机] 和' + c.name + '的私聊：这 ' + nar.length + ' 行像正文叙述，没当消息：', nar.map(function (x) { return x.slice(0, 40); }));
     var wc = typeof cpWildTake === 'function' ? cpWildTake(mt.lines) : { lines: mt.lines, n: 0 };   // 时光胶囊（§4cp）：TA 偷埋的 [胶囊|…|…]、破封 [胶囊开|编号]、烧掉 [烧胶囊|编号] 也先拿出来
     var px = typeof ptTake === 'function' ? ptTake(wc.lines) : { lines: wc.lines, n: 0 };   // 一起养三花（§4pt）：[喂猫]、[猫说|…]、[猫礼物|…|…]、[猫记|…|…] 也先拿出来
-    return { lines: px.lines.slice(0, 5), memo: mt.memo, cpx: wc, ptx: px, nar: nar.length };
+    return { lines: px.lines.slice(0, 10), memo: mt.memo, cpx: wc, ptx: px, nar: nar.length };
   }
   // ro.text：这一轮的回复已经拿到了（↻ 重新回里点了「用新的」）——不再找 AI，照这段写进去
   async function replyPrivate(cid, ro) {
@@ -34724,7 +34730,7 @@
       if (m.kind === 'claim' && !claimLastUserPacket(h)) return;
       out.push(m);
     });
-    return isGroup ? out.slice(0, 12) : out;
+    return isGroup ? out.slice(0, 20) : out;
   }
   // 对比小卡：盖在手机屏幕上（.tk-xask 那套底部小卡），上面「原来的」、下面「新的」，各是一小段聊天（跟着气泡皮肤）；底下两个按钮。点小卡外面不算选。
   //   换到别的页就先收起来（rrHide，那一份还留着），回到这个聊天再盖上；换聊天 / 这个聊天变了才算留原来的
@@ -35155,7 +35161,7 @@
       if (g0 !== _chGen) return;
       typingAnchor();
       var got = 0, gl = groupLines(reply, g);
-      for (var i = 0; i < gl.rows.length && got < 12; i++) {
+      for (var i = 0; i < gl.rows.length && got < 20; i++) {
         var c = gl.rows[i].c, m = parseNpcLine(gl.rows[i].body, c), pk = null; if (!m) continue;
         if (m.kind === 'claim' && !(pk = claimLastUserPacket(hist))) continue;
         if (pk && pk.id) opened.push(pk.id);
@@ -35403,7 +35409,7 @@
     }
     // 照片（12-06）：(照片|画面)；聊天记录里照片写成 [发送了照片：…]，模型照着学的那种也认
     if ((m = line.match(/^\(?\s*(?:照片|图片|相片)\s*[|｜:：]\s*(.+?)\s*\)?$/)) || (m = line.match(/^[\[【［]\s*(?:发送了|发了)?(?:一张)?(?:照片|图片|相片)\s*[：:|｜]\s*(.+?)\s*[\]】］]$/))) {
-      return { sender: c.id, senderName: c.name, avatar: msgAv(c.avatar), kind: 'pic', text: m[1].slice(0, 200), time: hhmm(), d: stampD() };
+      return { sender: c.id, senderName: c.name, avatar: msgAv(c.avatar), kind: 'pic', text: m[1].slice(0, 1000), time: hhmm(), d: stampD() };
     }
     if ((m = line.match(/^\(?\s*换头像\s*[|｜:：]\s*(.+?)\s*\)?$/))) return { kind: 'avchg', text: m[1].slice(0, 60) };   // (换头像|一句话)：replyPrivate 照这句话换（avdChange），这一行不进聊天
     if (/^\(?\s*(领取|收下|拆)红包\s*\)?$/.test(line)) {
@@ -35457,14 +35463,14 @@
   //   另外：装了柏宝书时，它藏起来的那些楼的摘要（readBaiBai）放在 ④ 前面（有 ③ 时在 ③ 前面：按时间它管的是最早的那些楼），≤ STORY_BBB_MAX 字
   // 摘要标签是从这段聊天自己认的，每次读都按楼重认（按每楼的内容做记号缓存，翻页 / 删楼 / 改楼自己失效）；
   // 不存「第一楼提取的标签」，中途换预设、前后两段用的标签不一样，两种都认（一楼一楼决定）。
-  var STORY_FLOOR_MAX = 2000;          // ④ 每楼最多多少字（Fan 9-16：「主线每楼读2000啊至少」；旧版 320 字手机等于失明）
-  var STORY_OLD_MAX = 3000, STORY_OLD_EACH = 500;       // ③ 一共 / 一楼最多多少字
-  var STORY_TABLE_MAX = 1500, STORY_SUMM_MAX = 1500;    // ① ②
+  var STORY_FLOOR_MAX = 20000;         // ④ 每楼读全文；这只是怪楼（整页代码之类）的保险，真超了留结尾。12-27 以前是 2000 而且留开头：六成多的楼结尾没读到，角色不知道刚刚发生了什么（Fan 9-16：「主线每楼读2000啊至少」；旧版 320 字手机等于失明）
+  var STORY_OLD_MAX = 8000, STORY_OLD_EACH = 1000;       // ③ 一共 / 一楼最多多少字
+  var STORY_TABLE_MAX = 4000, STORY_SUMM_MAX = 6000;    // ① ②
   // 柏宝书（readBaiBai）：它把旧楼层藏起来、换成摘要注入，手机读正文就丢了这一截。放在最近几楼原文前面，上限和 ③ 一样，超了留最近的
-  var STORY_BBB_MAX = 3000, STORY_BBB_HEAD = '〔更早的剧情（摘要）：柏宝书记的，前面已经藏起来的那些楼〕';
+  var STORY_BBB_MAX = 8000, STORY_BBB_HEAD = '〔更早的剧情（摘要）：柏宝书记的，前面已经藏起来的那些楼〕';
   var STORY_ACU_MAX = 8000, STORY_ACU_HEAD = '〔更早的剧情（摘要）：「数据库」插件记的纪要 / 总结〕';
-  var STORY_ACUO_MAX = 3000, STORY_ACUO_HEAD = '〔剧情大纲：「数据库」插件记的〕';
-  var STORY_FALLBACK_N = 6, STORY_FALLBACK_LEN = 120;   // 更早的楼一条摘要都没有：最后 6 楼（只算 AI 的楼）各取开头 120 字，好歹有点远处的剧情
+  var STORY_ACUO_MAX = 8000, STORY_ACUO_HEAD = '〔剧情大纲：「数据库」插件记的〕';
+  var STORY_FALLBACK_N = 6, STORY_FALLBACK_LEN = 300;   // 更早的楼一条摘要都没有：最后 6 楼（只算 AI 的楼）各取开头 300 字，好歹有点远处的剧情
   var STORY_SUM_MIN = 15;              // 摘要块认出来的正文少于这么多字不算（状态栏、占位）
   // 算「摘要」的标签名（不分大小写）；同一个名字在至少 2 楼里认出像样的摘要，才算这段聊天的摘要来源。
   // 12-03 补（预设分析第 3 条）：progress / current_event（泉此方 ningyao、诗羽 Utaha）、meow_FM（MoM）、MortalNotes（Mortal）、abstract（多比、fable 用sfw）、
@@ -35762,7 +35768,7 @@
     var r = { n: n, floors: floors.length, older: older.length, recent: [], now: [], sums: [], tags: {}, fallback: [], plot: [], tables: [], summ: [], bbb: '', acu: null, off: cfg.plotOld === false };
     var rl = [];
     recent.forEach(function (f) {
-      var t = clean(f); if (t.length > STORY_FLOOR_MAX) t = t.slice(0, STORY_FLOOR_MAX) + '…';
+      var t = clean(f); if (t.length > STORY_FLOOR_MAX) t = '…' + t.slice(-STORY_FLOOR_MAX);
       var l = (f.role === 'user' ? '{{user}}' : '旁白') + '：' + t; if (l.length > 4) rl.push({ l: l, ai: f.role !== 'user' });
     });
     // 最新一楼（1.10.0）单独拿出来：从最后一个 AI 写的楼起到最后（玩家刚写的那一楼跟在它后面）；一个 AI 的楼都没有就是最后一楼
@@ -36184,7 +36190,7 @@
       var from = o.from || o.sender || o.sender_name || o.name || o.character_id || '';
       var text = o.text || o.content || o.msg || o.message || '';
       var group = o.group || o.group_id || '';
-      from = String(from).trim().slice(0, 24); text = String(text).trim().slice(0, 500);
+      from = String(from).trim().slice(0, 24); text = String(text).trim().slice(0, MSG_MAX);
       if (!from || !text || /^(\{\{user\}\}|user|我)$/i.test(from)) return;
       if (from === '发信人' && text === '消息内容') return;               // 规范里的格式例子被原样抄了一遍
       if ((userName() && from === userName()) || meMainIs(from)) return;
@@ -36355,7 +36361,7 @@
     if (fa) { if (all) it.to = to || it.to; else if (!to && grp) { it.u = 1; it.ac = fa.id; } else if (!to || inlIsUser(to)) return null; else { it.u = 1; it.to = to; it.ac = fa.id; } }   // 小号发出去的：放进那个号和收信人的聊天
     if (tg) { it.group = tg; delete it.to; }
     var after = ti >= 0 ? f.slice(ti + 1) : [], base = kind.replace(/^群/, ''), j;
-    body = String(body || '').slice(0, 500);
+    body = String(body || '').slice(0, MSG_MAX);
     if (/^(图片|视频|文件|定位)$/.test(base) && !side && ti < 0 && !body && !it.u && !contactLoose(from)) return null;   // 「[图片|海边的落日]」：第一格是内容、不是人名
     if (base === '消息') {
       if (!body) return null;
@@ -36447,7 +36453,7 @@
   // 一句「名字: 内容」→ 正文消息行那种 item（照手机写进正文时的说法认语音 / 照片：msgToText）
   function fenceRowItem(who, text, grp) {
     var mine = !!grp.ac && who === grp.nick, me = mine || inlIsUser(who) || who === 'User', it = { from: me && !mine ? '我' : who.slice(0, 24), text: '', il: 1, fc: 1 }, m;
-    text = String(text).slice(0, 500);
+    text = String(text).slice(0, MSG_MAX);
     if (/^\[撤回了一条消息\]$/.test(text) || /^\[领取了/.test(text)) return null;
     if ((m = text.match(/^\[语音\s*(\d{1,3})?\s*[″"”'′]*\]\s*(.+)$/))) { it.k = 'voice'; it.text = m[2].trim(); it.secs = Math.max(1, Math.min(600, +m[1] || voiceSecs(m[2]))); }
     else if ((m = text.match(/^\[(?:发送了|发了)?(?:照片|图片)\s*[：:]\s*([^\]]+)\]$/))) { it.k = 'pic'; it.text = m[1].trim(); }
@@ -36824,11 +36830,11 @@
     if (it.ac && !g && !fb) { if (inlIsUser(c.name)) return null; chatId = altAid(it.ac, c.id); }
     var m = { sender: me ? 'user' : c.id, text: '', time: it.time || hhmm(), d: stampD(), fl: mid };
     if (!me && !fb) { m.senderName = c.name; m.avatar = msgAv(c.avatar); }
-    if (it.k === 'voice') { m.kind = 'voice'; m.text = String(it.text || '').slice(0, 500); m.secs = it.secs || voiceSecs(it.text); }
+    if (it.k === 'voice') { m.kind = 'voice'; m.text = String(it.text || '').slice(0, MSG_MAX); m.secs = it.secs || voiceSecs(it.text); }
     else if (it.k === 'pay') { m.kind = 'redpacket'; m.amount = it.amount; m.note = String(it.note || '转账').slice(0, 20); m.opened = false; m.id = 'f' + mid + '_' + i; }   // 领过没有：inboxPut 照 rpo 放回来
-    else if (it.k === 'pic') { m.kind = 'pic'; m.text = String(it.text || '').slice(0, 500); }
+    else if (it.k === 'pic') { m.kind = 'pic'; m.text = String(it.text || '').slice(0, MSG_MAX); }
     else if (it.k === 'recall') { m.kind = 'recall'; if (it.was) m.was = String(it.was).slice(0, 200); }
-    else { m.text = String(it.text || '').slice(0, 500); if (it.zh && !me) m.zh = String(it.zh).slice(0, 500); }
+    else { m.text = String(it.text || '').slice(0, MSG_MAX); if (it.zh && !me) m.zh = String(it.zh).slice(0, MSG_MAX); }
     if (fb) {
       var gs = me ? userName() : it.from, gt = msgToText(m);
       m = { sender: me ? 'user' : c.id, text: me ? gt : gs + '：' + gt, gs: gs, gt: gt, time: m.time, d: m.d, fl: mid };
@@ -36843,7 +36849,7 @@
   //   「[表情] 名字」是正文消息行里手机认不出名字的表情包（inlItem 写的）
   function npcStkItem(it, mid, d) {
     if (npcStkOn() || !it || typeof it !== 'object' || it.u === 1 || it.k) return 0;
-    var t = String(it.text || '').slice(0, 500), bare = /^\[表情\] \S/.test(t);
+    var t = String(it.text || '').slice(0, MSG_MAX), bare = /^\[表情\] \S/.test(t);
     if (!bare && !npcStkHas(t)) return 0;
     var had = Object.keys(d).some(function (k) {
       return k.indexOf('h_') === 0 && Array.isArray(d[k]) && d[k].some(function (m) { return m && m.fl === mid && m.sender !== 'user' && (m.text === t || m.gt === bqbToText(t)); });
@@ -36922,12 +36928,12 @@
     var like = function (m, it) {
       if ((m.sender === 'user') !== (it.u === 1)) return false;
       if (it.u !== 1 && (m.gs || m.senderName) !== it.from) { var c = contactLoose(it.from); if (!c || c.id !== m.sender) return false; }
-      var t = String(it.text || '').slice(0, 500);
+      var t = String(it.text || '').slice(0, MSG_MAX);
       if (m.gs) return String(m.gt || '').indexOf(it.k === 'pay' ? cnyAmt(it.amount) : bqbToText(t)) !== -1;
       if ((m.kind || '') !== (KIND[it.k] || '')) return false;
       if (it.k === 'pay') return m.amount === it.amount;
       if (it.k === 'recall') return (m.was || '') === String(it.was || '').slice(0, 200);
-      return m.text === t || m.text === npcStkStrip(t);
+      return m.text === t || m.text === npcStkStrip(t) || (t.length > 500 && String(m.text || '').length === 500 && t.indexOf(m.text) === 0);   // 最后一种：1.40.1 以前收的，当时只留了 500 字
     };
     [0, 1, 2].forEach(function (pass) {
       items.forEach(function (it, i) {
@@ -37150,7 +37156,7 @@
   //  $ 开头的键是作者藏着不给 AI 看的（酒馆助手的宏也跳过它们），tanuki_phone* 是手机自己的，都不读。
   // ══════════════════════════════════════
   var VARS_SKIP_KEY = /^\$|^tanuki_phone/;
-  var LIVE_MAX = 600;
+  var LIVE_MAX = 2000;
   var _lv = { at: -2, t: 0, v: null };
   function liveVars() {
     var last = -1; try { last = getLastMessageId(); } catch (e) {}
@@ -37206,7 +37212,7 @@
         var x = flat[i], sv = vstr(x.v);
         var hit = names.some(function (n) { return x.p.indexOf(n) !== -1 || (typeof x.v === 'string' && sv.indexOf(n) !== -1); });
         if (!hit) continue;
-        var line = shortPath(x.p) + '：' + (sv.length > 120 ? sv.slice(0, 120) + '…' : sv);
+        var line = shortPath(x.p) + '：' + (sv.length > 300 ? sv.slice(0, 300) + '…' : sv);
         if (len + line.length > LIVE_MAX) break;
         out.push(line); len += line.length + 1;
       }
@@ -37506,7 +37512,7 @@
       input.value = ''; input.style.height = 'auto';
       await updatePhone(function (p) {
         var w = p.watch && typeof p.watch === 'object' ? p.watch : {}; var h = Array.isArray(w.h) ? w.h : [];
-        h.push({ id: 'wu' + Date.now(), sender: 'user', text: t.slice(0, 500), time: hhmm() });
+        h.push({ id: 'wu' + Date.now(), sender: 'user', text: t.slice(0, MSG_MAX), time: hhmm() });
         if (h.length > WATCH_KEEP) h = h.slice(-WATCH_KEEP); w.h = h; p.watch = w;
       });
     }
@@ -37962,7 +37968,7 @@
     var has = function (p, ns) { return ns.some(function (n) { return p.indexOf(n) !== -1; }); };
     var score = function (x) { var p = x.p; return has(p, names) ? 0 : has(p, xn) ? 0.5 : (STAGE_RE.test(p.split('.').pop()) ? 1 : (typeof x.v === 'number' ? 2 : 3)); };
     return flat.map(function (x, i) { return { x: x, s: score(x), i: i }; }).sort(function (a, b) { return a.s - b.s || a.i - b.i; })
-      .map(function (o) { var v = vstr(o.x.v); return o.x.p + '：' + (v.length > 80 ? v.slice(0, 80) + '…' : v); }).join('\n');
+      .map(function (o) { var v = vstr(o.x.v); return o.x.p + '：' + (v.length > 300 ? v.slice(0, 300) + '…' : v); }).join('\n');
   }
   function cardPrompt(m) {
     var people = m.order.map(function (c, i) {
@@ -39130,15 +39136,15 @@
     'settings', 'ball', 'desk', 'home', 'wallet', 'phone', 'tanuki', 'system', 'app', 'apps', 'wechat', 'whatsapp', 'line', 'icons', 'wizard', 'xapp'];
   var EXT_NAME_MAX = 12, EXT_NOTE_MAX = 60, EXT_TITLE_MAX = 24, EXT_ICON_MAX = 60000, EXT_CSS_MAX = 60000;
   var EXT_DATA_MAX = 65536, EXT_LOCAL_MAX = 200000, EXT_TEXT_MAX = 500, EXT_HAPPEN_MAX = 600, EXT_TOAST_MAX = 140, EXT_CONFIRM_MAX = 200;
-  var EXT_ASK_MAX = 4000, EXT_ANS_MAX = 8000, EXT_TAP_MS = 30000, EXT_GAP_MS = 1200, EXT_SUBS_MAX = 20;
-  var EXT_CTX = { recent: 2400, older: 800, persona: 800, who: 1200, dm: 8 };   // 找 AI 时带的背景：最近的正文 / 更早的摘要 / {{user}} / 那个人的档案 / 和 TA 最近几条私聊
+  var EXT_ASK_MAX = 20000, EXT_ANS_MAX = 30000, EXT_TAP_MS = 30000, EXT_GAP_MS = 1200, EXT_SUBS_MAX = 20;
+  var EXT_CTX = { recent: 6000, older: 3000, persona: WHOLE, who: WHOLE, dm: 8 };   // 找 AI 时带的背景：最近的正文 / 更早的摘要 / {{user}} / 那个人的档案 / 和 TA 最近几条私聊
   var EXT_EVENTS = ['floor', 'swipe', 'chat', 'open', 'close', 'later', 'contact'];
   // 顺带写（ai.later，12-04 做标签条时加的；Fan 的规矩「手机本来就要找 AI 的时候，别的东西可以顺带写进同一次」）：要求最多多少字、写回来的最多多少字、一个要求最多跟几次请求
   var EXT_RIDE_MAX = 1200, EXT_RIDE_ANS = 2000, EXT_RIDE_TRIES = 6, _xRideRot = 0;
   var EXT_SLOT_MAX = 20, EXT_SLOTS = 3;   // 顺带写分格（第 2 版）：格名最多几个字、每个 app 最多几格
   // 第 2 版：世界书最多几条 / 每条最多多少字 / 读一次留多久；状态最多多少字；替人发一条（每种最多多少字、一分钟最多几条）；画图的说明、念的字、人物档案最多多少字
   var EXT_WB_MAX = 300, EXT_WB_TEXT = 20000, EXT_WB_MS = 10000, EXT_CTX_MAX = 800, EXT_RECV = { text: 500, voice: 120, pic: 200, n: 5, ms: 60000 };
-  var EXT_PIC_NOTE = 200, EXT_SAY_MAX = 300, EXT_PERSONA_MAX = 8000;
+  var EXT_PIC_NOTE = 200, EXT_SAY_MAX = 300, EXT_PERSONA_MAX = 20000;
   var EXT_SKIP_TYPES = ['extension', 'first_message', 'command', 'quiet', 'impersonate'];
   var EXT_ASYNC = ['ui.confirm', 'ui.pickContact', 'chat.stash', 'chat.receive', 'ai.ask', 'story.happen', 'story.cancel', 'story.setContext', 'data.set',
     'worldbook.list', 'image.draw', 'image.get', 'voice.speak', 'persona', 'toy.play', 'toy.stop'];
@@ -39561,7 +39567,7 @@
     var msgs = []; try { msgs = getChatMessages(Math.max(0, last - n + 1) + '-' + last) || []; } catch (x) { msgs = []; }
     return msgs.map(function (m) {
       var t = ''; try { t = storyClean(storyRegexed((m && m.message) || '', m && m.role, last - (m && m.message_id != null ? Number(m.message_id) : last))); } catch (x) {}
-      if (t.length > 1500) t = t.slice(0, 1499) + '…';
+      if (t.length > STORY_FLOOR_MAX) t = '…' + t.slice(-STORY_FLOOR_MAX);
       return { id: m && m.message_id != null ? Number(m.message_id) : -1, from: m && m.role === 'user' ? 'user' : 'ai', text: t };
     }).filter(function (x) { return x.text; });
   }
@@ -39662,7 +39668,7 @@
     if (generating) return no('busy', '手机正忙（有人在回消息），等它忙完再点', '');
     var q = String(prompt == null ? '' : prompt).trim();
     if (!q) return no('empty', '要问 AI 的话是空的', '');
-    if (q.length > EXT_ASK_MAX) q = q.slice(0, EXT_ASK_MAX);
+    if (q.length > EXT_ASK_MAX) { console.warn('[狸猫机] 卡里的 app「' + e.name + '」：要求太长（' + q.length + ' 字），只带了前 ' + EXT_ASK_MAX + ' 字'); q = q.slice(0, EXT_ASK_MAX); }
     R.usedTap = S.tap; R.busy = true;
     return (async function () {
       try {
@@ -40980,11 +40986,11 @@
     '- `phone.contacts()` → `[{ id, name, relation, avatar }]`：通讯录里的人（`avatar` 是图片地址，可能是空的）。',
     '- `phone.groups()` → `[{ id, name, members: [联系人 id] }]`：群。',
     '- `phone.storyTime()` → `{ time: \'21:40\', date: \'12月4日 星期四\', day: \'12月4日\', fromStory: true }`：手机时钟，跟着故事里的时间走（`fromStory` 为 false 时是现实时间）。认「故事里的同一天」用 `day`。',
-    '- `phone.recentStory(n)` → `[{ id, from: \'user\' 或 \'ai\', text }]`：最近 n 楼正文（1 到 8，默认 3），思维链、状态栏这些已经去掉，只剩正文；每楼最多 1500 字，最新的在最后。',
+    '- `phone.recentStory(n)` → `[{ id, from: \'user\' 或 \'ai\', text }]`：最近 n 楼正文（1 到 8，默认 3），思维链、状态栏这些已经去掉，只剩正文；每楼是全文（怪楼超过 20000 字时留结尾），最新的在最后。老手机（狸猫机 1.40.1 以前）每楼只给开头 1500 字。',
     '- `phone.vars.get(路径?)`：读这个聊天的变量（只读）。路径用点隔开，比如 `\'stat_data.林晚.好感度\'`；先找最新几楼的楼层变量（MVU 的 `stat_data` 在那里），再找聊天变量；没找到、路径又不是 `stat_data` 开头，会补上 `stat_data.` 再找一次（所以 `\'林晚.好感度\'` 也行）。找不到是 `undefined`；不写路径是整份（聊天变量和楼层变量合在一起）。拿到的是拷贝，改了不影响故事。手机自己的变量不在里面。旧版 MVU 的值是 `[值, 说明]` 一对，取 `[0]`。',
     '- `phone.worldbook.list(关键词?)` → Promise<`[{ book, uid, name, keys, content, enabled }]`>：读这张卡自己的世界书（主世界书和附加的；玩家别的世界书读不到）。`book` 出自哪一本，`uid` 条目在那一本里的编号（`book` + `uid` 认得出同一条），`name` 条目名，`keys` 关键字，`content` 正文，`enabled` 开没开着：关着的条目也给（只给 app 用的资料可以放在关着的条目里，正文 AI 看不到）。给了关键词就只要条目名或关键字里含它的（不分大小写）。最多 300 条，每条正文最多 20000 字。',
     '  - 关键词不查正文：要找写在条目正文里的记号（比如 `<白桃_id6>`），不给关键词拿全部，自己在 `content` 里找。',
-    '- `phone.persona(联系人id 或 \'user\')` → Promise<文字>：这个人的设定。手机在这个聊天里给 TA 整理过的人物小卡优先，没有就从这张卡的世界书里找（不找 AI、不花回复）；`\'user\'` 是玩家自己的设定（没写就是 `\'\'`）。最多 8000 字。`e.code`：`contact` 通讯录里没有这个人。',
+    '- `phone.persona(联系人id 或 \'user\')` → Promise<文字>：这个人的设定。手机在这个聊天里给 TA 整理过的人物小卡优先，没有就从这张卡的世界书里找（不找 AI、不花回复）；`\'user\'` 是玩家自己的设定（没写就是 `\'\'`）。最多 20000 字。`e.code`：`contact` 通讯录里没有这个人。',
     '',
     '**和故事打交道**',
     '',
@@ -40996,7 +41002,7 @@
     '- `phone.ai.ask(要求, { story: true, contact: 联系人id })` → Promise<AI 写的字>：请 AI 写一段，**消耗玩家 1 次回复**。手机自己带上背景：玩家是谁、手机时钟、通讯录、最近的正文（`story: false` 就不带正文）；给了 `contact` 再带上这个人的设定和最近的私聊。你只写「要什么、写成什么样」。',
     '  - 第一次用时手机先问玩家：「〈app 名〉想找一次 AI（每次消耗 1 次回复）」，玩家选「允许这一次 / 这个聊天里都允许 / 不允许」。',
     '  - 只在玩家点了你 app 里的按钮之后调（点一下最多找一次），而且 app 要开着；同一时间只有一次。在 `init`、事件、定时器、循环里调都会被拒。',
-    '  - 要求最多 4000 字；回来的字最多 8000 字，原样给你（AI 偶尔会多写一句或者格式不太对，解析时宽松一点）。',
+    '  - 要求最多 20000 字（老手机是 4000 字，超出的会被切掉，要紧的写在前面）；回来的字最多 30000 字，原样给你（AI 偶尔会多写一句或者格式不太对，解析时宽松一点）。',
     '  - `e.code`：`denied` 玩家没允许；`tap` 不是玩家点的；`busy` 上一次还没回来、或者手机正忙；`fast` 太快；`closed` app 没开着；`empty` AI 这次没写出来。',
     '- `phone.ai.later(要求, { contact: 联系人id, slot: \'格名\' })` → true / false：**顺带写，不消耗回复，也不用玩家点**。挂一条要求；手机下一次本来就要找 AI 的时候（玩家和谁私聊、群聊，刷动态）把它一起带上，AI 写回来的那一段用 `\'later\'` 事件交给你。什么时候回来说不准（玩家不用手机就一直不来），适合不急的、「过一阵 TA 回头看了一眼」的东西。',
     '  - 每个 app 最多同时挂 3 格：`slot` 是格名（最多 20 个字，不写就是 `\'\'` 那一格），同一格再挂就换掉旧的，第 4 格挂不上（返回 false）。一次只带一条，几格、几个 app 都挂着时轮着带。要求最多 1200 字，写回来的最多 2000 字。给了 `contact`，AI 以这个人的身份、照这个人的性子写。',
