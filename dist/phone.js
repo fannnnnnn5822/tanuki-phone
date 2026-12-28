@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.40.2';
+  var VERSION = '1.40.3';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -511,8 +511,9 @@
   // ─── 预设让 AI 写在楼里（和手机回话里）的各种块：名单 ───
   // 来源：12-03 读了 Fan 酒馆里 29 个预设的格式条目（写卡/角色卡/狸猫机/预设分析.md「狸猫机该改什么」第 1、3、4 条）。认不得的新预设，往这几张表里补名字就行。
   // 读正文（§8s storyClean）、手机自己的回话（§2 unwrapPreset）、剧情时间（下面 clockPrep）、正文来信（§8b inboxBlocks：写在规划里的不算）都用这几张表。
-  // 正文包裹：楼里有它就只读里面。content 大多数预设；game 小猫之神（Meowssiah-2.1.7、喵赛亚 1.5）；正文 夏瑾 双鱼座
-  var BODY_TAGS = ['content', 'game', '正文'];
+  // 正文包裹：楼里有它就只读里面。content 大多数预设；game 小猫之神（Meowssiah-2.1.7、喵赛亚 1.5）；正文 夏瑾 双鱼座、仓鼠之神
+  // 12-28（Fan：「适配一下所有预设」，看了 69 个）：ta_zh / tw_zh TRANS-AM（三红）；now_plot v0.91；mika_scene 弥卡；zw 魔法小狗的梦境。一楼里有好几段的接起来读
+  var BODY_TAGS = ['content', 'game', '正文', 'ta_zh', 'tw_zh', 'now_plot', 'mika_scene', 'zw'];
   // 思维链 / 规划：整块不读。think / thinking 通用（LENI 写 <Think>）；think_nya~ 小猫之神；Think_block；*planning*（泉此方 konatan_planning~）；
   // *drafting*（诗羽 utaha_drafting~）；wave_plan 我即浪潮；build 图灵 4A
   // 12-22 玩家喵喵：手机里冒出一整段「### Phase 1：叙事语境与时间坐标校准…」——她的预设没有正文包裹、思维链的标签不在名单上，读正文时标签拿掉了、里面的字留下，
@@ -525,7 +526,16 @@
   var CHATTER_TAGS = ['tucao', 'danmu'];
   // 读正文时整块跳过（不是正文，也不是摘要）：诗羽毒舌 utaha_whisper；MoM 段评 hc（夹在 <content> 里）；泉此方 advice、IzumiEdit；MVU UpdateVariable；
   // 选项 options / option / selection / branches / opt；小猫之神的猫猫留言 comment；诗羽 special_status；小剧场 wine（LENI）/ sidestory（Ako）/ Bonus（镜）/ section（留光）/ small_theater…
-  var SKIP_TAGS = ['utaha_whisper', 'hc', 'advice', 'izumiedit', 'updatevariable', 'tableedit', 'options', 'option', 'selection', 'branches', 'opt', 'comment', 'special_status', 'wine', 'sidestory', 'bonus', 'section', 'small_theater[^\\s>]*'];
+  var SKIP_TAGS = ['utaha_whisper', 'hc', 'advice', 'izumiedit', 'updatevariable', 'tableedit', 'options', 'option', 'selection', 'branches', 'opt', 'comment', 'special_status', 'wine', 'sidestory', 'bonus', 'section', 'small_theater[^\\s>]*',
+    // 12-28 补：正文外面（或者夹在正文里）的附加栏。证据是预设自己的正则：标着「不发送」「折叠」「美化」的那些
+    '(?:ta|tw)_(?:source|speech_src|inner|npc_inner|choices?|hub|status|resolve|noise_pad|roll_pool|dice_settled|explore)',            // TRANS-AM：外文底稿、内心、选项、好感面板…
+    '[a-z_]*choices?', '[a-z]+_options?', 'suot', '选项区', '行动选项', 'parallel_world', '平行(?:世界|故事|事件)',                               // 选项、平行世界
+    'wave_(?:parallel|mind|comment|review|original|physiology|weather)', 'mika_(?:intent|locator|epigraph|observation|review|tips|world|chat|backstage|author)',
+    'ws_[a-z_]+', 'zero_(?!summary)[a-z_]+', 'z_(?:film|weibo)', 'zwitter', 'eidola_(?:recall|simulacrum)', 'ry_(?:memo_op|chat|chat_memo|scene)', 'user_record',
+    '[a-z_]*status[a-z_]*', 'affinity', 'ztl', '状态栏', '状态面板', '角色状态(?:面板)?', 'user状态', 'akonote', 'plotnote', 'secrets', 'seeds', 'calendar_widget', 'month_cal', 'dayevent',
+    'snow', 'sonnet', 'math', 'xjc', 'bonussketch', 'interlude', 'writing_interlude', 'aftertalk', 'author_note', 'konatan_chat', 'utaha_chat', 'grudge_board', '恩仇榜', '同人圈', '酒签', '内部团建', '当前播放',
+    '我的续写', '片尾', '说书尾声', 'critique', '锐评', 'readerwall', 'interview_panel', 'douban', 'lore_search', 'music_recommend', 'comic_plan', 'novel_header', '[a-z_]*epigraph', 'bard_header', 'tianji_title',
+    'disclaimer', 'fiction_notice', '虚构叙事声明', 'completion_check', 'finish', 'htmlcontent', 'htm1fenge', 'variablecheck', 'whatneed', 'foundation', 'tuiyan'];
   // 楼号「（第N楼）」：ningyao 的悬浮窗出楼后写在楼首
   var FLOOR_NO_RE = /（\s*第\s*\d+\s*楼\s*）/g;
   // 标签名后面用 (?=[\s>]) 不用 \b：名字可能以 ~ 结尾（konatan_planning~），也可能是中文（<正文>，\b 在中文后面不成立）
@@ -35475,18 +35485,22 @@
   // 算「摘要」的标签名（不分大小写）；同一个名字在至少 2 楼里认出像样的摘要，才算这段聊天的摘要来源。
   // 12-03 补（预设分析第 3 条）：progress / current_event（泉此方 ningyao、诗羽 Utaha）、meow_FM（MoM）、MortalNotes（Mortal）、abstract（多比、fable 用sfw）、
   // Lenitxt（LENI）、wave_summary（我即浪潮）、Anyway（Ariadne：<details><Anyway><summary>标题</summary>…</Anyway></details>）
-  var STORY_SUM_TAGS = ['summary', '摘要', '总结', '小结', '小总结', '本轮总结', 'recap', 'memory', '记忆', '剧情摘要', '事件', 'timeline', '时间线',
-    'progress', 'current_event', 'meow_FM', 'MortalNotes', 'abstract', 'Lenitxt', 'wave_summary', 'Anyway'];
+  // 12-28（Fan：「适配一下所有预设」；玩家用三红读不到摘要）：ta_record TRANS-AM（三红）；outline_record Eclipse；某某_summary 这一类（eidola / mika / YU / ZERO / wave…）；
+  //   RoundMemo fable 画布；synopsis / digest；中文名带 摘要 / 总结 / 小结 / 梗概 / 纪要 的都算
+  var STORY_SUM_TAGS = ['summary', '[a-z0-9]+_summary', '[\\u4e00-\\u9fa5]{0,6}(?:摘要|总结|小结|梗概|纪要)', '(?:[a-z0-9]+_)?recap', 'memory', '记忆', '事件', 'timeline', '时间线',
+    'progress', 'current_event', 'meow_FM', 'MortalNotes', 'abstract', 'Lenitxt', 'Anyway', '(?:ta|tw)_record', 'outline_record', 'RoundMemo', 'synopsis', 'digest'];
   var STORY_TAG_RE = new RegExp('<(' + STORY_SUM_TAGS.join('|') + ')(?=[\\s>])[^>]*>([\\s\\S]*?)<\\/\\1\\s*>', 'gi');
   var STORY_CMT_RE = /<!--\s*(摘要|总结|小结|小总结|本轮总结|剧情摘要|summary|recap)\s*[:：]([\s\S]*?)-->/gi;
   var STORY_DETAILS_RE = /<details\b[^>]*>\s*<summary\b[^>]*>([\s\S]*?)<\/summary\s*>([\s\S]*?)<\/details\s*>/gi;
   // <details> 的标题（一行、不长的 <summary>，夹在 <details> 里、前面可能隔着别的标签）：是标题，不是摘要（Ariadne 的「◆ Ariadne's Thread ◆」）
   var STORY_TITLE_RE = /<summary\b[^>]*>[^\n<]{0,60}<\/summary\s*>/gi;
   // 摘要块里：键像这些的「键：值」算正文；小标题像 STORY_SUM_HEAD 的那一段整段算正文，别的小标题（角色档案 / 物品…）那一段当状态，不要
-  var STORY_SUM_KEY = /^(摘要|总结|小结|小总结|本轮总结|剧情摘要|剧情|事件|经过|概要|梗概|summary|recap|events?|plot)$/i;
-  var STORY_SUM_HEAD = /摘要|总结|小结|事件|剧情|经过|梗概|时间线|大事记|笔记|summary|recap|timeline|events?|plot/i;   // 笔记：Mortal 的「Mortal笔记」
+  var STORY_SUM_KEY = /^(摘要|总结|小结|小总结|本轮总结|剧情摘要|摘要正文|剧情|事件|事件概述|事件概括|经过|概要|概括|梗概|大纲|简述|发生的事|行动线|情感线|主线任务进度|summary|synopsis|recap|events?|plot|quest)$/i;
+  var STORY_SUM_HEAD = /^(?!.*(?:平行|伏笔|剧场|选项|分支|走向|弹幕|评论|状态栏|好感|日程|待办))[\s\S]*(?:摘要|总结|小结|事件|剧情|经过|梗概|时间线|大事记|笔记|纪要|记忆水晶|前情|馆藏|summary|recap|timeline|events?|plot)/i;   // 笔记：Mortal 的「Mortal笔记」
+  // 折起来的附加栏（「平行事件详情」「剧情走向」「💫伏笔」…）：不是摘要，也不是正文，读正文时整块不读
+  var STORY_SIDE_HEAD = /平行|伏笔|剧场|选项|分支|走向|弹幕|评论|状态栏|好感|日程|待办/;
   // 一行一条的 [键|值|值]（02-2.20 爬虫脑的 <Summary>）：这几个键那一行是摘要，别的（FileID / DateTime / NPC / Todo…）是状态
-  var STORY_BRACKET_SUM = /^(arc|plot|events?|hooks?|direction|story|summary|recap)$/i;
+  var STORY_BRACKET_SUM = /^(arc|plot|events?|hooks?|direction|story|summary|recap|事件|剧情|摘要|经过|关系|言约|知情|待续)$/i;   // 中文那几个：ZERO 的 <ZERO_SUMMARY>
   // 整块不读：思维链 / 规划 / 吐槽 / 弹幕（和 unwrapPreset 同一份名单，§2 开头 PLAN_TAGS / CHATTER_TAGS），读正文时另外跳过 SKIP_TAGS 那些块
   var STORY_NOISE_RE = NOISE_RE;
   var STORY_KV_RE = /^([^:：\[\]\d\s][^:：\[\]]{0,9})\s*[:：]\s*([\s\S]*)$/;
@@ -35496,9 +35510,13 @@
     var prose = [], kv = 0, keyed = false, sec = '';
     storyTags(s).split(/\r?\n/).forEach(function (l0) {
       var raw = l0.trim(); if (!raw) return;
-      var hm = raw.match(/^#{1,6}\s*(.{1,30})$/) || raw.match(/^【([^】]{1,16})】$/) || raw.match(/^\*\*([^*]{1,16})\*\*\s*[:：]?$/);
+      var mer = raw.match(/^[A-Za-z]\w*\s*\[\s*["“]?(.+?)["”]?\s*\]$/); if (mer) raw = mer[1];       // 流程图写的摘要（小图书馆 mermaid）：A1["……"] 只要引号里的字
+      else if (/^(?:flowchart|graph)\b/i.test(raw) || /^\w+(?:\s*-->\s*\w+)+$/.test(raw)) return;
+      var hm = raw.match(/^#{1,6}\s*(.{1,30})$/) || raw.match(/^【([^】]{1,16})】\s*[:：]?$/) || raw.match(/^\*\*([^*]{1,16})\*\*\s*[:：]?$/);
+      if (hm && /^【/.test(raw) && /\d|[·•]/.test(hm[1]) && !STORY_SUM_HEAD.test(hm[1])) { sec = ''; return; }   // 「【2026-09-17T20:17】」「【市区·公司·楼下】」是时间地点，不是小标题（以前当成小标题，下面整段摘要都丢了）
       if (hm) { sec = STORY_SUM_HEAD.test(hm[1]) ? 'sum' : 'other'; return; }
       if (/^[=\-*_~—]{3,}$/.test(raw)) return;
+      raw = raw.replace(/^【([^】]{1,10})】\s*[:：]\s*(?=\S)/, '$1：');       // Eclipse：【大纲】：……
       var bk = raw.match(/^\[([^\[\]|｜]{1,20})[|｜]([^\[\]]*)\]$/);   // [Arc|标题|流水账] 这种一行一条：Arc / Plot / Event / Hooks / Direction… 是摘要，别的键是状态
       if (bk) {
         var bv = STORY_BRACKET_SUM.test(bk[1].trim()) ? bk[2].split(/\s*[|｜]\s*/).filter(function (x) { return x; }).join('；') : '';
@@ -35524,6 +35542,7 @@
           if (m && STORY_SUM_KEY.test(m[1].trim()) && m[2].trim()) { hit.push(m[2].trim()); keyed = true; }
           else if (!m && c.length >= 30 && /[，。！？,.!?]/.test(c)) hit.push(c);
         });
+        if (!hit.length && cells.length >= 3 && cells.length <= 6 && cells[cells.length - 1].length >= 10 && !STORY_KV_RE.test(cells[cells.length - 1])) hit.push(cells[cells.length - 1]);   // 「时间|地点|人物|内容」：最后一格是内容，短也要
         if (hit.length) prose.push(hit.join('；')); else kv++;
         return;
       }
@@ -35538,7 +35557,7 @@
     });
     var text = prose.join('\n').replace(/[ \t　]+/g, ' ').trim();
     if (text.length < STORY_SUM_MIN) return '';
-    if (!keyed && kv > prose.length) return '';
+    if (!keyed && kv > prose.length && text.length < 40) return '';      // 一整段话后面跟着「时间：」「地点：」两行的（Ako）是摘要
     return text;
   }
   // <details> 里面一行、不长的 <summary>（中间隔着别的标签、上面那条认不出来的）是标题，拿掉，免得标题被当成摘要
@@ -35549,12 +35568,24 @@
     });
   }
   // 一楼里的摘要块：{ 标签键: { label, text } }，同一种标签取这一楼里最后一个像样的（规划里提一嘴的占位在前面）
+  // 写法特别的先换成认得的样子：YU 用方括号包（[SYNOPSIS_BLOCK]…）；夏瑾是 <scene>地点 - 时间</scene> 后面跟一块标题写着「点击展开」的小总结
+  function storyNorm(t) {
+    return t.replace(/\[(SYNOPSIS_BLOCK|SUMMARY|摘要|小总结)\]([\s\S]*?)\[\/\1\]/gi, '<summary>$2</summary>')
+      .replace(/<scene>[^<]*<\/scene>(\s*<details\b[^>]*>\s*<summary\b[^>]*>)[^<]*(<\/summary\s*>)/gi, '$1摘要$2');
+  }
   function storyFloorSums(raw) {
-    var got = {}, t = storyDrop(STORY_NOISE_RE, String(raw || ''));
+    var got = {}, t = storyNorm(storyDrop(STORY_NOISE_RE, String(raw || '')));
     function put(key, label, inner) { var p = storyProse(inner); if (p) got[key] = { label: label, text: p }; }
     t = t.replace(STORY_DETAILS_RE, function (a, head, inner) {
       var h = storyTags(head).replace(/\s+/g, ' ').trim();
-      if (STORY_SUM_HEAD.test(h)) { put('details', '<details>' + h.slice(0, 8), inner); return ' '; }
+      if (STORY_SUM_HEAD.test(h)) {
+        // 都记在 details 名下（标题每楼可能不一样：「剧情总结：第十二章」）；一楼里有两块，留标题更像摘要的那块，一样像就留长的
+        var was = got.details, rk = function (x) { return /摘要|总结|小结|summary|recap|侧写|水晶/i.test(x) ? 1 : 0; }; delete got.details;
+        put('details', '<details>' + h.slice(0, 8), inner.split(/<details\b/i)[0]);
+        var nw = got.details; if (was && (!nw || rk(was.label) > rk(nw.label) || (rk(was.label) === rk(nw.label) && was.text.length >= nw.text.length))) got.details = was;
+        return ' ';
+      }   // 里面还折着一块（Ako 的伏笔）：只要外面这层
+      if (STORY_SIDE_HEAD.test(h)) return ' ';
       return ' ' + inner + ' ';       // 标题不像摘要：只拿掉标题，里面的块（Mortal 的 <MortalNotes> 一类）还有机会被认出来
     });
     t = storyTitleDrop(t);
@@ -35594,8 +35625,8 @@
   function storyClean(raw) {
     var t = String(raw || '').replace(/<!--\s*qrf-world-simulation-projection:v([12]):start\s*-->[\s\S]*?(?:<!--\s*qrf-world-simulation-projection:v\1:end\s*-->|$)/gi, ' ');
     t = storyLead(bodyOf(planTail(storyDrop(STORY_NOISE_RE, t))));
-    t = storyDrop(SKIP_RE, t).replace(FLOOR_NO_RE, ' ');
-    return t.replace(STORY_DETAILS_RE, function (a, head, inner) { var h = storyTags(head); return STORY_SUM_HEAD.test(h) || STORY_COT_HEAD.test(h) ? ' ' : a; })
+    t = storyDrop(SKIP_RE, storyNorm(t)).replace(FLOOR_NO_RE, ' ');
+    return t.replace(STORY_DETAILS_RE, function (a, head, inner) { var h = storyTags(head); return STORY_SUM_HEAD.test(h) || STORY_COT_HEAD.test(h) || STORY_SIDE_HEAD.test(h) ? ' ' : a; })
       .replace(STORY_TAG_RE, function (a) { return BODY_CLOSE_RE.test(a.slice(1)) ? a : ' '; })
       .replace(INBOX_RE, ' ').replace(/<!--[\s\S]*?-->/g, ' ')
       .replace(/<tableEdit(?=[\s>])[^>]*>(?:(?!<\/tableEdit\s*>)[\s\S])*$/gi, ' ').replace(/```[\s\S]*?```/g, '')
@@ -35804,8 +35835,18 @@
         r.fallback.push({ id: f.id, text: t.length > STORY_FALLBACK_LEN ? t.slice(0, STORY_FALLBACK_LEN) + '…' : t });
       });
     }
+    r.sums = storyRolling(r.sums);
     if (r.sums.length) r.plot = [];        // 每楼都有自己的摘要时，柚月の记忆的「剧情摘要」表是同一份东西，不重复带
     return r;
+  }
+  // 有的预设每楼都把整个故事重写一遍（Ny 的「Previous events」）：后一楼的总结已经包着前一楼的，前一楼那份就不带，不然同一件事说几十遍，把地方占满
+  function storyRolling(sums) {
+    var ls = function (t) { return t.split(/\n/).map(function (l) { return l.replace(/^[\s\d.、)）\-*•·]+/, '').trim(); }).filter(function (l) { return l.length >= 6; }); };
+    return sums.filter(function (s, i) {
+      var nx = sums[i + 1]; if (!nx) return true;
+      var a = ls(s.text), b = '\n' + ls(nx.text).join('\n'), hit = a.filter(function (l) { return b.indexOf('\n' + l.slice(0, 24)) !== -1; }).length;
+      return !(a.length >= 2 && hit >= a.length * 0.7);
+    });
   }
   // 留最后的、拼起来不超过 max 字：list 从旧到新，返回 { lines, dropped }
   function storyTail(list, max) {
