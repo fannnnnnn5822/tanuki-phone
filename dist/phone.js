@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.42.0';
+  var VERSION = '1.42.1';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -36427,7 +36427,7 @@
           '[转账|左|发信人|HH:MM|备注]：￥金额\n' +
           '[图片|左|发信人|HH:MM]：画面\n' +
           (npcStkOn() ? '[表情|左|发信人|表情包名称]\n' : '') +
-          '- 镜头跟着别人时，别人手机上的消息写成一行的话，发信人那一格写「发信人→收信人」：[消息|左|发信人→收信人|HH:MM]：内容\n') +
+          '- 镜头跟着别人时，这个人打字发给{{user}}的，发出去一条就写一行；别人手机上的消息写成一行的话，发信人那一格写「发信人→收信人」：[消息|左|发信人→收信人|HH:MM]：内容\n') +   // 前半句 12-29：镜头在发信人那边，AI 照着写了语音那一条，打字的两条写成了【……】
       SYNC_WHEN +
       // 12-10 Fan：「正文要不要写 u 的消息我们不管」——手机不替正文定{{user}}说不说话，跟着正文里写{{user}}的方式走（模型不认得「预设」这个词，只看得见自己正文怎么写）
       '- 〈手机记录〉里已经有的消息不再写；每条消息只在它发出的地方写一次，后面提到它用叙述带过。{{user}}这边发不发消息、发什么，和正文里写{{user}}的方式保持一致。\n' +
@@ -36814,9 +36814,108 @@
     return out;
   }
   function inlOnlyGroup(from) { var c = contactLoose(from), L = c ? GROUPS.filter(function (g) { return g.members.indexOf(c.id) !== -1; }) : []; return L.length === 1 ? L[0].name : ''; }
+  // ─── 打字打成【……】的（1.42.1，12-29 玩家截图：语音照着写成了一行，接着「他点开打字框，……迅速敲击：」，下面两条写成了【……】，手机只收到语音那一条）───
+  //   【】多半是系统提示、状态栏、面板（真实聊天一万两千楼里有一万八千处，前一句说着打字、发消息又用冒号带出来的只有六十几处），所以只认这一种：
+  //   前一句（或者同一行【前面）冒号收尾、说的是打字 / 发消息，又看得出是谁发给{{user}}的。接着写删掉了、没发出去的不算；拿不准是谁的不收。正文里的字一个不动
+  var BRK_HINT_RE = /[:：][*_~"”」』\s]*(?:<!--[\s\S]*?-->\s*)*【[^【】|｜\n]+】/;
+  var BRK_LINE_RE = /^([^【】]*?)((?:【[^【】|｜]{1,500}】[ \t\u3000]*)+)$/;
+  var BRK_CUE_RE = /打字|打下|打出|打了一?[行句串段]|敲(?:字|击|下|出|打|着|了[一几两])|键入|输入|编辑|发送|发了|发来|发去|发过|发出|发给|又发|接着发|回复|回了|回过|补了|补上|又补|追了|追加|消息|短信|微信|讯息|信息|对话框|聊天框/;
+  var BRK_CUE_NOT = /系统|面板|提示|通知|弹窗|广播|公告|新闻|热搜|标题|备注|搜索|搜了|密码|日记|备忘|草稿|文档|表格|论坛|帖子|评论|弹幕|朋友圈|微博|动态|签名|群|脑海|心里|心底|心声/;
+  var BRK_UNDO_RE = /删|撤回|清空|未发送|取消|没(?:有|能|敢)?(?:发(?!现|觉|生|烧)|按下)/;
+  var BRK_TEXT_NOT = /^(?:系统|叮[咚！!，,]|[^：:]{0,8}[+＋]\s*\d|(?:提示|警告|通知|公告|任务|好感|状态|时间|日期|地点|天气|获得|奖励)[^，。！？]{0,6}[:：]|(?:已读|未读|发送失败|对方正在输入|语音|图片|照片|视频|表情|转账|红包|通话|来电|未接来电|文件|定位|撤回)[^，。！？]{0,4}(?:[:：]|$))/;
+  var BRK_OUT_RE = /敲|打字|打下|打出|打了|输入|键入|编辑|回了|回道|回过|发(?:了|去|过去|送|出|消息|短信|微信|信息|条)|补了|又补|追了/g, BRK_IN_RE = /收到|弹|跳出|亮|震|响|发来|传来|看到|看见|进来/g;
+  function brkOut(t) {   // 离冒号最近的那个动作：1 = 在发，-1 = 收到，0 = 都没写
+    var a = -1, b = -1, m; BRK_OUT_RE.lastIndex = BRK_IN_RE.lastIndex = 0;
+    while ((m = BRK_OUT_RE.exec(t))) a = m.index; while ((m = BRK_IN_RE.exec(t))) b = m.index;
+    return a < 0 && b < 0 ? 0 : a > b ? 1 : -1;
+  }
+  function inlMaybe(t) { return INL_HINT_RE.test(t) || BRK_HINT_RE.test(t); }
+  // 名字换成记号（\uE000 = {{user}}，\uE001 起 = 通讯录里的第几个人），下面认「谁发的、发给谁」就不用管名字长什么样。三个字的名字只写后两个字也认
+  function brkPeople() {
+    var L = [], cs = CONTACTS.concat(EXTRAS, dynContacts()).filter(function (c) { return c && c.name && !c.grp; }).slice(0, 200), cnt = {}, un = userName();
+    var add = function (n, i) { n = String(n || '').trim(); if (n.length > 1) L.push([n, i]); };
+    add(un, 0); add('你', 0); L.push(['你', 0], ['您', 0]);
+    cs.forEach(function (c, i) { [c.name].concat(c.aliases || []).forEach(function (n) { add(n, i + 1); }); });
+    [[un, 0]].concat(cs.map(function (c, i) { return [c.name, i + 1]; })).forEach(function (x) { if (/^[\u4e00-\u9fa5]{3}$/.test(x[0])) { var g = x[0].slice(1); (cnt[g] = cnt[g] || []).push(x[1]); } });
+    Object.keys(cnt).forEach(function (g) { if (cnt[g].length === 1) L.push([g, cnt[g][0]]); });
+    L.sort(function (a, b) { return b[0].length - a[0].length; });
+    return { cs: cs, tok: function (s) { L.forEach(function (x) { if (s.indexOf(x[0]) !== -1) s = s.split(x[0]).join(String.fromCharCode(0xE000 + x[1])); }); return s; },
+      of: function (ch) { return cs[ch.charCodeAt(0) - 0xE001] || null; } };
+  }
+  function brkNames(t) { return (t.match(/[\uE001-\uE0FF]/g) || []).filter(function (x, i, a) { return a.indexOf(x) === i; }); }
+  // 这一句说的是谁在发 → { from } / { u: 1, to } / null（发给别人的、看不出是谁的）。cur：前面那条消息行是谁发的；body()：整楼换好记号的正文
+  function brkWho(P, cue, cur, shut, body) {
+    var t = P.tok(cue.slice(-90)), to = '', m, me;
+    t = t.replace(/\uE000(?:的?(?:手机|屏幕|微信|对话框|聊天框|界面)|的(?:消息|短信|信息|回复|语音|话))/g, '\u25A1');
+    if ((m = t.match(/(?:[\uE001-\uE0FF]|[他她])(?:的?(?:手机|屏幕)[^，。]{0,6}(?:震|响|亮|弹|跳)|[^，。]{0,8}(?:收到|看到|看见))/)) && brkOut(t.slice(m.index)) < 1) return null;   // 是这个人收到的
+    if ((m = t.match(/([\uE001-\uE0FF])的?(?:对话框|聊天框|聊天界面|聊天窗口|头像|微信|私聊|号码)/))) { to = m[1]; t = t.replace(m[0], '\u25A1'); }
+    t = t.replace(/(?:给|向|对|跟|回复|回)了?([\uE000-\uE0FF])/g, function (a, x) { to = to || x; return '\u25A1'; }).replace(/(?:给|向|对|跟|回复|回)了?[他她]/g, '\u25A1');
+    if (/(?:给|向)了?(?!了|对方|人家|自己|\u25A1|我)[^\s，。、：:\u25A1]{1,10}?(?:发|打|敲|编辑|写|补)/.test(t) || /发给了?(?!了|对方|人家|\u25A1|我)[^\s，。、：:\u25A1]/.test(t)) return null;   // 给助理发
+    // 最后一个提到人的小句：里面写的就是在发的那个人
+    var cl = t.split(/[，。；！？,;!?]/), i = cl.length - 1; while (i > 0 && !/[\uE000-\uE0FF他她我]/.test(cl[i])) i--;
+    var s = cl[i], rest = cl.slice(i).join('，'), ns = brkNames(s), user = s.indexOf('\uE000') !== -1, toC = to && to !== '\uE000' ? P.of(to) : null;
+    var dir = brkOut(rest);
+    if (ns.length > 1 || (ns.length && user && dir > -1)) return null;
+    if (user && !ns.length) {
+      if (!dir || (dir > 0 && /[他她]/.test(s))) return null;
+      if (dir > 0) { me = toC ? toC.name : cur ? cur.from : brkSole(P, shut, body); return me ? { u: 1, to: me } : null; }
+      s = rest = '';                                                    // 「你低头，屏幕上跳出一条消息：」：发来的
+    }
+    if (toC) return null;                                               // 发给通讯录里别的人
+    if (ns.length) return { from: P.of(ns[0]).name };
+    if (/对方|对面|那头|那边|另一头/.test(rest) || s.indexOf('我') !== -1) return null;   // 镜头在谁那边说不准
+    var p = (s.match(/[他她]/) || [''])[0];
+    if (!p && dir < 0 && body().replace(/[“「『"][^”」』"\n]*[”」』"]/g, '').indexOf('\uE000') === -1) return null;     // 「手机震了，弹出一条：」：不知道是谁的手机
+    var who = cur ? cur.from : brkSole(P, shut, body); if (!who) return null;
+    if (p) {
+      var c = contactLoose(who), g = ((c && avdHintOf(c)) || '').match(/[mf]/);
+      if (g) { if ((g[0] === 'm') !== (p === '他')) return null; }
+      else if (c) {
+        var tk = P.tok(c.name), b = body(), n = { '他': 0, '她': 0 }, re = new RegExp(tk + '[^。！？\\n\\uE000-\\uE0FF]{0,40}?([他她])', 'g'), x;
+        while ((x = re.exec(b))) n[x[1]]++;
+        if (n[p] < n[p === '他' ? '她' : '他']) return null;
+      }
+    }
+    return { from: who };
+  }
+  // 前面没有消息行：这一楼只写到通讯录里的一个人、又写到{{user}}，就是这个人
+  function brkSole(P, shut, body) { if (shut) return ''; var b = body(), n = brkNames(b); return n.length === 1 && b.indexOf('\uE000') !== -1 ? P.of(n[0]).name : ''; }
+  // ev：这一楼从上到下每一行是什么（{ s } 叙述、{ it } 消息行、{ no } 群聊 / 发给别人的）。认出来的挂在那一行的 bk 上
+  function brkScan(ev) {
+    var P = null, bd = null, cur = null, shut = false, run = null, prev = '', gap = 0, gl = 0, any = false;
+    var body = function () { return bd == null ? (bd = P.tok(ev.map(function (e) { return e.s || ''; }).join('\n'))) : bd; };
+    ev.forEach(function (e, k) {
+      if (e.no) { cur = run = null; prev = ''; shut = true; return; }
+      if (e.it) { if (e.it.group || e.it.ac) { cur = null; shut = true; } else if (!e.it.u) { cur = { from: e.it.from, time: e.it.time }; shut = false; } else if (cur && e.it.time) cur.time = e.it.time; run = null; prev = ''; return; }
+      var s = e.s.replace(/<!--.*?-->/g, '').replace(/^[\s\u3000>*_~]+|[\s\u3000*_~]+$/g, ''), m = s.match(BRK_LINE_RE), who = null;
+      if (!m) { if (s) { prev = s; gap++; gl += s.length; } return; }
+      var pre = m[1].trim(), cue = pre || prev, tail = cue.slice(-90), sent = tail.split(/[。！？]/).filter(function (x) { return /[^\s"”」』*_~]/.test(x); }).pop() || '';
+      if (!P) P = brkPeople();
+      if (!pre && run && !gap) who = run;                                // 接着上一条
+      else if (/[:：]["”」』*_~\s]*$/.test(cue)) who = BRK_CUE_RE.test(tail) && !BRK_CUE_NOT.test(sent) ? brkWho(P, cue, cur, shut, body) : null;
+      else if (!pre && run && gap < 3 && gl <= 60) {                     // 「停了两秒。」又一条：中间没提别的人、没写谁回了
+        var mid = P.tok(ev.slice(run.k + 1, k).map(function (x) { return x.s || ''; }).join('\n')), rc = run.u ? '' : P.tok(run.from);
+        if (!/回复|回了|回过|收到|对方|\uE000/.test(mid) && !BRK_UNDO_RE.test(mid) && brkNames(mid).every(function (x) { return x === rc; }) && !/[他她]/.test(mid)) who = run;
+      }
+      var nx = ''; for (var j = k + 1; j < ev.length && !nx; j++) { if (!ev[j].s) break; if (!BRK_LINE_RE.test(ev[j].s.replace(/<!--.*?-->/g, '').trim())) nx = ev[j].s; }
+      if (who && BRK_UNDO_RE.test(nx.slice(0, 40))) who = null;
+      gap = gl = 0; run = null; if (!who) return;
+      run = { from: who.from, u: who.u, to: who.to, k: k }; any = true;
+      m[2].replace(/【([^【】]+)】/g, function (a, b) {
+        b = b.trim().slice(0, MSG_MAX); if (!b || BRK_TEXT_NOT.test(b)) return a;
+        var it = { from: run.u ? '我' : run.from, text: b, il: 1 }, nm = b.match(/^([^：:，。！？\s\d]{1,12})[:：]\s*(\S[\s\S]*)$/), c = nm && contactLoose(nm[1]);
+        if (nm) { if (inlIsUser(nm[1])) { it.from = '我'; it.u = 1; it.to = run.to || run.from; } else if (c && !c.grp) { it.from = c.name; } else return a; it.text = nm[2]; }   // 【名字：……】；冒号前面不是认得的人，不收
+        else if (run.u) { it.u = 1; it.to = run.to; }
+        if (it.from !== '我' && it.u) delete it.u;
+        if (cur && cur.time && (it.u ? it.to : it.from) === cur.from) it.time = cur.time;
+        (e.bk = e.bk || []).push(trItem(it)); return a;
+      });
+    });
+    return any;
+  }
   function inlineScan(txt) {
-    var s = String(txt || ''), items = [];
-    if (!INL_HINT_RE.test(s)) return { items: items };
+    var s = String(txt || ''), items = [], ev = BRK_HINT_RE.test(s) ? [] : null;   // ev：有【……】可能是消息时才记每一行（brkScan）
+    if (!ev && !INL_HINT_RE.test(s)) return { items: items };
     var skip = syncNoise(s), re, m;
     skip = skip.concat(fenceSpans(s));
     re = /<!--[\s\S]*?-->/g; while ((m = re.exec(s))) skip.push([m.index, m.index + m[0].length]);
@@ -36824,17 +36923,18 @@
     var lines = s.split('\n'), pos = 0, grp = '', who = {}, nar = 0, seen = {}, lastG = '', gnar = 0;
     for (var i = 0; i < lines.length; i++) {
       var at = pos, ln = inlTidy(lines[i].replace(/\r$/, '')); pos += lines[i].length + 1;
-      if (inSpans(skip, at) || ln.indexOf('[') < 0) { if (/\S/.test(ln)) nar++; continue; }
-      if (INL_GEND_RE.test(ln)) { grp = ''; continue; }
-      var lm = ln.match(INL_LINE_RE); if (!lm) { nar++; continue; }
+      var off = inSpans(skip, at);
+      if (off || ln.indexOf('[') < 0) { if (/\S/.test(ln)) { nar++; if (ev && !off) ev.push({ s: ln }); } continue; }
+      if (INL_GEND_RE.test(ln)) { grp = ''; if (ev) ev.push({ no: 1 }); continue; }
+      var lm = ln.match(INL_LINE_RE); if (!lm) { nar++; if (ev) ev.push({ s: ln }); continue; }
       // AI 忘了写 [/群聊]：隔着叙述又来一条 [消息|…]（不是 [群消息|…]），后面也没有收尾 → 这条是私聊
       if (grp && lm[1] !== '群聊' && !/^群/.test(lm[1]) && nar !== gnar && !lines.slice(i + 1).some(function (x) { return INL_GEND_RE.test(x); })) grp = '';
       var kind = lm[1], f = lm[2].split('|').map(function (x) { return x.trim(); });
       var body = String(lm[3] || '').replace(/<\/?[A-Za-z_][^>]*>[\s\S]*$/, '').trim();
-      if (kind === '群聊') { grp = lastG = String(f[0] || '').replace(/[<>\[\]]/g, '').trim().slice(0, 24); gnar = nar; continue; }
+      if (kind === '群聊') { grp = lastG = String(f[0] || '').replace(/[<>\[\]]/g, '').trim().slice(0, 24); gnar = nar; if (ev) ev.push({ no: 1 }); continue; }
       if (kind === '新联系人') { var nn = String(f[0] || '').trim().slice(0, 24), wb = cleanWho(body); if (nn && wb && !inlIsUser(nn)) who[nn] = wb; continue; }
       if (kind === '查岗' || kind === '拿到权限' || kind === '来电') continue;   // 开放权限的行 permRows 另外读，来电 ringRows 读
-      var it = inlItem(kind, f, body, false, grp); if (!it) continue;
+      var it = inlItem(kind, f, body, false, grp); if (ev) ev.push(it ? { it: it } : { no: 1 }); if (!it) continue;
       if (grp) { it.group = grp; gnar = nar; }
       else if (/^群/.test(kind) && !it.group) { var lg = lastG || inlOnlyGroup(it.from); if (lg) it.group = lg; }   // [群消息|…] 写在群聊那一段外面：这一楼刚出现过的群；没有就看发信人是不是只在一个群里
       // 同一个人、同一分钟、同一句，隔着叙述又写一遍：换个视角重述（发的那边写一遍、收的那边又写一遍），只收一次；紧挨着连发的照收（12-04 喵赛亚真机）
@@ -36845,6 +36945,10 @@
       if (items.length >= 40) break;
     }
     items = inlDropRetell(items);
+    if (ev && brkScan(ev)) {                                             // 【……】照它在楼里的位置插进去；同一句已经写成消息行的不重复收
+      var kp = items, sig = function (x) { return (x.u ? '\u0001' : x.from) + '|' + fenceNorm(x.text); }, hv = {}; kp.forEach(function (x) { hv[sig(x)] = 1; }); items = [];
+      ev.forEach(function (e) { if (e.it && kp.indexOf(e.it) !== -1) items.push(e.it); (e.bk || []).forEach(function (x) { var q = sig(x); if (!hv[q] && items.length < 40) { hv[q] = 1; items.push(x); } }); });
+    }
     items.forEach(function (it, n) {
       if (!it.u && who[it.from]) it.who = who[it.from];
       if (!it.u || it.group || it.to) return;
@@ -36896,7 +37000,7 @@
       var got = getChatMessages(String(mid)), fm = got && got[0];
       if (!fm || (fm.message_id != null && Number(fm.message_id) !== mid) || fm.role !== 'assistant') return;
       var txt = String(fm.message || ''), hasFence = txt.indexOf('```chat') >= 0;
-      if (!/<phone_inbox\b/i.test(txt) && !INL_HINT_RE.test(txt) && !/\[\s*\{\s*"from"\s*:/.test(txt) && !hasFence) { if (/<!-{2}\s*tk_alt\b/.test(txt)) await npcSync(mid, txt); return; }   // 写成 -{2}：这里要是原样写出注释的开头，离线版整份塞进 <\/script> 标签时页面关不上标签，手机装了没反应（1.34.0～1.36.0，sync_api_doc.py --check 会查）
+      if (!/<phone_inbox\b/i.test(txt) && !inlMaybe(txt) && !/\[\s*\{\s*"from"\s*:/.test(txt) && !hasFence) { if (/<!-{2}\s*tk_alt\b/.test(txt)) await npcSync(mid, txt); return; }   // 写成 -{2}：这里要是原样写出注释的开头，离线版整份塞进 <\/script> 标签时页面关不上标签，手机装了没反应（1.34.0～1.36.0，sync_api_doc.py --check 会查）
       try { if (typeof builtin !== 'undefined' && builtin.duringGenerating && builtin.duringGenerating()) return; } catch (e) {}   // 还在流式：等 GENERATION_ENDED
       _syncLock[mid] = true;
       var ns = npcSync(mid, txt); if (ns) await ns;         // 先认小号，再收消息（新来的网名要知道背后是谁）
@@ -36956,7 +37060,7 @@
       var d = ownPhoneData(fm), txt = String(fm.message || '');
       var gen = false; try { gen = typeof builtin !== 'undefined' && builtin.duringGenerating && builtin.duringGenerating(); } catch (e) {}
       var ns = npcSync(n, gen ? '' : txt); if (ns) await ns;
-      var inl = !gen && INL_HINT_RE.test(txt) ? inlineScan(txt).items : [];               // 正文里的消息行从正文现读（还在生成就先不读半截的，写完 syncFromFloor 会读）
+      var inl = !gen && inlMaybe(txt) ? inlineScan(txt).items : [];               // 正文里的消息行从正文现读（还在生成就先不读半截的，写完 syncFromFloor 会读）
       var fz = d[FENCE_KEY], fItems = fz && Array.isArray(fz.items) ? fz.items : [];      // AI 自己写的聊天记录：只用这一页认过、存着的（12-09）
       await applyInbox(n, (Array.isArray(d[INBOX_KEY]) ? d[INBOX_KEY] : []).concat(inl, fItems), true);
       if ((inl.length && !d[INLINE_KEY]) || (!gen && !fz && txt.indexOf('```chat') >= 0)) setTimeout(function () { syncFromFloor(n); }, 60);  // 这一页没记过：记一遍（写聊天记录 / 认围栏）
@@ -37253,7 +37357,7 @@
       try { if (n === getLastMessageId() && typeof builtin !== 'undefined' && builtin.duringGenerating && builtin.duringGenerating()) return; } catch (e) {}   // 这一楼还在写：写完 syncFromFloor 会读
       var txt = String(fm.message || ''), d = ownPhoneData(fm), oi = d[INLINE_KEY], fz = d[FENCE_KEY];
       var blk = Array.isArray(d[INBOX_KEY]) ? d[INBOX_KEY] : [], oInl = oi && Array.isArray(oi.items) ? oi.items : [], oFen = fz && Array.isArray(fz.items) ? fz.items : [];
-      var nInl = INL_HINT_RE.test(txt) ? inlineScan(txt).items : [];
+      var nInl = inlMaybe(txt) ? inlineScan(txt).items : [];
       if (!oInl.length && !nInl.length && !oFen.length) return;                                   // 绝大多数楼：和手机无关
       _syncLock[n] = true;
       var was = blk.concat(oInl, oFen), pre = editFind(phoneData(), n, was);
