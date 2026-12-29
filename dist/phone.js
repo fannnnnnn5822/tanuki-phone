@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.40.3';
+  var VERSION = '1.42.0';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -535,7 +535,8 @@
     '[a-z_]*status[a-z_]*', 'affinity', 'ztl', '状态栏', '状态面板', '角色状态(?:面板)?', 'user状态', 'akonote', 'plotnote', 'secrets', 'seeds', 'calendar_widget', 'month_cal', 'dayevent',
     'snow', 'sonnet', 'math', 'xjc', 'bonussketch', 'interlude', 'writing_interlude', 'aftertalk', 'author_note', 'konatan_chat', 'utaha_chat', 'grudge_board', '恩仇榜', '同人圈', '酒签', '内部团建', '当前播放',
     '我的续写', '片尾', '说书尾声', 'critique', '锐评', 'readerwall', 'interview_panel', 'douban', 'lore_search', 'music_recommend', 'comic_plan', 'novel_header', '[a-z_]*epigraph', 'bard_header', 'tianji_title',
-    'disclaimer', 'fiction_notice', '虚构叙事声明', 'completion_check', 'finish', 'htmlcontent', 'htm1fenge', 'variablecheck', 'whatneed', 'foundation', 'tuiyan'];
+    'disclaimer', 'fiction_notice', '虚构叙事声明', 'completion_check', 'finish', 'htmlcontent', 'htm1fenge', 'variablecheck', 'whatneed', 'foundation', 'tuiyan',
+    'arc', 'timeformat', 'diary'];                                                                      // 画布 2.6.5（12-29）：剧情分支、时间框、文末日记（只给玩家看的）
   // 楼号「（第N楼）」：ningyao 的悬浮窗出楼后写在楼首
   var FLOOR_NO_RE = /（\s*第\s*\d+\s*楼\s*）/g;
   // 标签名后面用 (?=[\s>]) 不用 \b：名字可能以 ~ 结尾（konatan_planning~），也可能是中文（<正文>，\b 在中文后面不成立）
@@ -583,7 +584,8 @@
   var CLK_TODO_RE = /(?:待办|待辦|日程|计划|計劃|备忘|提醒|预约|约定|to-?do|schedule|agenda|deadline)[^\n|｜]*/gi;
   // 认时间时另外整块不看（12-04 真机）：Ako 的主线记录 akonote（写的是之后的安排「10月18日下午14:00 Luna 已答应去看展」）、选项、小剧场类（别的时候的事）
   var CLOCK_SKIP_RE = tagBlockRe(['akonote', 'options', 'option', 'selection', 'branches', 'opt', 'wine', 'sidestory', 'bonus', 'small_theater[^\\s>]*']);
-  function clockPrep(txt) { return storyDrop(CLOCK_SKIP_RE, storyDrop(NOISE_RE, String(txt || ''))).replace(/```[\s\S]*?```/g, ' ').replace(CLK_TODO_RE, ' '); }
+  function clockPrep(txt) { txt = String(txt || '').replace(/『[^『』\d]{0,12}-?\s*(\d{4})\s*-\s*(\d{1,2})\s*-\s*(\d{1,2})\s*-\s*(\d{1,2})\s*(?:[:：]\s*(\d{1,2}))?\s*(?:时|点)?\s*-/g, function (a, y, m, d, h, mi) { return ' ' + y + '年' + m + '月' + d + '日 ' + h + ':' + (mi || '00') + ' '; });   // 画布的时间框『星期二 - 2025 - 10 - 14 - 21 - 地点 - 天气』
+    return storyDrop(CLOCK_SKIP_RE, storyDrop(NOISE_RE, String(txt || ''))).replace(/```[\s\S]*?```/g, ' ').replace(CLK_TODO_RE, ' '); }
   // 预设的写法（预设分析第 1 条，29 个预设的时间模板）：日期 = YYYY年M月D日 / YYYY-M-D / YYYY/M/D / YYYY.M.D / YYYY - M - D / M月D日（日 / 号）；
   // 同一行里日期后面 40 个字以内（中间可以有星期、天气、地点…，最后一个字不是数字）跟着 HH:MM；后面再跟 - – — ~ ～ > → 至 到 和第二个 HH:MM（可以带日期）就取第二个
   var CLK_DATE = '(?:(\\d{4})\\s*[年./-]\\s*(\\d{1,2})\\s*[月./-]\\s*(\\d{1,2})\\s*[日号]?|(\\d{1,2})\\s*月\\s*(\\d{1,2})\\s*[日号])';
@@ -880,6 +882,7 @@
     var b = row && row.querySelector('.tk-bub'), area = $('chat'); if (!b || !m) return;
     var low = area && area.scrollHeight - area.scrollTop - area.clientHeight < 40;
     b.innerHTML = trInner(m);
+    if (currentChatId) hhPaint(currentChatId);
     try { redoPlace(); } catch (e) {}
     if (low && area) area.scrollTop = area.scrollHeight;
   }
@@ -1335,6 +1338,7 @@
     return true;
   }
   try { eventOn(tavern_events.CHAT_CHANGED, chatLeft); } catch (e) {}
+  try { eventOn(tavern_events.CHAT_CHANGED, function () { _bigFar = { at: 0, list: [], busy: false }; _bigPre = { at: 0, name: '', list: [] }; setTimeout(function () { try { storyBigLoad(); } catch (e2) {} }, 1200); }); } catch (e) {}   // 大总结（§8s）：换了聊天，世界书和预设里的重新读
 
   // ─── 聊天变量：序列化写队列 ───
   var _wQ = Promise.resolve();
@@ -6817,7 +6821,7 @@
 
   // ─── 从这张卡里找人：读卡的介绍 + 世界书里讲人物的几段（12-27 起开着的条目都整条读，加到十万字为止；12-03 真机：四千字时 8 个人只找回 5 个、家里人和群全丢），调一次模型，回来是一张勾选单 ───
   var FP_WB_MAX = 100000, FP_DESC_MAX = WHOLE * 2, FP_FIRST_MAX = WHOLE;
-  var FP_STORY_RECENT = 12000, FP_STORY_OLDER = 12000;   // 聊天的剧情（12-11）：最近几楼原文 / 记忆插件和摘要，各最多多少字
+  var FP_STORY_RECENT = 12000, FP_STORY_OLDER = 60000;   // 聊天的剧情（12-11）：最近几楼原文 / 记忆插件和摘要，各最多多少字
   var FP_PEOPLE_RE = /NPC|人物|角色|人设|配角|主角|关系|家人|家庭|亲属|亲友|朋友|同学|同事|队友|室友|邻居|通讯录|联系人|群聊|线上|cast|character|people|relationship/i;
   var FP_SKIP_RE = /格式|规则|输出|状态栏|变量|mvu|initvar|思维链|\bcot\b|预设|指令|前端|美化|正则|示例|example|format|jailbreak|破限|总结|summary/i;
   var FP_SAMPLE = ['顾北', '阿杰', '周末打球群'];       // 提示词里的样例名字：资料里没有就当模型抄了样例，丢掉
@@ -9855,7 +9859,7 @@
   var FD_HOTOPEN = false;       // 热搜展开没有
   var FD_EPOCH = 0;             // 换聊天就 +1：生成回来对不上就丢掉，免得写进别的聊天
   var MM_CM = null;             // 朋友圈：底下评论框开着的话 {id:帖子id, to:回复谁（'' ＝直接评论）}
-  try { eventOn(tavern_events.CHAT_CHANGED, function () { FD_EPOCH++; FD_FROM = []; FD_FAIL = {}; FD_DRAFT = {}; FD_SCROLL = {}; FD_JUMP = null; MM_CM = null; try { FD_ME_MEMO = {}; FD_ME_ED = null; } catch (e2) {} }); } catch (e) {}
+  try { eventOn(tavern_events.CHAT_CHANGED, function () { FD_EPOCH++; FD_FROM = []; FD_FAIL = {}; FD_DRAFT = {}; FD_SCROLL = {}; FD_JUMP = null; MM_CM = null; FD_TO = null; try { FD_ME_MEMO = {}; FD_ME_ED = null; } catch (e2) {} }); } catch (e) {}
 
   // ─── 朋友圈（moments）：名字跟着聊天软件走；只认通讯录里的人 ───
   function mmSkin() { try { return typeof chatSkin === 'function' ? chatSkin() : 'wechat'; } catch (e) { return 'wechat'; } }
@@ -10013,7 +10017,7 @@
       t: fdStr(p.t), d: fdStr(p.d), lk: +p.lk || 0, cn: +p.cn || 0, liked: !!p.liked, wait: !!p.wait,
       lks: Array.isArray(p.lks) ? p.lks.map(fdStr).filter(Boolean).slice(0, 30) : [],   // 朋友圈：点赞的人（别的平台没有这一项）
       cm: (Array.isArray(p.cm) ? p.cm : []).filter(function (c) { return c && typeof c === 'object'; }).map(function (c, i) {
-        return { id: fdStr(c.id) || p.id + 'c' + i, au: fdStr(c.au) || '?', me: !!c.me, tx: fdStr(c.tx), t: fdStr(c.t), d: fdStr(c.d), wait: !!c.wait };
+        return { id: fdStr(c.id) || p.id + 'c' + i, au: fdStr(c.au) || '?', me: !!c.me, tx: fdStr(c.tx), t: fdStr(c.t), d: fdStr(c.d), wait: !!c.wait, to: fdStr(c.to), tq: fdStr(c.tq) };
       })
     };
     var pt = o.img ? fdPtNorm(p.pt) : null; if (pt) o.pt = pt;          // 画图用的（12-08）：有才带，没有的帖子和以前一模一样
@@ -10434,6 +10438,7 @@
       if (cur && last === 'tx' && fdMidText(lines, i)) { cur.tx = cur.tx + '\n' + t; continue; }   // 正文写到一半的「时间：」「地点：」「妈妈：回来吃饭」：后面还有这条帖子的图、签、赞、评，那就还是正文
       if (JUNK_LINE.test(t) || /^(#{1,6}\s|[-=*_~]{3,}$)/.test(t)) continue;  // 预设塞的状态栏字段、分隔线
       var nm = L.s.match(/^([^\s:：|｜]{1,12})\s*[:：|｜]\s*(\S[\s\S]*)$/);
+      if (!nm) nm = L.s.match(/^([^:：|｜\n]{1,24}?\s*(?:回复|→|->|➜)\s*@?[^:：|｜\n]{1,24}?)\s*[|｜]\s*(\S[\s\S]*)$/);   // 漏写「评：」的「甲 回复 乙｜……」
       if (nm && !/^https?$/i.test(nm[1]) && !/^\d+$/.test(nm[1])) {
         var cand = fdSplitCm(L.s);
         if (!cur) { if (opt.loose && cand.au) { out.cm.push(cand); last = 'cm'; } continue; }
@@ -10624,7 +10629,7 @@
   }
   function fdMkCms(pid, postId, list) {
     var now = hhmm(), day = fdToday(), base = fdId('c');
-    return list.map(function (c, k) { return { id: base + k, au: c.au || fdAnon(pid, base + k), tx: c.tx, t: now, d: day }; });
+    return list.map(function (c, k) { return { id: base + k, au: c.au || fdAnon(pid, base + k), tx: String(c.tx || '').replace(/^回复\s*@?我\s*[：:]/, '回复 ' + fdMe(pid).nm + '：'), t: now, d: day }; });
   }
 
   // ══════ 提示词 ══════
@@ -10815,12 +10820,14 @@
     var people = await fdPeopleLines(ctx, [post.me ? '' : post.au].concat(post.cm.map(function (c) { return c.me ? '' : c.au; })), a.circle, null, pid);
     var who = post.me ? '看到的' + (a.circle ? '朋友' : '熟人和路人') + '来接话' : '发帖的' + post.au + '多半会回' + U + '，别的人也可以插一句';
     var to = a.circle ? /^回复\s*@?([^：:]{1,16})[：:]/.exec(mine.tx) : null;           // 朋友圈：{{user}}回复的是评论区里的某个人，那个人多半会回
+    if (!a.circle && mine.to) who = mine.to === post.au ? '发帖的' + post.au + '来回' + U + '，别的人也可以插一句' : '第一条是' + mine.to + '回' + U + '的，写成「评：' + mine.to + ' 回复 ' + U + '｜……」；楼主和别的人也可以接着插一句';
     if (to && (mmWho(to[1], pid) || !post.me)) who = to[1] + '多半会回' + U + (post.me ? '，别的朋友也可以插一句' : '，发帖的' + post.au + '和别的朋友也可以插一句');
     return fdPromptHead(pid, '你在写' + U + '手机上「' + a.name + '」里，一条' + a.postWord + '下面的新回复。', people, ctx, true) +
       '【这条' + a.postWord + '】\n' + fdPostText(post, pid) + '\n\n' +
       '【' + a.cmWord + '区（按先后）】\n' + fdCmText(post.cm, pid) + '\n\n' +
       '【这次要写】\n' +
       '- ' + U + '刚' + (fdRoot(pid) === 'forum' ? '回帖' : '评论') + '：「' + mine.tx + '」\n' +
+      (!a.circle && mine.to && mine.tq ? '- ' + U + '回的是' + mine.to + '的这一条：「' + mine.tq + '」\n' : '') +
       '- 写 1～3 条新回复，接住' + U + '这句话：' + who + '\n\n' +
       fdFormat(pid, false);
   }
@@ -11068,7 +11075,9 @@
     var inp = $('fd-in'); if (!inp || FD_JOB) return;
     var tx = inp.value.trim(); if (!tx) { inp.focus(); return; }
     var key = pid + ':' + postId;
-    var cm = { id: fdId('c'), au: fdMe(pid).nm, me: true, tx: tx.slice(0, 1000), t: hhmm(), d: fdToday(), wait: true };
+    var to = fdToOf(pid, postId); FD_TO = null;
+    var cm = { id: fdId('c'), au: fdMe(pid).nm, me: true, tx: (to ? '回复 ' + to.au + '：' : '') + tx.slice(0, 1000), t: hhmm(), d: fdToday(), wait: true };
+    if (to) { cm.to = to.au; cm.tq = fdOneLine(to.tx, 200); }
     inp.value = ''; delete FD_DRAFT['c:' + key];
     fdSave(pid, function (f) { var p = fdPostIn(f, postId); if (p) p.cm = p.cm.concat(cm).slice(-FD_CM_MAX); }).then(function () {
       FD_JUMP = { key: key, to: 'bottom', at: Date.now() };
@@ -11288,13 +11297,33 @@
     return '<div class="fd-card fd-hot' + (FD_HOTOPEN ? ' open' : '') + '"><div class="fd-h4"><b>热搜</b>' +
       (hot.length > 5 ? '<span data-fd="hot">' + (FD_HOTOPEN ? '收起' : '更多') + '</span>' : '') + '</div>' + rows + '</div>';
   }
+  // ─── 回复某一条评论（12-29 玩家：「能够回复论坛超话微博下面的指定评论」）：和朋友圈一个做法——点那条评论（或者时间后面灰色的「回复」），底下的框变成「回复 某某：」；
+  //   再点同一条、点 ✕ 就取消。发出去写成「回复 某某：…」，cm.to 记着回的是谁、cm.tq 是那条原话，提示词里让那个人来接。只在帖子详情页
+  var FD_TO = null;   // { key: 'pid:帖子id', id: 评论id, au, tx }
+  function fdToOf(pid, postId) { return FD_TO && FD_TO.key === pid + ':' + postId ? FD_TO : null; }
+  function fdCmBody(pid, c) {
+    var can = !c.me && !c.wait;
+    return '<div class="fd-ct"' + (can ? ' data-fd="cto" data-id="' + esc(c.id) + '"' : '') + '>' + fdRich(pid, c.tx) + '</div><div class="fd-tm">' + esc(fdWhen(c)) + (c.wait ? ' · 等回复' : '') +
+      (can ? '<span class="fd-re" data-fd="cto" data-id="' + esc(c.id) + '" role="button">回复</span>' : '') + '</div>';
+  }
+  function fdToPick(pid, postId, cid) {
+    var p = fdFind(pid, postId), c = p && p.cm.filter(function (x) { return x.id === cid; })[0], was = fdToOf(pid, postId);
+    FD_TO = !c || c.me || (was && was.id === cid) ? null : { key: pid + ':' + postId, id: cid, au: c.au, tx: c.tx };
+    fdToPaint(pid, postId); var inp = $('fd-in'); if (FD_TO && inp) { try { inp.focus({ preventScroll: true }); } catch (e) { inp.focus(); } }
+  }
+  // 只改框和那一条的底色，不整页重画（正在打的字、滚到哪儿都不动）
+  function fdToPaint(pid, postId) {
+    var t = fdToOf(pid, postId), inp = $('fd-in'), root = body(), x = $('fd-tox'); if (!inp || !root) return;
+    inp.placeholder = t ? '回复 ' + fdAu(pid, { au: t.au }) + '：' : FEED_APPS[pid].say; if (x) x.hidden = !t;
+    root.querySelectorAll('.fd-cm,.fd-floor').forEach(function (el) { var k = el.querySelector('[data-fd="cto"]'); el.classList.toggle('tk-on', !!t && !!k && k.getAttribute('data-id') === t.id); });
+  }
   function fdCmList(pid, p) {
     var a = FEED_APPS[pid];
     if (!p.cm.length) return '';
     return '<div class="fd-card fd-cms"><div class="fd-ch">' + a.cmWord + ' ' + fdNum(fdCmN(p)) + (p.cn ? '<span>按热度</span>' : '') + '</div>' + p.cm.map(function (c) {
       var op = c.me ? p.me : (!p.me && c.au === p.au);
       return '<div class="fd-cm">' + fdAv(c.au, c.me, 'sm', pid) + '<div class="fd-cb"><div class="fd-cn"' + fdUserAttr(pid, c.au, c.me) + '>' + esc(fdAu(pid, c)) + (op ? '<span class="fd-op">作者</span>' : '') + '</div>' +
-        '<div class="fd-ct">' + fdRich(pid, c.tx) + '</div><div class="fd-tm">' + esc(fdWhen(c)) + (c.wait ? ' · 等回复' : '') + '</div></div></div>';
+        fdCmBody(pid, c) + '</div></div>';
     }).join('') + '</div>';
   }
   function fdTags(pid, p) {
@@ -11354,10 +11383,10 @@
         '<div class="fd-meta"><span class="fd-mau"' + fdUserAttr(pid, p.au, p.me) + '>' + esc(fdAu(pid, p)) + '</span><span>' + p.cm.length + ' 回复</span><span>最后回复 ' + esc(fdWhen(last)) + '</span>' + faButton(pid, p) + '</div></div>';
     }).join('');
   }
-  function fdFloor(pid, n, au, me, op, tx, when, extra) {
+  function fdFloor(pid, n, au, me, op, tx, when, extra, cid) {   // cid：别人的回帖，点这一楼的字或者「回复」就回这一楼
     return '<div class="fd-card fd-floor"><div class="fd-hd">' + fdAv(au, me, 'sm', pid) + '<div class="fd-who"><div class="fd-nm"' + fdUserAttr(pid, au, me) + '>' + esc(me ? fdMe(pid).nm : au) +
       (me ? '<span class="fd-me">我</span>' : '') + (op ? '<span class="fd-op">楼主</span>' : '') + '</div><div class="fd-tm">' + esc(when) + '</div></div>' +
-      '<span class="fd-fn">' + n + '楼</span></div><div class="fd-tx">' + fdRich(pid, tx) + '</div>' + (extra || '') + '</div>';
+      (cid ? '<span class="fd-re" data-fd="cto" data-id="' + esc(cid) + '" role="button">回复</span>' : '') + '<span class="fd-fn">' + n + '楼</span></div><div class="fd-tx"' + (cid ? ' data-fd="cto" data-id="' + esc(cid) + '"' : '') + '>' + fdRich(pid, tx) + '</div>' + (extra || '') + '</div>';
   }
   function fdForumView(pid, p) {
     var h = '<div class="fd-card fd-ftop"><div class="fd-tt big">' + (p.bd ? '<span class="fd-bd">' + esc(p.bd) + '</span>' : '') + esc(p.ti || fdOneLine(p.tx, 30)) + '</div>' +
@@ -11365,7 +11394,7 @@
     h += fdFloor(pid, 1, p.au, p.me, true, p.tx, fdWhen(p), (p.img ? fdPicImg(pid, p, '', true) : '') + '<div class="fd-ft fd-fft">' + fdLikeBtn(p) + '<span data-fd="share" data-id="' + esc(p.id) + '">' + FD_IC.share + '<em>分享</em></span>' + faButton(pid, p) + '</div>');
     p.cm.forEach(function (c, i) {
       var op = c.me ? p.me : (!p.me && c.au === p.au);
-      h += fdFloor(pid, i + 2, c.au, c.me, op, c.tx, fdWhen(c) + (c.wait ? ' · 等回复' : ''));
+      h += fdFloor(pid, i + 2, c.au, c.me, op, c.tx, fdWhen(c) + (c.wait ? ' · 等回复' : ''), '', c.me ? '' : c.id);
     });
     return h;
   }
@@ -11450,7 +11479,7 @@
       var op = c.me ? p.me : (!p.me && c.au === p.au), nm = fdAu(pid, c), self = fdFanSelf(c, pid);
       return '<div class="fd-cm' + (self ? ' self' : '') + '">' + fdAv(c.au, c.me, 'sm', pid) + '<div class="fd-cb"><div class="fd-cn"' + fdUserAttr(pid, c.au, c.me) + '>' + esc(nm) +
         (op ? '<span class="fd-op">楼主</span>' : '') + fdFanBadge(nm, self) + '</div>' +
-        '<div class="fd-ct">' + fdRich(pid, c.tx) + '</div><div class="fd-tm">' + esc(fdWhen(c)) + (c.wait ? ' · 等回复' : '') + '</div></div></div>';
+        fdCmBody(pid, c) + '</div></div>';
     }).join('') + '</div>';
   }
   var FD_LIST = {
@@ -11753,6 +11782,8 @@
     else if (act === 'like') fdLike(pid, id);
     else if (act === 'share') fdShare(pid, id, !!postId);              // 12-11：转发给通讯录里的人（攒进私聊）
     else if (act === 'retry') fdRetry(pid, postId);
+    else if (act === 'cto') fdToPick(pid, postId, id);
+    else if (act === 'ctox') { FD_TO = null; fdToPaint(pid, postId); }
     else if (act === 'send') fdSendComment(pid, postId);
     else if (act === 'publish') fdPublish(pid);
     else if (act === 'focus') { var i = $('fd-in'); if (i) i.focus(); }
@@ -11858,7 +11889,7 @@
     else if (fail) h += fdState(fail, 'bad', 'retry', '再试一次');
     else if (p.wait) h += fdState('还没有人' + a.cmWord + '。', 'wait', 'retry', '叫大家来看看');
     else if (waitCm) h += fdState('你的' + a.cmWord + '还没人回。', 'wait', 'retry', '叫人回复');
-    h += '</div><div class="fd-bar"><input id="' + NS + '-fd-in" placeholder="' + esc(a.say) + '" maxlength="1000" autocomplete="off" name="tk-fd-cm">' +
+    h += '</div><div class="fd-bar"><button type="button" class="fd-tox" id="' + NS + '-fd-tox" data-fd="ctox" aria-label="不回复这一条了" hidden>✕</button><input id="' + NS + '-fd-in" placeholder="' + esc(a.say) + '" maxlength="1000" autocomplete="off" name="tk-fd-cm">' +
       '<button class="fd-go" data-fd="send"' + (FD_JOB ? ' disabled' : '') + '>' + (FD_JOB ? '稍等' : '发送') + '</button></div></div>';
     body().innerHTML = h;
     fdBind(pid, postId);
@@ -11870,6 +11901,7 @@
         if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); fdSendComment(pid, postId); }
       });
     }
+    fdToPaint(pid, postId);
     fdPlaceScroll(k, '');
   });
 
@@ -12264,13 +12296,16 @@
     P + ' .fd-ch span{margin-left:6px;font-weight:400;font-size:10.5px;color:var(--ink3)}',
     P + ' .fd-cm{display:flex;gap:8px;padding:8px 0;border-top:1px solid var(--line)}',
     P + ' .fd-cb{flex:1;min-width:0}',
+    P + ' [data-fd=cto]{cursor:pointer}', P + ' .fd-floor .fd-re{margin:-6px 0 -6px auto}', P + ' .fd-floor .fd-re+.fd-fn{margin-left:0}', P + ' .fd-floor.tk-on{background:linear-gradient(var(--sky-soft),var(--sky-soft)),var(--paper);box-shadow:0 0 0 1.5px var(--sky)}', P + ' .fd-re{margin:-6px 0 -6px 4px;color:var(--ink2);font-weight:500;padding:8px 10px 8px 6px;font-size:12px}',
+    P + ' .fd-cm.tk-on{background:var(--sky-soft);border-radius:10px;margin:0 -8px;padding-left:8px;padding-right:8px}',
+    P + ' .fd-tox{flex:none;width:26px;height:26px;border:0;border-radius:50%;background:rgba(120,110,100,.14);color:var(--ink2);font-size:12px;line-height:26px;padding:0;cursor:pointer}', P + ' .fd-tox[hidden]{display:none}',
     P + ' .fd-cn{font-size:11.5px;font-weight:600;color:var(--ink2)}',
     P + ' .fd-ct{font-size:13px;line-height:1.55;color:var(--ink);margin-top:1px;word-break:break-word;overflow-wrap:anywhere}',
     // 评论输入栏
     P + ' .fd-bar{flex:none;display:flex;align-items:center;gap:8px;padding:8px 10px;background:var(--paper);border-top:1px solid var(--line);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}',
     P + ' .fd-bar input{flex:1;min-width:0;height:34px;padding:0 13px;border:1px solid var(--line);border-radius:17px;background:#fff;color:var(--ink);font-size:13px;font-family:inherit;outline:none;',
     '-webkit-text-fill-color:var(--ink);color-scheme:only light}',
-    P + ' .fd-bar input:focus{border-color:var(--fd-acc)}',
+    P + ' .fd-bar input:focus{border-color:var(--fd-acc)}', P + ' .fd-bar input::placeholder{color:var(--ink3);-webkit-text-fill-color:var(--ink3);opacity:1}',
     P + ' .fd-go{flex:none;height:34px;padding:0 15px;border-radius:17px;border:0;background:var(--fd-acc);color:#fff;font-size:13px;font-family:inherit;cursor:pointer}',
     P + ' .fd-go:disabled{opacity:.45;cursor:default}',
     // 发帖页
@@ -20814,7 +20849,7 @@
   // ══════════════════════════════════════
   var TA_APP = '塔罗';            // app 叫什么只改这一行
   var TA_KEEP = 30;               // 存最近几次
-  var TA_OLD_MAX = 5000;          // 更早的剧情（摘要 / 总结 / 记忆表格）最多带多少字
+  var TA_OLD_MAX = 30000;          // 更早的剧情（摘要 / 总结 / 记忆表格）最多带多少字
   var TA_CTX_MAX = 9000;          // 正文最多带多少字（mainContext：先放最近几楼，有地方才往前加摘要）
   var TA_ME_MAX = 20000, TA_PER_MAX = 20000, TA_DM_N = 16, TA_Q_MAX = 80;
   var TA_REV_P = 0.35;            // 逆位的机会（动森卡占卜馆也是 35%）
@@ -31056,7 +31091,7 @@
   var CP_APP = '时光胶囊';           // app 叫什么只改这一行
   var CP_MAX = 3000, CP_TA_MAX = 3000, CP_KEEP = 60, CPW_MAX = 2000;
   var CP_WHEN = [[3, '3 天后'], [7, '7 天后'], [30, '30 天后'], [365, '一年后']];
-  var CP_CTX_MAX = 7000, CP_OLD_MAX = 3000, CP_PER_MAX = 20000, CP_ME_MAX = 20000, CP_DM_N = 16;
+  var CP_CTX_MAX = 7000, CP_OLD_MAX = 30000, CP_PER_MAX = 20000, CP_ME_MAX = 20000, CP_DM_N = 16;
   var CP_AGE = [30, 180, 730];        // 封了以后剧情里过了几天开始：微微发黄 / 泛黄发旧 / 落灰
   var CP_SHAKE_N = 4, CP_SHAKE_MS = 3000;   // 晃瓶子：多少秒里点几下算「想拆」
   var CPW_FIRST = 3, CPW_EVERY = 6;   // 野生胶囊那一行规矩：第几轮第一次提，之后每几轮提一次
@@ -33414,6 +33449,11 @@
           '<div class="tk-pills"><span class="tk-pill' + (c.npcStk !== false ? ' on' : '') + '" id="' + NS + '-nst-on">会发</span><span class="tk-pill' + (c.npcStk === false ? ' on' : '') + '" id="' + NS + '-nst-off">不发</span></div>' +
           '<p class="tk-hint">不发：手机里的人只打字，不主动发表情包。你自己照样能发；小游戏「只能发表情包」照常。</p>' +
         '</div>' +
+        // 翻过来看心里话（1.42.0）：Fan「让别个自己决定要不要打开，并且小字标注，似乎会影响输出」
+        '<div class="tk-card"><h3>翻过来看心里话</h3>' +
+          '<div class="tk-pills"><span class="tk-pill' + (c.heart === true ? ' on' : '') + '" id="' + NS + '-hh-on">打开</span><span class="tk-pill' + (c.heart === true ? '' : ' on') + '" id="' + NS + '-hh-off">关着</span></div>' +
+          '<p class="tk-hint" style="color:var(--ink2)">打开以后，私聊里隔两三轮会有一个气泡折起一个角。点一下翻过来，是没说出口的那句；再点一下翻回去。对方下次回复，折角就没了。不多花回复次数。<br>似乎会影响输出：带心里话的那一次，发来的消息可能会短一点、淡一点。</p>' +
+        '</div>' +
         '<div class="tk-card"><h3>有人开小号来找你</h3>' +
           '<div class="tk-pills"><span class="tk-pill' + (c.npcAlt === true ? ' on' : '') + '" id="' + NS + '-nal-on">会</span><span class="tk-pill' + (c.npcAlt === true ? '' : ' on') + '" id="' + NS + '-nal-off">不会</span></div>' +
           '<p class="tk-hint">会：看各人的性格，爱得重的、嘴硬的、爱捉弄人的，可能换个网名来试探你。认出来了，去那个号的资料页写上是谁。</p>' +
@@ -33423,9 +33463,9 @@
         '<div class="tk-card"><h3>手机读多少正文</h3>' +
           '<p>回消息、刷动态之前，手机先读正文最近这么多楼的原文（每楼读全文；楼里有 &lt;content&gt; 就只读那一段，思维链、吐槽、弹幕不读）。人设另外从卡的世界书里拉，不用设。</p>' +
           '<div class="tk-pills" id="' + NS + '-plotn">' + PLOTN_CHOICES.map(function (n) { return '<span class="tk-pill' + (plotN() === n ? ' on' : '') + '" data-v="' + n + '">' + n + ' 楼</span>'; }).join('') + '</div>' +
-          '<p><b>更早的剧情也读摘要</b>：再往前的楼不读原文，读每楼的摘要（预设让 AI 写在楼里的 &lt;摘要&gt;、&lt;Memory&gt; 这类，手机自己认，中途换了预设也认）；装了柏宝书、数据库、记忆表格（柚月の记忆），开了酒馆的总结，也一起读。只读不写，不消耗回复。</p>' +
+          '<p><b>更早的剧情读摘要</b>：楼里的每楼摘要、大总结，贴在预设空槽和世界书里的大总结，柏宝书、数据库、柚月の记忆、酒馆总结，手机都自己认。只读不写，不消耗回复。</p>' +
           '<p class="tk-hint tk-plotinfo" id="' + NS + '-plotinfo">' + esc(storyInfo()) + '</p>' +
-          '<div class="tk-pills"><span class="tk-pill' + (c.plotOld !== false ? ' on' : '') + '" id="' + NS + '-po-on">开</span><span class="tk-pill' + (c.plotOld === false ? ' on' : '') + '" id="' + NS + '-po-off">关，只读最近几楼</span></div>' +
+          '<div class="tk-pills"><span class="tk-pill' + (c.plotOld !== false && c.plotAll !== false ? ' on' : '') + '" id="' + NS + '-po-on">全部带上</span><span class="tk-pill' + (c.plotOld !== false && c.plotAll === false ? ' on' : '') + '" id="' + NS + '-po-part">只带最近一段</span><span class="tk-pill' + (c.plotOld === false ? ' on' : '') + '" id="' + NS + '-po-off">不读</span></div>' +
         '</div>' +
         '<div class="tk-card' + foldCls('link') + '">' + foldHead('link', '正文联动', '手机里的聊天怎么进正文、正文里的消息怎么进手机。默认就是最稳的搭配，一般不用动。') +
           '<p><b>插入正文</b>：你在手机里和人聊完，这段聊天挂在上一楼末尾，默认折成一行，点开是气泡，你和 AI 都看得见（UWU 老师的方案）。剧情里别人发来的消息一直是穿插在正文里的气泡，和这一项无关。</p>' +
@@ -33459,7 +33499,7 @@
       // 先铺一层现有 cfg：以后新加的开关不会被这里漏掉冲没
       return Object.assign({}, cfg, { apiurl: $('f-url').value.trim(), key: $('f-key').value.trim(), model: $('f-model').value.trim(),
         presetName: promptSourceName($('pr-name').value),
-        source: on ? on.dataset.v : 'openai', inject: cfg.inject !== false, floor: cfg.floor !== false, npcStk: npcStkOn(), npcAlt: cfg.npcAlt === true, plotN: plotN(), plotV: 2 });
+        source: on ? on.dataset.v : 'openai', inject: cfg.inject !== false, floor: cfg.floor !== false, npcStk: npcStkOn(), npcAlt: cfg.npcAlt === true, heart: cfg.heart === true, plotN: plotN(), plotV: 2 });
     }
     function note(t, cls) { var n = $('note'); n.textContent = t; n.className = 'tk-note ' + (cls || ''); }
     $('b-save').addEventListener('click', function () { saveCfg(readForm()); apisPaint(); note('已保存', 'ok'); });
@@ -33516,10 +33556,10 @@
         var pi = $('plotinfo'); if (pi) pi.textContent = storyInfo();
       });
     });
-    ['po-on', 'po-off'].forEach(function (k) {
+    ['po-on', 'po-part', 'po-off'].forEach(function (k) {
       $(k).addEventListener('click', function () {
-        var f = readForm(); f.plotOld = k === 'po-on'; saveCfg(f);
-        $('po-on').classList.toggle('on', f.plotOld); $('po-off').classList.toggle('on', !f.plotOld);
+        var f = readForm(); f.plotOld = k !== 'po-off'; if (k !== 'po-off') f.plotAll = k === 'po-on'; saveCfg(f);
+        ['po-on', 'po-part', 'po-off'].forEach(function (x) { $(x).classList.toggle('on', x === k); });
         var pi = $('plotinfo'); if (pi) pi.textContent = storyInfo();
       });
     });
@@ -33586,6 +33626,7 @@
       var w = $('gwnote'); w.textContent = '记住了：最多等 ' + waitWord(genMaxMs()) + '，下一次发消息就照这个等'; w.className = 'tk-note ok';
     });
     ['on', 'off'].forEach(function (k) { $('nal-' + k).addEventListener('click', function () { var f = readForm(); f.npcAlt = k === 'on'; saveCfg(f); $('nal-on').classList.toggle('on', k === 'on'); $('nal-off').classList.toggle('on', k === 'off'); refreshSyncRule(); }); });
+    ['on', 'off'].forEach(function (k) { $('hh-' + k).addEventListener('click', function () { var f = readForm(); f.heart = k === 'on'; saveCfg(f); $('hh-on').classList.toggle('on', k === 'on'); $('hh-off').classList.toggle('on', k === 'off'); if (k === 'off') _hh = {}; }); });
     ['on', 'off'].forEach(function (k) { $('nst-' + k).addEventListener('click', function () { var f = readForm(); f.npcStk = k === 'on'; saveCfg(f); $('nst-on').classList.toggle('on', k === 'on'); $('nst-off').classList.toggle('on', k === 'off'); refreshSyncRule(); ppStkFill(); }); });
     $('sy-on').addEventListener('click', function () { var f = readForm(); f.sync = true; saveCfg(f); $('sy-on').classList.add('on'); $('sy-off').classList.remove('on'); refreshSyncRule(); });
     $('sy-off').addEventListener('click', function () { var f = readForm(); f.sync = false; saveCfg(f); $('sy-off').classList.add('on'); $('sy-on').classList.remove('on'); refreshSyncRule(); });
@@ -33965,6 +34006,7 @@
       var rp = e.target.closest && e.target.closest('.tk-bub.rp');
       var row = e.target.closest && e.target.closest('.tk-msg');
       if (row && e.target.closest('.tk-trb')) { trTap(chatId, row); return; }   // 气泡里的「翻译 / 收起」（12-23）
+      var hb = e.target.closest && e.target.closest('.tk-bub.tk-hh'); if (hb) { hhFlip(chatId, hb); return; }   // 折着角的那一条：翻过来 / 翻回去（1.42.0）
       var mine = row && row.classList.contains('me');
       if (rp && !rp.classList.contains('opened') && !mine) { claimNpcPacket(chatId, rp); return; }
       var vc = e.target.closest && e.target.closest('.tk-bub.vc');
@@ -33978,6 +34020,7 @@
       }
     });
     $('chat').addEventListener('keydown', function (e) {
+      var hc = (e.key === 'Enter' || e.key === ' ') && e.target.closest && e.target.closest('.hh-cor'); if (hc) { e.preventDefault(); hhFlip(chatId, hc.closest('.tk-bub')); return; }
       var tb = (e.key === 'Enter' || e.key === ' ') && e.target.closest && e.target.closest('.tk-trb'), tr = tb && tb.closest('.tk-msg'); if (!tr) return;
       e.preventDefault(); trTap(chatId, tr); var t2 = tr.querySelector('.tk-trb'); if (t2) t2.focus({ preventScroll: true });
     });
@@ -34027,7 +34070,7 @@
     sepReset();
     area.innerHTML = hist.length ? hist.map(function (m) { return sepStep(m) + msgHtml(m); }).join('') : '<div class="tk-sys tk-nomsg"><span>还没有消息，说点什么吧</span></div>';
     syncRedo();
-    msReapply(chatId);
+    msReapply(chatId); hhPaint(chatId);
     area.scrollTop = area.scrollHeight;
   }
   // 对方最近一轮回复的最后一个气泡右边，一个小小的 ↻（12-03 Fan：原来那颗「↻ 重新回」药丸太大了）：只有图标、和时间一个颜色，
@@ -34629,11 +34672,11 @@
     var nar = [];
     var raw = trJoin(String(reply || '').split('\n')).map(function (l) {
       return stampCut(stampCut(l, c.name).replace(new RegExp('^\\s*' + reEsc(c.name) + '\\s*[:：]\\s*'), '').replace(/^\s*[-•·]\s*/, '')).trim();
-    }).filter(Boolean).filter(function (l) { if (!looksNarration(l, c.name)) return true; nar.push(l); return false; }), mt = memoTake(raw);
+    }).filter(Boolean).filter(function (l) { if (!looksNarration(l, c.name)) return true; nar.push(l); return false; }), ht = hhTake(raw), mt = memoTake(ht.lines);   // 心里话那一行（1.42.0）也先拿出来
     if (nar.length) console.log('[狸猫机] 和' + c.name + '的私聊：这 ' + nar.length + ' 行像正文叙述，没当消息：', nar.map(function (x) { return x.slice(0, 40); }));
     var wc = typeof cpWildTake === 'function' ? cpWildTake(mt.lines) : { lines: mt.lines, n: 0 };   // 时光胶囊（§4cp）：TA 偷埋的 [胶囊|…|…]、破封 [胶囊开|编号]、烧掉 [烧胶囊|编号] 也先拿出来
     var px = typeof ptTake === 'function' ? ptTake(wc.lines) : { lines: wc.lines, n: 0 };   // 一起养三花（§4pt）：[喂猫]、[猫说|…]、[猫礼物|…|…]、[猫记|…|…] 也先拿出来
-    return { lines: px.lines.slice(0, 10), memo: mt.memo, cpx: wc, ptx: px, nar: nar.length };
+    return { lines: px.lines.slice(0, 10), memo: mt.memo, hh: ht.hh, cpx: wc, ptx: px, nar: nar.length };
   }
   // ro.text：这一轮的回复已经拿到了（↻ 重新回里点了「用新的」）——不再找 AI，照这段写进去
   async function replyPrivate(cid, ro) {
@@ -34653,7 +34696,7 @@
       if (g0 !== _chGen) return;                           // 等的时候换了聊天：这一轮作废，原来那个聊天里回去点 ➤ 能再要
       typingAnchor();
       if (!reply && viewing(cid)) { appendMsg({ sender: 'system', text: c.name + '暂时没回，再发一条试试' }, true); }
-      var pl = privateLines(reply, c), lines = pl.lines;
+      var pl = privateLines(reply, c), lines = pl.lines; if (lines.length) hhDrop(cid);   // 上一次折着的角收走
       for (var i = 0; i < lines.length; i++) {
         var m = parseNpcLine(lines[i], c), pk = null; if (!m) continue;
         if (m.kind === 'avchg') { if (!(await avdChange(c, m.text))) continue; m = { sender: 'system', text: c.name + '换了头像', time: hhmm(), d: stampD() }; }
@@ -34671,6 +34714,7 @@
       var mg = await histMerge(cid, snap, adds, opened);
       if (g0 !== _chGen) return;
       replyDone(cid, mg, adds.length);
+      if (pl.hh && !al) hhPut(cid, pl.hh, adds, snap);   // 翻过来看心里话（1.42.0）
       if (pl.memo && !al && memoOn(c)) await memoPut(cid, pl.memo, histKey(adds.length ? adds[adds.length - 1] : snap[snap.length - 1]));   // 📝 TA 的备忘录（桌面小卡）；资料页关了的只剥掉不记
       if (pl.cpx && pl.cpx.n && !al && typeof cpReplyPut === 'function') { try { await cpReplyPut(c, pl.cpx); } catch (eW) { console.log('[狸猫机] 时光胶囊那几行没收下', eW); } }   // 时光胶囊（§4cp）：TA 偷埋 / 破封 / 烧掉
       if (pl.ptx && !al && typeof ptReplyPut === 'function') { try { await ptReplyPut(c, pl.ptx); } catch (eP) { console.log('[狸猫机] 养猫那几行没收下', eP); } }   // 一起养三花（§4pt）：TA 喂了猫 / 替猫说一句 / 猫叼来的东西
@@ -35258,6 +35302,140 @@
     if (c) { o.sender = c.id; o.senderName = c.name; o.avatar = msgAv(c.avatar); o.time = hhmm(); o.d = stampD(); }
     return o;
   }
+  // ─── 翻过来看心里话（1.42.0，设置里的开关 cfg.heart，默认关；关着的时候提示词一个字都不多）：
+  //   私聊里隔两三轮有一次：消息照平时写完，最后另起一行写 [心里|那一条开头的几个字|心里话]。这一行拿出来，不成气泡、不进聊天记录、不写进正文、不进摘要；
+  //   照那几个字找到是哪个气泡（找不到＝最后一个文字气泡），右上角折起一个角，点气泡翻过来，再点翻回去。只在这一页里记着（_hh），下一次回复来了就收走，刷新也没了。
+  //   写在最后是因为：先写心里话，发出来的消息会跟着变淡。隔着来、{{user}}在难过或者认真问事情的那一轮不提，也是为了这个
+  var _hh = {}, _hhR = {}, _hhTy = {}, _hhPast = {};   // 现在折着角的那一条 / 上一次是哪一轮、隔几轮 / 上一次抽的两种 / 最近三句（换个由头用）
+  var HH_RE = /[\[【［]\s*心里(?:话|想)?\s*[|｜:：]\s*([^\]】］\n]{1,240}?)\s*[\]】］]|[(（]\s*心里(?:话|想)?\s*[|｜]\s*([^)）\n]{1,240}?)\s*[)）]|^\s*(?:[-•·*]\s*)?[\[【［(（]?\s*心里(?:话|想)?\s*[|｜]\s*([^\n]{1,240}?)\s*[\]】］)）]?\s*$/;
+  var HH_SAD = /难过|难受|伤心|委屈|想哭|哭了|在哭|大哭|崩溃|撑不住|撑不下去|好累|累死|太累|害怕|好怕|睡不着|失眠|生病|发烧|住院|医院|去世|过世|分手|心痛|心碎|好疼|好痛|想死|不想活|抑郁|焦虑|绝望|对不起|抱歉|别理我|不想说话|烦死/;
+  var HH_ASK = /认真(?:的|地)?(?:问|说|讲|回答|想)|说真的|说正经的|(?:跟|和)我说实话|老实(?:说|讲|告诉)|你(?:到底|究竟)|告诉我实话|别(?:骗|敷衍|糊弄)我/;
+  function hhOn() { return cfg.heart === true; }
+  function hhLastUser(hist) { for (var i = (hist || []).length - 1; i >= 0; i--) if (hist[i] && hist[i].sender === 'user' && !hist[i].g) return i; return -1; }
+  function hhDue(cid, hist) {
+    if (!hhOn()) return false;
+    var u = hhLastUser(hist), said = '', n = 0, r = _hhR[cid]; if (u < 0) return false;
+    for (var i = u; i >= 0 && hist[i] && hist[i].sender === 'user'; i--) said = (hist[i].kind ? '' : hist[i].text || '') + '\n' + said;
+    if (HH_SAD.test(said.replace(/笑哭了?|笑死|哭笑不得/g, '')) || HH_ASK.test(said)) return false;
+    if (!r || r.g !== _chGen) return true;
+    if (histKey(hist[u]) === r.k) return u === hist.length - 1;   // 重新回：那一轮本来就有，新的一版也有；➤ 让对方接着说不算
+    for (var j = hist.length - 1; j >= 0; j--) {
+      var m = hist[j]; if (!m) continue;
+      if (histKey(m) === r.k) return n >= r.gap;
+      if (m.sender === 'user' && !m.g && (j === 0 || !hist[j - 1] || hist[j - 1].sender !== 'user')) n++;
+    }
+    return true;
+  }
+  function hhRule(c, persona) {
+    var n = c.name, T = [n + '说那句话真正的理由', n + '刚打出来又删掉的那句', n + '不想让{{user}}看出来的那一点', '一个很没出息、说出来会被笑的念头', '{{user}}刚才哪个字让' + n + '心里动了一下，动完想干什么'];
+    var soft = /温柔|温和|温润|沉稳|稳重|年上|体贴|绅士|儒雅/.test(String(persona || '') + (c.voice || ''));
+    if (!soft) T.push(n + '已经悄悄办了、没打算说的一件事');   // 温柔稳重的人写这一种，回回都是调班、绕路
+    var old = _hhTy[c.id] || [], pool = T.filter(function (x) { return old.indexOf(x) === -1; }), pick = [];
+    while (pick.length < 2 && pool.length) pick.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
+    _hhTy[c.id] = pick;
+    var past = (_hhPast[c.id] || []).slice(-3);
+    return '- 消息照平时写，先写完。写完再回头挑一条：那一条嘴上说的，跟' + n + '心里想的不是一回事，优先挑' + n + '找借口的那一条。最后另起一行写 [心里|那一条开头的几个字|心里话]。这一行也写在回复里，{{user}}在聊天里看不到，一轮只写一行\n' +
+      '  · 心里话是' + n + '在心里对{{user}}说的一句，照' + n + '自己的口气，从头到尾叫{{user}}「你」。开口就是那件事本身，省掉「其实」「真想」这样的起头；一口气说完，十来个字到三十个字，只说一件事' + (chatLang(c) ? '，这一句用中文写' : '') + '\n' +
+      '  · 这回从两种里挑更像' + n + '会想的那种：' + pick.join('；或者') + '\n' +
+      '  · 跟那一条摆在一起，对不上才好看：嘴上轻轻带过的，背后费了好大劲；嘴上有理有据的，真正的理由很没出息；嘴上什么都喊出来的人，也还留着一件没说的。事情要对得上，对不上的是心思。写' + n + '自己干了什么、打的什么主意，在乎不在乎让{{user}}自己看出来\n' +
+      '  · 心里有{{user}}的人，心里那句比嘴上软，比嘴上更舍不得。跟{{user}}不亲，就照两个人现在的关系来，不服气、看热闹、有点佩服都行\n' +
+      '  · 温柔稳重的人，软话和安排平时都说在明面上。心里那句是' + n + '自己那一点没出息：盼着{{user}}做什么、吃谁的味、羡慕谁、离了{{user}}哪里不自在，说得小，说得具体\n' +
+      (past.length ? '  · 前几回心里嘀咕过：' + past.map(function (x) { return '「' + x + '」'; }).join('') + '，这回换一件事、换一个由头\n' : '');
+  }
+  function hhNorm(s) { return String(s || '').split('§')[0].replace(/<bqb>[^<]*<\/bqb>/g, '').replace(/[\s\u3000，。、…！？!?,.~～"'「」『』“”‘’()（）:：;；—\-]/g, '').toLowerCase(); }
+  // 从回复的几行里拿走那一行：{ lines, hh: null | { a: 那一条开头的几个字, t: 心里话 } }
+  function hhTake(lines) {
+    var hh = null, out = [], L = (lines || []).slice();
+    for (var i = 0; i < L.length; i++) {
+      var s = String(L[i] || ''), m;
+      if (/[\[【［]\s*心里(?:话|想)?\s*[|｜]/.test(s) && !/[\]】］]\s*$/.test(s) && L[i + 1] != null && /^[^\[【［]*[\]】］]\s*$/.test(L[i + 1])) { L[i + 1] = s + '，' + L[i + 1]; continue; }   // 一句写成了两行
+      if ((m = s.match(HH_RE))) {
+        var p = String(m[1] || m[2] || m[3]).split(/\s*[|｜]\s*/), a = p.length > 1 ? p.shift() : '', t = p.join('，'); if (t.indexOf('§') !== -1) t = t.split('§').pop();
+        t = cleanText(t, 240).replace(/^[「『“"]+|[」』”"]+$/g, ''); if (t && !hh) hh = { a: a, t: t };
+        s = (s.slice(0, m.index) + s.slice(m.index + m[0].length)).trim();
+      }
+      if (s) out.push(s);
+    }
+    return { lines: out, hh: hh };
+  }
+  function hhIsText(m) { return !!(m && !m.kind && m.sender !== 'user' && m.sender !== 'system' && m.text && !/^\s*<bqb>[^<]*<\/bqb>\s*$/.test(m.text)); }
+  // 这一轮收完了：找到是哪一条，记下来，折角
+  function hhPut(cid, hh, adds, snap) {
+    if (!hhOn() || !hh) return;
+    var a = hhNorm(hh.a), at = -1, best = -1, i;
+    if (a) {
+      for (i = 0; i < adds.length && at < 0; i++) if (hhNorm(adds[i].text).indexOf(a) === 0) at = i;
+      for (i = 0; i < adds.length && at < 0; i++) { var t = hhNorm(adds[i].text); if (t && (t.indexOf(a) !== -1 || a.indexOf(t) === 0)) at = i; }
+    }
+    if (at < 0) at = adds.length - 1;
+    for (i = 0; i < adds.length; i++) if (hhIsText(adds[i]) && (best < 0 || Math.abs(i - at) < Math.abs(best - at))) best = i;   // 那一条是照片、红包、语音：挂到最近的文字气泡
+    if (best < 0 || hhNorm(adds[best].text) === hhNorm(hh.t)) return;
+    var u = hhLastUser(snap);
+    _hh[cid] = { g: _chGen, m: adds[best].text, t: hh.t };
+    _hhR[cid] = { g: _chGen, k: u < 0 ? '' : histKey(snap[u]), gap: Math.random() < 0.5 ? 3 : 4 };
+    _hhPast[cid] = (_hhPast[cid] || []).concat(hh.t).slice(-3);
+    hhPaint(cid, true);
+  }
+  // 新的回复来了（或者开关关了）：收走
+  function hhDrop(cid) {
+    delete _hh[cid]; if (!viewing(cid)) return;
+    var area = $('chat'); if (!area) return;
+    area.querySelectorAll('.tk-bub.tk-hh').forEach(function (b) { if (b._hh0) hhFront(b); hhBare(b); });
+  }
+  function hhPaint(cid, fresh) {
+    var e = _hh[cid], area = $('chat'); if (!e || !area || !viewing(cid)) return;
+    if (e.g !== _chGen || !hhOn()) { delete _hh[cid]; return; }
+    var h = getHistory(cid), k = '', i, rows;
+    for (i = h.length - 1; i >= 0; i--) if (hhIsText(h[i]) && h[i].text === e.m) { k = histKey(h[i]); break; }
+    if (!k) return;                                            // 那一条被删了
+    rows = [].filter.call(area.querySelectorAll('.tk-msg:not(.me)[data-hk]'), function (r) { return r.getAttribute('data-hk') === k; });
+    var b = rows.length ? rows[rows.length - 1].querySelector('.tk-bub') : null; if (!b || b.querySelector('.hh-cor')) return;
+    hhCorner(b, fresh && !deskReduced());
+  }
+  //   皮肤有描边的：斜边补一条同色的线（描边是画上去的那几款，边框颜色是透明的，用字的颜色），折角往里收一点，不戳到线外面
+  function hhCorner(b, pop) {
+    hhBare(b); b.classList.add('tk-hh');
+    var bw = 0, ec = '', art = false; try { var cs = VIEW.getComputedStyle(b); bw = parseFloat(cs.borderTopWidth) || 0; ec = cs.borderTopColor; art = bw > 0 && /border-image|url|gradient/.test(cs.borderImageSource || ''); if (art || /,\s*0\)$/.test(ec)) ec = cs.color; } catch (e) {}
+    b.style.setProperty('--hh-c', (art ? 15 + 2 * bw : 15) + 'px');
+    b.insertAdjacentHTML('afterbegin', '<i class="hh-sp"></i>');
+    b.insertAdjacentHTML('beforeend', '<i class="hh-cor' + (pop ? ' pop' : '') + '" role="button" tabindex="0" aria-label="' + (b._hh0 ? '翻回去' : '翻过来看心里话') + '"' + (bw ? ' style="' + (art ? '' : 'top:-' + bw + 'px;right:-' + bw + 'px;') + (bw >= 1.5 ? '--hh-e:' + ec + ';--hh-w:' + Math.min(bw, 2.2) + 'px' : '') + '"' : '') + '></i>');
+  }
+  function hhBare(b) { b.classList.remove('tk-hh'); b.style.removeProperty('--hh-c'); b.querySelectorAll('.hh-cor,.hh-sp').forEach(function (i) { i.remove(); }); }
+  function hhFront(b) { var o = b._hh0; if (!o) return; b._hh0 = null; b.className = o.c; b.innerHTML = o.h; b.style.minWidth = ''; b.style.margin = ''; hhCorner(b); }
+  // 翻：转到侧面那一下换字，两面的字不会叠在一起；系统开了「减少动态效果」就直接换
+  function hhFlip(cid, b) {
+    var e = _hh[cid]; if (!b || !e || b._hhBusy) return;
+    var swap = function () {
+      var area = $('chat'), foc = DOC.activeElement && b.contains(DOC.activeElement);
+      if (b._hh0) hhFront(b);
+      else {
+        var w = b.offsetWidth, mg = ''; try { mg = VIEW.getComputedStyle(b).margin; } catch (x) {}
+        b._hh0 = { c: b.className, h: b.innerHTML };
+        b.className = 'tk-bub tk-hh tk-hh-b'; b.style.minWidth = w + 'px'; if (mg && mg !== '0px') b.style.margin = mg;
+        b.innerHTML = '<small>没说出口</small>' + esc(e.t) + '<i class="tk-tsp"></i>'; hhCorner(b);
+      }
+      try { redoPlace(); } catch (x) {}
+      if (foc) { var i = b.querySelector('.hh-cor'); if (i) i.focus({ preventScroll: true }); }
+      if (area) { var over = (b.getBoundingClientRect().bottom - area.getBoundingClientRect().bottom) / phoneK() + 18; if (over > 0) area.scrollTop += over; }   // 往下长；底下露不全才往上让一点
+    };
+    if (deskReduced() || typeof b.animate !== 'function') return swap();
+    var P3 = 'perspective(560px) rotateY(', a = b.animate([{ transform: P3 + '0deg)' }, { transform: P3 + '88deg)' }], { duration: 130, easing: 'ease-in', fill: 'forwards' });
+    b._hhBusy = true;
+    setTimeout(function () { if (_hh[cid] === e || b._hh0) swap(); b.animate([{ transform: P3 + '-88deg)' }, { transform: P3 + '0deg)' }], { duration: 210, easing: 'cubic-bezier(.2,.8,.3,1)' }); a.cancel(); b._hhBusy = false; }, 135);
+  }
+  APP_CSS.push(
+    // 折角：气泡右上角斜着切掉一小块，折下来的那一片盖在里面（皮肤的小装饰占着 ::before / ::after，时间和 ↻ 在右下，所以用右上）
+    P + ' .tk-chat .tk-bub.tk-hh.tk-hh{position:relative;cursor:pointer;-webkit-tap-highlight-color:transparent;clip-path:polygon(-40px -40px,calc(100% - var(--hh-c,15px)) -40px,calc(100% - var(--hh-c,15px)) 0,100% var(--hh-c,15px),calc(100% + 40px) var(--hh-c,15px),calc(100% + 40px) calc(100% + 40px),-40px calc(100% + 40px))}',
+    P + ' .tk-bub .hh-sp{float:right;width:9px;height:12px}',   // 只有第一行让开折角
+    P + ' .tk-bub .hh-cor{position:absolute;top:0;right:0;width:15px;height:15px;z-index:3;outline:none;transform-origin:100% 0;border-bottom-left-radius:5px;background:linear-gradient(45deg,var(--hh-a,#f3dac6) 0 30%,var(--hh-b,#dcb596) calc(50% - var(--hh-w,0px)),var(--hh-e,transparent) calc(50% - var(--hh-w,0px)) 50%,transparent 51%);box-shadow:-1px 1px 2px rgba(60,40,25,.28)}',
+    P + ' .tk-bub .hh-cor::after{content:"";position:absolute;inset:-12px -8px -14px -16px}',
+    P + ' .tk-bub .hh-cor:focus-visible{box-shadow:0 0 0 2px var(--sky)}',
+    P + ' .tk-bub .hh-cor.pop{animation:' + NS + '-hhpop .42s cubic-bezier(.3,1.5,.5,1) both}', '@keyframes ' + NS + '-hhpop{from{transform:scale(0)}to{transform:none}}',
+    P + ' .tk-chat .tk-msg .tk-bub.tk-hh-b.tk-hh-b.tk-hh-b{background:#fbeedd!important;color:#5f4439!important;box-shadow:inset 0 0 0 1px rgba(150,105,80,.24),0 1px 2px rgba(42,34,26,.08)!important}',
+    P + ' .tk-bub.tk-hh-b small{display:block;font-size:11px;line-height:1.35;letter-spacing:.06em;margin-bottom:2px;color:#8a5f49}',
+    P + '.tk-night .tk-chat .tk-msg .tk-bub.tk-hh-b.tk-hh-b.tk-hh-b{background:#4a3b32!important;color:#f0dfd3!important;box-shadow:inset 0 0 0 1px rgba(236,210,190,.2)!important}', P + '.tk-night .tk-bub.tk-hh-b small{color:#d3b3a1}',
+    P + '.tk-night .tk-bub:not(.tk-skd) .hh-cor{--hh-a:#8a7263;--hh-b:#5f4d43}'
+  );
   // ─── 📝 TA 的备忘录（12-12 Fan，桌面上那张小卡）：私聊里隔几轮，TA 在回复最后另起一行写 [备忘|一句话]——TA 记在自己手机备忘录里的，不是发给{{user}}的。
   //   这一行从回复里拿出来（不成气泡、不进聊天记录、不写进正文、不回给 AI），按人存最新的一条：phoneData().memo[联系人 id] = { t, time, d, at, k }
   //   （k＝那一轮最后一句的 histKey：数从那以后又聊了几轮，够 MEMO_GAP 轮才在提示词里再提一句）。不多找 AI，跟着本来就要发的私聊请求一起回来
@@ -35402,6 +35580,7 @@
   function parseNpcLine(line, c) {
     var m, q = rqTake(line, c);
     if (q) { var r = parseNpcLine(q.rest, c); if (r && !r.kind) r.qto = q.rq; return r; }   // 引用回复：TA 照着聊天记录也写了「（回复X的「…」）」开头
+    if (HH_RE.test(line)) { line = hhTake([line]).lines[0] || ''; if (!line) return null; }   // 心里话那一行：不成气泡
     if (MEMO_RE.test(line)) { line = memoTake([line]).lines[0] || ''; if (!line) return null; }   // 📝 备忘（memoTake 没先拿走的，比如别的 app 收的回复）：剥掉，不成气泡
     if (typeof cpWildTake === 'function' && /胶囊开?\s*[|｜:：]/.test(line)) { var wk = cpWildTake([line]); if (wk.n) { line = wk.lines[0] || ''; if (!line) return null; } }   // 时光胶囊（§4cp）：[胶囊|…|…] / [胶囊开|…] / [烧胶囊|…] 不成气泡
     if (typeof ptTake === 'function' && /喂了?猫|猫说|猫礼物|猫记/.test(line)) { var pk0 = ptTake([line]); if (pk0.n) { line = pk0.lines[0] || ''; if (!line) return null; } }   // 一起养三花（§4pt）：[喂猫] / [猫说|…] / [猫礼物|…] / [猫记|…]（12-12 第四批） 不成气泡
@@ -35474,12 +35653,15 @@
   // 摘要标签是从这段聊天自己认的，每次读都按楼重认（按每楼的内容做记号缓存，翻页 / 删楼 / 改楼自己失效）；
   // 不存「第一楼提取的标签」，中途换预设、前后两段用的标签不一样，两种都认（一楼一楼决定）。
   var STORY_FLOOR_MAX = 20000;         // ④ 每楼读全文；这只是怪楼（整页代码之类）的保险，真超了留结尾。12-27 以前是 2000 而且留开头：六成多的楼结尾没读到，角色不知道刚刚发生了什么（Fan 9-16：「主线每楼读2000啊至少」；旧版 320 字手机等于失明）
-  var STORY_OLD_MAX = 8000, STORY_OLD_EACH = 1000;       // ③ 一共 / 一楼最多多少字
-  var STORY_TABLE_MAX = 4000, STORY_SUMM_MAX = 6000;    // ① ②
+  var STORY_OLD_MAX = 60000, STORY_OLD_EACH = 20000;       // ③ 一共 / 一楼最多多少字
+  var STORY_TABLE_MAX = 20000, STORY_SUMM_MAX = 40000;    // ① ②
   // 柏宝书（readBaiBai）：它把旧楼层藏起来、换成摘要注入，手机读正文就丢了这一截。放在最近几楼原文前面，上限和 ③ 一样，超了留最近的
-  var STORY_BBB_MAX = 8000, STORY_BBB_HEAD = '〔更早的剧情（摘要）：柏宝书记的，前面已经藏起来的那些楼〕';
-  var STORY_ACU_MAX = 8000, STORY_ACU_HEAD = '〔更早的剧情（摘要）：「数据库」插件记的纪要 / 总结〕';
-  var STORY_ACUO_MAX = 8000, STORY_ACUO_HEAD = '〔剧情大纲：「数据库」插件记的〕';
+  var STORY_BBB_MAX = 40000, STORY_BBB_HEAD = '〔更早的剧情（摘要）：柏宝书记的，前面已经藏起来的那些楼〕', STORY_BBB_ALL = '〔更早的剧情（摘要）：柏宝书记的，最近几楼之前的全部〕';
+  var STORY_ACU_MAX = 40000, STORY_ACU_HEAD = '〔更早的剧情（摘要）：「数据库」插件记的纪要 / 总结〕';
+  var STORY_ACUO_MAX = 40000, STORY_ACUO_HEAD = '〔剧情大纲：「数据库」插件记的〕';
+  // 12-29 玩家：「能不能改成让 AI 读全部的摘要和大总结，只能带最近 21 层太少了」：上面这几个数改成「全带」（只防特别长的），设置里能选「只带最近一段」（cfg.plotAll === false，每样最多 STORY_PART 字）
+  var STORY_PART = 8000, STORY_BIG_MAX = 40000, STORY_BIG_HEAD = '〔大总结：更早发生过的事，都算数〕';
+  function storyCap(n) { return cfg.plotAll === false ? Math.min(n, STORY_PART) : n; }
   var STORY_FALLBACK_N = 6, STORY_FALLBACK_LEN = 300;   // 更早的楼一条摘要都没有：最后 6 楼（只算 AI 的楼）各取开头 300 字，好歹有点远处的剧情
   var STORY_SUM_MIN = 15;              // 摘要块认出来的正文少于这么多字不算（状态栏、占位）
   // 算「摘要」的标签名（不分大小写）；同一个名字在至少 2 楼里认出像样的摘要，才算这段聊天的摘要来源。
@@ -35487,7 +35669,7 @@
   // Lenitxt（LENI）、wave_summary（我即浪潮）、Anyway（Ariadne：<details><Anyway><summary>标题</summary>…</Anyway></details>）
   // 12-28（Fan：「适配一下所有预设」；玩家用三红读不到摘要）：ta_record TRANS-AM（三红）；outline_record Eclipse；某某_summary 这一类（eidola / mika / YU / ZERO / wave…）；
   //   RoundMemo fable 画布；synopsis / digest；中文名带 摘要 / 总结 / 小结 / 梗概 / 纪要 的都算
-  var STORY_SUM_TAGS = ['summary', '[a-z0-9]+_summary', '[\\u4e00-\\u9fa5]{0,6}(?:摘要|总结|小结|梗概|纪要)', '(?:[a-z0-9]+_)?recap', 'memory', '记忆', '事件', 'timeline', '时间线',
+  var STORY_SUM_TAGS = ['summary', '[a-z0-9_]+_summary', '[\\u4e00-\\u9fa5]{0,6}(?:摘要|总结|小结|梗概|纪要)', '(?:[a-z0-9]+_)?recap', 'memory', '记忆', '事件', 'timeline', '时间线',
     'progress', 'current_event', 'meow_FM', 'MortalNotes', 'abstract', 'Lenitxt', 'Anyway', '(?:ta|tw)_record', 'outline_record', 'RoundMemo', 'synopsis', 'digest'];
   var STORY_TAG_RE = new RegExp('<(' + STORY_SUM_TAGS.join('|') + ')(?=[\\s>])[^>]*>([\\s\\S]*?)<\\/\\1\\s*>', 'gi');
   var STORY_CMT_RE = /<!--\s*(摘要|总结|小结|小总结|本轮总结|剧情摘要|summary|recap)\s*[:：]([\s\S]*?)-->/gi;
@@ -35498,7 +35680,7 @@
   var STORY_SUM_KEY = /^(摘要|总结|小结|小总结|本轮总结|剧情摘要|摘要正文|剧情|事件|事件概述|事件概括|经过|概要|概括|梗概|大纲|简述|发生的事|行动线|情感线|主线任务进度|summary|synopsis|recap|events?|plot|quest)$/i;
   var STORY_SUM_HEAD = /^(?!.*(?:平行|伏笔|剧场|选项|分支|走向|弹幕|评论|状态栏|好感|日程|待办))[\s\S]*(?:摘要|总结|小结|事件|剧情|经过|梗概|时间线|大事记|笔记|纪要|记忆水晶|前情|馆藏|summary|recap|timeline|events?|plot)/i;   // 笔记：Mortal 的「Mortal笔记」
   // 折起来的附加栏（「平行事件详情」「剧情走向」「💫伏笔」…）：不是摘要，也不是正文，读正文时整块不读
-  var STORY_SIDE_HEAD = /平行|伏笔|剧场|选项|分支|走向|弹幕|评论|状态栏|好感|日程|待办/;
+  var STORY_SIDE_HEAD = /平行|伏笔|剧场|选项|分支|走向|弹幕|评论|状态栏|好感|日程|待办|日记|diary/i;
   // 一行一条的 [键|值|值]（02-2.20 爬虫脑的 <Summary>）：这几个键那一行是摘要，别的（FileID / DateTime / NPC / Todo…）是状态
   var STORY_BRACKET_SUM = /^(arc|plot|events?|hooks?|direction|story|summary|recap|事件|剧情|摘要|经过|关系|言约|知情|待续)$/i;   // 中文那几个：ZERO 的 <ZERO_SUMMARY>
   // 整块不读：思维链 / 规划 / 吐槽 / 弹幕（和 unwrapPreset 同一份名单，§2 开头 PLAN_TAGS / CHATTER_TAGS），读正文时另外跳过 SKIP_TAGS 那些块
@@ -35627,6 +35809,7 @@
     t = storyLead(bodyOf(planTail(storyDrop(STORY_NOISE_RE, t))));
     t = storyDrop(SKIP_RE, storyNorm(t)).replace(FLOOR_NO_RE, ' ');
     return t.replace(STORY_DETAILS_RE, function (a, head, inner) { var h = storyTags(head); return STORY_SUM_HEAD.test(h) || STORY_COT_HEAD.test(h) || STORY_SIDE_HEAD.test(h) ? ' ' : a; })
+      .replace(STORY_BIG_RE, function (a) { return BODY_CLOSE_RE.test(a.slice(1)) ? a : ' '; })
       .replace(STORY_TAG_RE, function (a) { return BODY_CLOSE_RE.test(a.slice(1)) ? a : ' '; })
       .replace(INBOX_RE, ' ').replace(/<!--[\s\S]*?-->/g, ' ')
       .replace(/<tableEdit(?=[\s>])[^>]*>(?:(?!<\/tableEdit\s*>)[\s\S])*$/gi, ' ').replace(/```[\s\S]*?```/g, '')
@@ -35693,13 +35876,19 @@
   }
   // 柏宝书：兼容柏宝书的公开读取接口（全局 STBaiBaiBook，在酒馆页面上，不在脚本自己的 iframe 里）。
   //   getInjectedHistory().relativeText 和它正常注入的一样：只有已经藏起来、移出滑动窗口的那些楼的摘要。只认 apiVersion 1；没装 / 抛错 / 空 → ''
-  function readBaiBai() {
+  //   12-29 玩家用它的「导入旧总结」贴大总结：改用 getHistory({before})＝手机读原文的那几楼之前的全部历史（导入的旧总结、二次总结、还没二次总结的每楼摘要都在里面），
+  //   不再只有「已经藏起来的那些楼」，中间没藏、手机又没读原文的几楼不会空着。老版本没有这个接口就照以前的
+  function readBaiBai(before) {
+    var tidy = function (h) { var t = h && typeof h.relativeText === 'string' ? h.relativeText : ''; return t.replace(/\r\n?/g, '\n').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim(); };
+    var out = { text: '', all: false, miss: [] };
     try {
-      var api = VIEW.STBaiBaiBook;
-      if (!api || api.apiVersion !== 1 || typeof api.getInjectedHistory !== 'function') return '';
-      var h = api.getInjectedHistory(), t = h && typeof h.relativeText === 'string' ? h.relativeText : '';
-      return t.replace(/\r\n?/g, '\n').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
-    } catch (e) { return ''; }
+      var api = VIEW.STBaiBaiBook; if (!api || api.apiVersion !== 1) return out;
+      if (before > 0 && typeof api.getHistory === 'function') {
+        try { var h = api.getHistory({ before: before }); out.text = tidy(h); if (out.text) { out.all = true; out.miss = (h.coverage && h.coverage.missingAiFloors) || []; return out; } } catch (e1) {}
+      }
+      if (typeof api.getInjectedHistory === 'function') out.text = tidy(api.getInjectedHistory());
+    } catch (e) {}
+    return out;
   }
   // 兼容「数据库」插件的公开接口，只读当前聊天。
   function readShujuku() {
@@ -35789,14 +35978,14 @@
       memo[id] = o;
       return { id: id, role: m && m.role, raw: raw, o: o, at: i };
     });
-    _storyMemo = memo;
+    _storyMemo = memo; if (Date.now() - _bigFar.at > 60000) storyBigLoad();
     var cut = Math.max(0, floors.length - n), recent = floors.slice(cut), older = floors.slice(0, cut);
     function clean(f) {   // 酒馆正则可能按楼的深浅不同：深浅变了重洗
       var d = floors.length - 1 - f.at;
       if (f.o.clean == null || f.o.cd !== d) { f.o.clean = storyClean(storyRegexed(f.raw, f.role, d)); f.o.cd = d; }
       return f.o.clean;
     }
-    var r = { n: n, floors: floors.length, older: older.length, recent: [], now: [], sums: [], tags: {}, fallback: [], plot: [], tables: [], summ: [], bbb: '', acu: null, off: cfg.plotOld === false };
+    var r = { n: n, floors: floors.length, older: older.length, recent: [], now: [], sums: [], tags: {}, fallback: [], plot: [], tables: [], summ: [], bbb: '', acu: null, big: [], off: cfg.plotOld === false };
     var rl = [];
     recent.forEach(function (f) {
       var t = clean(f); if (t.length > STORY_FLOOR_MAX) t = '…' + t.slice(-STORY_FLOOR_MAX);
@@ -35818,7 +36007,8 @@
       yz.sums.forEach(function (t) { r.summ.push({ src: '柚月の记忆', text: t }); });
       if (nv) r.summ.push({ src: '小说总结插件', text: nv });
     }
-    r.bbb = readBaiBai();                  // 柏宝书：藏起来的那些楼的摘要（storyText 放在最近几楼原文前面）
+    r.big = storyBigs(floors, cut);
+    var bb = readBaiBai(recent.length ? recent[0].id : 0); r.bbb = bb.text; r.bbbAll = bb.all;   // 柏宝书：前面那些楼的摘要（storyText 放在最近几楼原文前面）
     r.acu = readShujuku();
     // ③ 认摘要来源（整段聊天里 AI 的楼，至少 2 楼）→ 更早的楼一楼一楼取
     var cnt = {};
@@ -35836,8 +36026,70 @@
       });
     }
     r.sums = storyRolling(r.sums);
+    if (r.bbbAll) r.fallback = r.fallback.filter(function (f) { return bb.miss.indexOf(f.id) !== -1; });   // 柏宝书已经讲到的楼，不再另外带开头那一小段
     if (r.sums.length) r.plot = [];        // 每楼都有自己的摘要时，柚月の记忆的「剧情摘要」表是同一份东西，不重复带
     return r;
+  }
+  // ─── 大总结（12-29）───
+  //   和每楼的小摘要不一样：一个聊天里只写一两次，一份管很多楼，「至少两楼都有才算」就漏了。四个地方都找：
+  //   ① 楼里：标签像 <大总结> / <eidola_mega_summary> / <puppy_summary>（小狗系）/ <归档> / <historic_events> / <Plot Summary>…；只出现一次、又很长的摘要标签；
+  //      玩家说「开始总结」、下一楼 AI 写的那一整篇（v0.91、夏瑾、镜没有标签）
+  //   ② 预设里开着的空槽：图灵「大总结·压缩前文」、02「大总结放置处」、Eclipse「放置区 / 卷宗槽」、浪潮「大总结存档」
+  //   ③ 世界书（卡的、这个聊天绑的、全局开着的）里名字像「大总结 / 前情提要」的条目（万事成真叫玩家放那儿）；④ 酒馆总结和记忆插件照旧（readStSummarize 那几个）
+  var STORY_BIG_NAMES = ['[\\u4e00-\\u9fa5]{0,4}大总结', '总结归档', '归档', '[a-z0-9_]*mega_summary', 'puppy_summary', 'historic_events', 'compressed_summary', '[a-z0-9_]*archive', '前情提要', 'plot\\s+summary'];
+  var STORY_BIG_RE = new RegExp('<(' + STORY_BIG_NAMES.join('|') + ')(?=[\\s>])[^>]*>([\\s\\S]*?)<\\/\\1\\s*>', 'gi');
+  var STORY_BIG_ASK = /大总结|总结模式|开始总结|进行总结|总结一下|总结(?:前文|剧情|以上|上文|全文)|前文总结/, STORY_BIG_TITLE = /大总结|前情提要|前文总结|剧情总结|剧情归档|过往剧情|历史剧情|前文摘要/, STORY_BIG_MIN = 100;
+  function storyBigText(t) { return storyTags(String(t || '').replace(/\{\{\/\/[\s\S]*?\}\}/g, ' ')).split(/\n/).map(function (l) { return l.trim(); }).filter(function (l) { return l && !/^[(（【\[]?.{0,20}(?:粘贴|贴进来|占位|替换掉|删除本行)/.test(l); }).join('\n').replace(/[ \t　]+/g, ' ').trim(); }
+  function storyBigIn(raw) {
+    var out = [], m, t = storyDrop(STORY_NOISE_RE, String(raw || '')); STORY_BIG_RE.lastIndex = 0;
+    while ((m = STORY_BIG_RE.exec(t))) { if (BODY_CLOSE_RE.test(m[2])) continue; var x = storyBigText(m[2]); if (x.length >= STORY_BIG_MIN) out.push(x); }
+    return out;
+  }
+  function storyBigs(floors, cut) {
+    var out = [], cnt = {}, put = function (text, src, at) { if (!text || out.some(function (b) { return b.text.slice(0, 80) === text.slice(0, 80); })) return; out.push({ text: text, src: src, at: at }); };
+    _bigFar.list.forEach(function (x) { put(x.text, x.src, -1); });
+    storyBigPreset().forEach(function (x) { put(x, '预设里', -1); });
+    floors.forEach(function (f) { if (!f.o.sums) f.o.sums = storyFloorSums(f.raw); Object.keys(f.o.sums).forEach(function (k) { cnt[k] = (cnt[k] || 0) + 1; }); });
+    floors.forEach(function (f, i) {
+      if (!f.o.bigs) f.o.bigs = storyBigIn(f.raw);
+      f.o.bigs.forEach(function (x) { put(x, '楼里', i); });
+      if (f.o.bigs.length) return;
+      Object.keys(f.o.sums).forEach(function (k) { var x = f.o.sums[k]; if (cnt[k] === 1 && x.text.length >= 500) put(x.text, '楼里', i); });
+      var pv = floors[i - 1];
+      if (i < cut && f.role === 'assistant' && pv && pv.role === 'user' && pv.raw.length <= 200 && STORY_BIG_ASK.test(pv.raw) && !Object.keys(f.o.sums).length) { var t = storyBigText(bodyOf(storyDrop(STORY_NOISE_RE, f.raw))); if (t.length >= 300) put(t, '楼里', i); }
+    });
+    return storyRolling(out);
+  }
+  // ② 预设里的空槽：只看开着的、名字像放大总结的那几条；没贴东西（只剩说明）的不算。半分钟读一次
+  var _bigPre = { at: 0, name: '', list: [] };
+  function storyBigPreset() {
+    var nm = presetNameStr(); if (_bigPre.name === nm && Date.now() - _bigPre.at < 30000) return _bigPre.list;
+    var out = [];
+    try {
+      (typeof getPreset === 'function' && (getPreset('in_use') || {}).prompts || []).forEach(function (p) {
+        var n = String((p && p.name) || ''), c = String((p && p.content) || ''); if (!p || p.enabled === false || !c) return;
+        if (!/放置|空槽|存档|归档|压缩前文|前情提要|卷宗|大总结/.test(n) || /生成|助手|模式|触发|只总结/.test(n)) return;
+        c = c.replace(/\{\{\/\/[\s\S]*?\}\}/g, ' ');
+        try { c = String(substitudeMacros(c) || c); } catch (e) {}
+        var got = storyBigIn(c);
+        if (!got.length && /卷宗|前情提要/.test(n)) { var x = storyBigText(c); if (x.length >= STORY_BIG_MIN * 2 && x.indexOf('{{') === -1) got = [x]; }
+        out = out.concat(got);
+      });
+    } catch (e) {}
+    _bigPre = { at: Date.now(), name: nm, list: out }; return out;
+  }
+  // ③ 世界书要等，先读好放着：换聊天、打开手机时读，过了一分钟再用到就顺手重读
+  var _bigFar = { at: 0, list: [], busy: false };
+  async function storyBigLoad() {
+    if (_bigFar.busy) return; _bigFar.busy = true; var g0 = _chGen, out = [];
+    try {
+      var es = (await wbEntries()).slice(), names = [];
+      try { if (typeof getChatWorldbookName === 'function') { var cn = getChatWorldbookName('current'); if (cn) names.push(cn); } } catch (e1) {}
+      try { if (typeof getGlobalWorldbookNames === 'function') names = names.concat(getGlobalWorldbookNames() || []); } catch (e2) {}
+      for (var i = 0; i < names.length && i < 20; i++) { try { es = es.concat((await getWorldbook(names[i])) || []); } catch (e3) {} }
+      es.forEach(function (e) { if (!e || e.enabled === false || !STORY_BIG_TITLE.test(String(e.name || '')) || /格式|规则|模板|指令|提示词|生成/.test(String(e.name || ''))) return; var x = storyBigText(e.content); if (x.length >= STORY_BIG_MIN) out.push({ text: x, src: '世界书里' }); });
+    } catch (e) {}
+    _bigFar.busy = false; if (g0 === _chGen) _bigFar = { at: Date.now(), list: out, busy: false };
   }
   // 有的预设每楼都把整个故事重写一遍（Ny 的「Previous events」）：后一楼的总结已经包着前一楼的，前一楼那份就不带，不然同一件事说几十遍，把地方占满
   function storyRolling(sums) {
@@ -35883,15 +36135,17 @@
     }
     var acuoLines = acu && acu.outline ? acu.outline.split(/\r?\n/).filter(function (l) { return l.trim(); }) : [];
     var acuLines = acu && acu.summary ? acu.summary.split(/\r?\n/).filter(function (l) { return l.trim(); }) : [];
+    var bigLines = []; (r.big || []).forEach(function (b, i) { if (r.big.length > 1) bigLines.push('（第 ' + (i + 1) + ' 份）'); b.text.split(/\n/).forEach(function (l) { if (l.trim()) bigLines.push(l); }); });
     var bbbLines = r.bbb ? r.bbb.split('\n').filter(function (l) { return l.trim(); }) : [];
     // 较远的几段，按优先（柏宝书 → 大纲 → 纪要 → ③ → ② → ①）分 budget；cap：各自的上限
     var secs = [
-      { key: 'bbb', label: STORY_BBB_HEAD, lines: bbbLines, cap: STORY_BBB_MAX, tail: true },
-      { key: 'acuo', label: STORY_ACUO_HEAD, lines: acuoLines, cap: STORY_ACUO_MAX, tail: true },
-      { key: 'acu', label: STORY_ACU_HEAD, lines: acuLines, cap: STORY_ACU_MAX, tail: true },
-      { key: 'old', label: oldLabel, lines: oldLines, cap: STORY_OLD_MAX, tail: true },
-      { key: 'summ', label: '〔剧情总结（' + r.summ.map(function (s) { return s.src; }).filter(function (x, i, a) { return a.indexOf(x) === i; }).join(' / ') + '）〕', lines: summLines, cap: STORY_SUMM_MAX, tail: true },
-      { key: 'tab', label: '〔记忆表格（' + tabSources.join('') + '插件记的）〕', lines: tabLines, cap: STORY_TABLE_MAX, tail: false }
+      { key: 'big', label: STORY_BIG_HEAD, lines: bigLines, cap: storyCap(STORY_BIG_MAX), tail: true },
+      { key: 'bbb', label: r.bbbAll ? STORY_BBB_ALL : STORY_BBB_HEAD, lines: bbbLines, cap: storyCap(STORY_BBB_MAX), tail: true },
+      { key: 'acuo', label: STORY_ACUO_HEAD, lines: acuoLines, cap: storyCap(STORY_ACUO_MAX), tail: true },
+      { key: 'acu', label: STORY_ACU_HEAD, lines: acuLines, cap: storyCap(STORY_ACU_MAX), tail: true },
+      { key: 'old', label: oldLabel, lines: oldLines, cap: storyCap(STORY_OLD_MAX), tail: true },
+      { key: 'summ', label: '〔剧情总结（' + r.summ.map(function (s) { return s.src; }).filter(function (x, i, a) { return a.indexOf(x) === i; }).join(' / ') + '）〕', lines: summLines, cap: storyCap(STORY_SUMM_MAX), tail: true },
+      { key: 'tab', label: '〔记忆表格（' + tabSources.join('') + '插件记的）〕', lines: tabLines, cap: storyCap(STORY_TABLE_MAX), tail: false }
     ].filter(function (s) { return s.lines.length; });
     var budget = Infinity, recentMax = Infinity;
     if (typeof opt === 'number' && opt > 0) { recentMax = opt; }
@@ -35921,7 +36175,7 @@
       out[s.key] = s.label + '\n' + body; s.used = lines.length; s.dropped = dropped;
       budget -= out[s.key].length + 1;
     });
-    var far = ['tab', 'summ', 'bbb', 'acuo', 'acu', 'old'].filter(function (k) { return out[k]; }).map(function (k) { return out[k]; });   // 柏宝书那段在 ③ 前面（它管的是最早藏起来的那些楼），没有 ③ 就紧挨着最近几楼
+    var far = ['tab', 'big', 'summ', 'bbb', 'acuo', 'acu', 'old'].filter(function (k) { return out[k]; }).map(function (k) { return out[k]; });   // 柏宝书那段在 ③ 前面（它管的是最早藏起来的那些楼），没有 ③ 就紧挨着最近几楼
     if (!far.length) { res.text = [rec, nowBlk].filter(Boolean).join('\n'); return res; }
     res.text = far.join('\n') + (rec ? '\n〔最近的剧情：最近 ' + Math.min(r.n, r.floors) + ' 楼原文〕\n' + rec : '') + (nowBlk ? '\n' + nowBlk : '');
     if (typeof opt === 'number' && res.text.length > opt) res.text = res.text.slice(-opt);
@@ -35938,12 +36192,13 @@
     if (r.tables.length) rows.push('记忆表格（柚月の记忆）' + r.tables.length + ' 张');
     if (r.acu && r.acu.ok && r.acu.tables.length) rows.push('记忆表格（数据库）' + r.acu.tables.length + ' 张');
     var src = r.summ.map(function (s) { return s.src === '柚月の记忆' ? '柚月の记忆的总结' : s.src; }).filter(function (x, i, a) { return a.indexOf(x) === i; });
+    if ((r.big || []).length) rows.push('大总结 ' + r.big.length + ' 份（' + r.big.map(function (b) { return b.src; }).filter(function (x, i, a) { return a.indexOf(x) === i; }).join('、') + '），共 ' + r.big.reduce(function (n, b) { return n + b.text.length; }, 0) + ' 字');
     if (src.length) rows.push('剧情总结：' + src.join('、'));
-    if (r.bbb) rows.push('柏宝书的摘要：它藏起来的楼都算，共 ' + r.bbb.length + ' 字，' + (r.bbb.length > STORY_BBB_MAX ? '太长，带最近的 ' + STORY_BBB_MAX + ' 字' : '全带上'));
-    if (r.acu && r.acu.ok && r.acu.outline) rows.push('「数据库」的大纲：共 ' + r.acu.outline.length + ' 字，' + (r.acu.outline.length > STORY_ACUO_MAX ? '太长，带最近的 ' + STORY_ACUO_MAX + ' 字' : '全带上'));
-    if (r.acu && r.acu.ok && r.acu.summary) rows.push('「数据库」的纪要：共 ' + r.acu.summary.length + ' 字，' + (r.acu.summary.length > STORY_ACU_MAX ? '太长，带最近的 ' + STORY_ACU_MAX + ' 字' : '全带上'));
+    if (r.bbb) rows.push('柏宝书的摘要：' + (r.bbbAll ? '最近几楼之前的全部，导入的旧总结也算' : '它藏起来的楼都算') + '，共 ' + r.bbb.length + ' 字，' + (r.bbb.length > storyCap(STORY_BBB_MAX) ? '太长，带最近的 ' + storyCap(STORY_BBB_MAX) + ' 字' : '全带上'));
+    if (r.acu && r.acu.ok && r.acu.outline) rows.push('「数据库」的大纲：共 ' + r.acu.outline.length + ' 字，' + (r.acu.outline.length > storyCap(STORY_ACUO_MAX) ? '太长，带最近的 ' + storyCap(STORY_ACUO_MAX) + ' 字' : '全带上'));
+    if (r.acu && r.acu.ok && r.acu.summary) rows.push('「数据库」的纪要：共 ' + r.acu.summary.length + ' 字，' + (r.acu.summary.length > storyCap(STORY_ACU_MAX) ? '太长，带最近的 ' + storyCap(STORY_ACU_MAX) + ' 字' : '全带上'));
     if (r.sums.length) {
-      var tl = storyTail(r.sums.map(function (s) { return '第' + (s.id + 1) + '楼：' + storyClip(s.text.replace(/\n+/g, ' / '), STORY_OLD_EACH); }), STORY_OLD_MAX - 40);
+      var tl = storyTail(r.sums.map(function (s) { return '第' + (s.id + 1) + '楼：' + storyClip(s.text.replace(/\n+/g, ' / '), STORY_OLD_EACH); }), storyCap(STORY_OLD_MAX) - 40);
       rows.push('更早的楼：AI 在 ' + r.sums.length + ' 楼里写了摘要（' + Object.keys(r.tags).join(' ') + '），' + (tl.dropped ? '太长，带最近 ' + tl.lines.length + ' 楼的' : '全带上'));
     } else if (r.plot.length) rows.push('更早的楼：「柚月の记忆」的剧情摘要 ' + r.plot.length + ' 条');
     else if (r.fallback.length) rows.push('最近 ' + nr + ' 楼前面 AI 写的 ' + r.fallback.length + ' 楼：楼里没写摘要，每楼只读开头一小段');
@@ -35989,6 +36244,7 @@
     var ctx = mainContext(), chatText; _lv.v = null;
     var bs = npcBase(c), cd = cardOf(bs.id), persona = await personaOf(c), online = cd ? '' : await onlineStyleOf(bs), rules = await phoneRulesOf('private');
     var live = liveVarsFor(bs);
+    var hhr = hhDue(c.id, hist) ? hhRule(c, persona) : '';   // 翻过来看心里话（1.42.0）：关着、没轮到的时候是空的
     var gx = ''; try { gx = typeof gmChatCtx === 'function' ? gmChatCtx(c.id) : ''; } catch (eG) {}   // 小游戏（§4f）：游戏中途的普通聊天带上局势，一次请求
     var p = '你正在扮演这个故事里的「' + c.name + '」，通过' + chatAppName() + '私聊回复{{user}}。\n\n' +
       (c.relation ? '【' + c.name + '和{{user}}的关系】' + c.relation + '\n\n' : '') +
@@ -36014,8 +36270,8 @@
       // 📝 TA 的备忘录（12-12，桌面小卡）：上一条记下以后又聊了 MEMO_GAP 轮才提一次，所以是隔几轮一条
       (typeof cpChatRules === 'function' ? cpChatRules(c, hist) : '') +   // 时光胶囊（§4cp）：偷埋（隔一阵子）、破封（有「等某件事」的才有）、焚毁（TA 有封着的信、隔几轮）；都不沾就是空
       (typeof ptChatRule === 'function' ? ptChatRule(c, hist) : '') +   // 一起养三花（§4pt）：只给一起养的那个人——猫饿了（隔几轮）、第一句话、今天的礼物；都不沾就是空
-      (memoOn(c) && memoDue(c.id, hist) ? '- ' + c.name + '手机里有个备忘录，平时随手记点东西。这一轮' + c.name + '要是想记一笔，就在最后另起一行写 [备忘|一句话]：这是' + c.name + '记给自己看的，{{user}}在聊天里看不到；25 个字以内，用' + c.name + '自己的口气，俏皮一点，或者不经意露出一点心思，比如 [备忘|如何辨认某只狗的坏主意]、[备忘|她说想去的那家店，周五前订位]\n' : '') +
-      '- 不要角色名前缀、不要时间戳、不要旁白动作、不要括号里的心理描写\n' +
+      (!hhr && memoOn(c) && memoDue(c.id, hist) ? '- ' + c.name + '手机里有个备忘录，平时随手记点东西。这一轮' + c.name + '要是想记一笔，就在最后另起一行写 [备忘|一句话]：这是' + c.name + '记给自己看的，{{user}}在聊天里看不到；25 个字以内，用' + c.name + '自己的口气，俏皮一点，或者不经意露出一点心思，比如 [备忘|如何辨认某只狗的坏主意]、[备忘|她说想去的那家店，周五前订位]\n' : '') +
+      hhr + (hhr ? '- 不要角色名前缀、不要时间戳、不要旁白动作。除了 [心里|……] 这一行，不写心理描写\n' : '- 不要角色名前缀、不要时间戳、不要旁白动作、不要括号里的心理描写\n') +
       '【务必直接输出消息，严禁在开头输出"好的"等废话。】';
     var go = { watch: true, watchFrom: '和' + c.name + '私聊', feature: '私聊（' + c.name + '）', chat: c.id, images: await freshPics(hist) };
     var out = await phoneGenerate(p, go), pl0 = out ? privateLines(out, c) : null;
@@ -37769,7 +38025,7 @@
   //   CARD_ALL_MAX：背景条目最多把这一次的资料加到这么多字，放不下的整条不带（先带提到这几个人的，再带常驻的）；自己的设定不管多长都全带
   //     （量过 Fan 酒馆里 63 本：一半不到 2.4 万字，九成不到 7.5 万）
   //   CARD_RIDE_MAX：资料已经这么多了，就不再顺带别人；CARD_CTX_MAX / CARD_OLD_MAX：剧情取最近几楼 / 更早的摘要（§8s），给「现状」用
-  var CARD_VER = 1, CARD_BATCH = 6, CARD_ALL_MAX = 100000, CARD_RIDE_MAX = 50000, CARD_CTX_MAX = 5000, CARD_OLD_MAX = 3000, CARD_VARS_MAX = 6000, CARD_COND_MAX = 3000, CARD_ALARMS = 6, CARD_TEXT_MAX = 6000;
+  var CARD_VER = 1, CARD_BATCH = 6, CARD_ALL_MAX = 100000, CARD_RIDE_MAX = 50000, CARD_CTX_MAX = 5000, CARD_OLD_MAX = 30000, CARD_VARS_MAX = 6000, CARD_COND_MAX = 3000, CARD_ALARMS = 6, CARD_TEXT_MAX = 6000;
   // 写给程序看的条目（状态栏、变量、输出格式、界面代码）不当背景带：AI 会照着去输出状态栏
   var CARD_WB_NAME = /格式|输出|状态栏|变量|mvu|initvar|思维链|\bcot\b|文风|指令|前端|美化|正则|小剧场|选项|破限|jailbreak|禁词/i;
   var CARD_WB_CODE = /<script|<style|<div|```html|UpdateVariable|JSONPatch|_\.set\(|format_\w+_variable|<StatusPlaceHolder/i, CARD_WB_TAG = /\[[A-Z][A-Z_]{2,15}\s*[:：|]/;   // 最后一种：[TIME:…] [WALLET:…] 这类要每楼输出的标记（真 AI 试过，会抄到小卡末尾）
@@ -39178,7 +39434,7 @@
   var EXT_NAME_MAX = 12, EXT_NOTE_MAX = 60, EXT_TITLE_MAX = 24, EXT_ICON_MAX = 60000, EXT_CSS_MAX = 60000;
   var EXT_DATA_MAX = 65536, EXT_LOCAL_MAX = 200000, EXT_TEXT_MAX = 500, EXT_HAPPEN_MAX = 600, EXT_TOAST_MAX = 140, EXT_CONFIRM_MAX = 200;
   var EXT_ASK_MAX = 20000, EXT_ANS_MAX = 30000, EXT_TAP_MS = 30000, EXT_GAP_MS = 1200, EXT_SUBS_MAX = 20;
-  var EXT_CTX = { recent: 6000, older: 3000, persona: WHOLE, who: WHOLE, dm: 8 };   // 找 AI 时带的背景：最近的正文 / 更早的摘要 / {{user}} / 那个人的档案 / 和 TA 最近几条私聊
+  var EXT_CTX = { recent: 6000, older: 20000, persona: WHOLE, who: WHOLE, dm: 8 };   // 找 AI 时带的背景：最近的正文 / 更早的摘要 / {{user}} / 那个人的档案 / 和 TA 最近几条私聊
   var EXT_EVENTS = ['floor', 'swipe', 'chat', 'open', 'close', 'later', 'contact'];
   // 顺带写（ai.later，12-04 做标签条时加的；Fan 的规矩「手机本来就要找 AI 的时候，别的东西可以顺带写进同一次」）：要求最多多少字、写回来的最多多少字、一个要求最多跟几次请求
   var EXT_RIDE_MAX = 1200, EXT_RIDE_ANS = 2000, EXT_RIDE_TRIES = 6, _xRideRot = 0;
