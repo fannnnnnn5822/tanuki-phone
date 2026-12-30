@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.44.0';
+  var VERSION = '1.44.1';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -36532,7 +36532,9 @@
   var INBOX_TAG_RE = /<phone_inbox\b[^>]*>/gi;
 
   // 规矩里说「什么时候才发手机消息」那一句（1.10.0，两种写法共用，源码里只写这一处）
-  var SYNC_WHEN = '- 手机消息用在发信人此刻在别处、或者场景外的人要找{{user}}的时候；和{{user}}在同一个地方、正当面说着话的人，就当面说，写在正文里。\n';
+  // 第一条是 Fan 的原话（12-30）：以前只教了格式，玩家遇到每楼结尾都来消息。只说这一句，正文怎么写不归手机管
+  var SYNC_WHEN = '- 什么时候来消息，由剧情和设定决定。没有消息不要硬写，不要强行集中在手机互动。\n' +
+    '- 手机消息用在发信人此刻在别处、或者场景外的人要找{{user}}的时候；和{{user}}在同一个地方、正当面说着话的人，就当面说，写在正文里。\n';
   // 有小号加上了好友才有的一行：剧情里谁要给这个网友发消息怎么写。照陌生网友说，不提是{{user}}的号
   function syncAltLine(inline, own) {
     var L = meIds().map(function (x) { var f = altFriends(x.id).map(function (a) { return a.c.name; }); return f.length ? { n: x.nick, f: f } : null; }).filter(Boolean);
@@ -36596,7 +36598,7 @@
       SYNC_WHEN +
       // 12-10 Fan：「正文要不要写 u 的消息我们不管」——手机不替正文定{{user}}说不说话，跟着正文里写{{user}}的方式走（模型不认得「预设」这个词，只看得见自己正文怎么写）
       '- 〈手机记录〉里已经有的消息不再写；每条消息只在它发出的地方写一次，后面提到它用叙述带过。{{user}}这边发不发消息、发什么，和正文里写{{user}}的方式保持一致。\n' +
-      (own ? '' : '- {{user}}发出去的消息也写成一行：[消息|右|{{user}}→收信人|HH:MM]：内容；输入里写了原话的，照原话。\n') +
+      (own ? '' : '- {{user}}发出去的也写成一行，左换成右：[消息|右|{{user}}→收信人|HH:MM]：内容；转账、语音、图片一样。输入里写了原话的，照原话。\n') +
       (own ? '- 发信人用通讯录里的名字原样写。\n'
         : '- 发信人用通讯录里的名字原样写；通讯录以外的人第一次发消息时，在 TA 的第一条消息上面另起一行写 [新联系人|名字]：一句话（身份、和{{user}}的关系、说话的样子）。\n' +
           '- 群里的消息写在 [群聊|群名] 和 [/群聊] 两行之间，每条写成 [群消息|左|发信人|HH:MM]：内容\n') +   // 手机里还没有群也教（12-04 多比真机：没教，同学群的 7 条写成了私聊格式）
@@ -36804,6 +36806,37 @@
     var n = String(name || '').trim(); if (!n) return '';
     for (var i = 0; i < GROUPS.length; i++) if (GROUPS[i].name === n || GROUPS[i].id === n) return GROUPS[i].name;
     var c = contactByName(n); return c && c.grp ? c.name : '';
+  }
+  // {{user}}在消息行里的别的叫法（12-30 玩家：正文替{{user}}回了话、转了账，手机里只有对方的话，直接跟在上次后面）：
+  //   AI 写成「你→陆明彻」「小凡（你）」、人设里的真名，以前都认不出，这一句不声不响丢了，或者多出一个叫「你」的联系人。
+  //   两头都认：你 / 用户 / 玩家、括号里写着你的、人设里「姓名：」后面那个名字。写在右边的再宽一点：和用户名沾边（小凡 / 姜小凡）、人设里提到过、
+  //   或者对方在同一楼里正给{{user}}发消息。通讯录里有的人、小号、群、这一楼刚用 [新联系人|…] 介绍的人都不算
+  var ME_WORD_RE = /^(你|妳|您|我|user|用户|玩家)$/i, _meP = { t: 0, s: '' };
+  function mePersona() {
+    if (Date.now() - _meP.t > 3000) { var p = ''; try { p = String(substitudeMacros('{{persona}}') || ''); if (p.indexOf('{{') !== -1) p = ''; } catch (e) {} _meP = { t: Date.now(), s: p }; }
+    return _meP.s;
+  }
+  function meTail(a, b) { a = a.toLowerCase(); b = b.toLowerCase(); return a.length > b.length && (a.slice(-b.length) === b || a.split(/[\s·・•.]+/).indexOf(b) !== -1); }   // 姜小凡 / 小凡、Nan Jiang / Nan
+  function inlMe(n, right, to, src) {
+    n = String(n || '').replace(/^[\s*_~`"'“”「」『』]+|[\s*_~`"'“”「」『』]+$/g, ''); if (!n) return false;
+    if (inlIsUser(n)) return true;
+    if (meByNick(n) || inlGroupOf(n) || CONTACTS.concat(EXTRAS).some(function (c) { return c.name === n || (c.aliases || []).indexOf(n) !== -1; })) return false;
+    if (ME_WORD_RE.test(n)) return true;
+    var m = n.match(/^(.{1,20}?)\s*[（(]\s*(.{1,12}?)\s*[）)]$/); if (m) return ME_WORD_RE.test(m[2]) || inlMe(m[1], right, to, src);
+    var p = mePersona(), k = p.match(/(?:^|\n)[\s\-*#>•·【\[<{"']*(?:姓名|名字|本名|真名|全名|name)["'”*\]】>\s]*[:：=]\s*["'“*]*([^\n\r,，。;；"”*]{1,40})/i);   // 只认人设里第一个写在行首的「姓名：」：后面的多半是家人、宠物
+    if (k && k[1].split(/[\/、|（()）]/).some(function (x) { return x.trim().toLowerCase() === n.toLowerCase(); })) return true;
+    if (!right || contactLoose(n)) return false;
+    var u = userName(); if (u !== 'User' && (meTail(n, u) || (n.length > 1 && meTail(u, n)))) return true;
+    if (n.length > 1 && p.indexOf(n) !== -1) return true;
+    src = String(src || ''); if (/[\[【［]新联系人[|｜]/.test(src) && src.split(/[\[【［]新联系人[|｜]/).slice(1).some(function (x) { return x.trim().indexOf(n) === 0; })) return false;
+    var L = src.match(/[\[【［](?:消息|语音|转账|图片|表情)[|｜]左[|｜][^|｜\]】］\n]+/g) || [], tc = to ? contactLoose(to) : null;
+    return L.some(function (x) { var a = x.split(/[|｜]/)[2].split(/→|->|➡/), w = a[0].trim(); return (!a[1] || inlIsUser(a[1].trim()) || ME_WORD_RE.test(a[1].trim())) && (!to || w === to || (!!tc && contactLoose(w) === tc)); });
+  }
+  // 消息行的格子：发信人 / 收信人是{{user}}的，换成「我」再交给 inlItem
+  function inlMeFix(f, src) {
+    var i = /^(左|右|左\/右)$/.test(f[0] || '') ? 1 : 0, ar = String(f[i] || '').match(/^(.*?)\s*(?:→|->|➡)\s*(.+)$/), from = ar ? ar[1] : f[i], to = ar ? ar[2].trim() : '';
+    var a = inlMe(from, f[0] === '右', to, src), b = !a && !!to && inlMe(to, false); if (!a && !b) return f;
+    var g = f.slice(); g[i] = a ? '我' + (to ? '→' + to : '') : from.trim() + '→我'; return g;
   }
   function inlItem(kind, f, body, all, grp) {   // grp：这一行在哪个 [群聊|…] 里面
     var side = f.length && /^(左|右|左\/右)$/.test(f[0]) ? f[0] : ''; if (side) f = f.slice(1);
@@ -37099,7 +37132,7 @@
       if (kind === '群聊') { grp = lastG = String(f[0] || '').replace(/[<>\[\]]/g, '').trim().slice(0, 24); gnar = nar; if (ev) ev.push({ no: 1 }); continue; }
       if (kind === '新联系人') { var nn = String(f[0] || '').trim().slice(0, 24), wb = cleanWho(body); if (nn && wb && !inlIsUser(nn)) who[nn] = wb; continue; }
       if (kind === '查岗' || kind === '拿到权限' || kind === '来电') continue;   // 开放权限的行 permRows 另外读，来电 ringRows 读
-      var it = inlItem(kind, f, body, false, grp); if (ev) ev.push(it ? { it: it } : { no: 1 }); if (!it) continue;
+      var it = inlItem(kind, inlMeFix(f, s), body, false, grp); if (ev) ev.push(it ? { it: it } : { no: 1 }); if (!it) continue;
       if (grp) { it.group = grp; gnar = nar; }
       else if (/^群/.test(kind) && !it.group) { var lg = lastG || inlOnlyGroup(it.from); if (lg) it.group = lg; }   // [群消息|…] 写在群聊那一段外面：这一楼刚出现过的群；没有就看发信人是不是只在一个群里
       // 同一个人、同一分钟、同一句，隔着叙述又写一遍：换个视角重述（发的那边写一遍、收的那边又写一遍），只收一次；紧挨着连发的照收（12-04 喵赛亚真机）
@@ -37116,7 +37149,13 @@
     }
     items.forEach(function (it, n) {
       if (!it.u && who[it.from]) it.who = who[it.from];
-      if (!it.u || it.group || it.to) return;
+      if (!it.u || it.group) return;
+      if (it.to) {                                                       // 收信人只写了名（「小凡→明彻」）：这一楼里正和{{user}}聊的人只有一个对得上，就是那个人
+        if (it.to.length < 2 || contactLoose(it.to) || inlGroupOf(it.to)) return;
+        var sm = {}; items.forEach(function (x) { if (!x.u && !x.group && (meTail(x.from, it.to) || meTail(it.to, x.from))) sm[x.from] = 1; });
+        if (Object.keys(sm).length === 1) it.to = Object.keys(sm)[0];
+        return;
+      }
       var to = '', j;
       for (j = n - 1; j >= 0 && !to; j--) if (!items[j].u && !items[j].group) to = items[j].from;
       for (j = n + 1; j < items.length && !to; j++) if (!items[j].u && !items[j].group) to = items[j].from;
@@ -39538,7 +39577,7 @@
     return String(it.text || '').replace(/<bqb>(.*?)<\/bqb>/g, '[表情] $1');
   }
   function ilbFloor(tx) {
-    var lines = ilbLines(tx), runs = [], run = null, me = userName(), done = 0;
+    var lines = ilbLines(tx), runs = [], run = null, me = userName(), done = 0, src = lines.map(function (x) { return x.skip ? '' : x.text; }).join('\n');
     lines.forEach(function (ln) {
       var t = ln.skip ? '\u0001' : inlTidy(ln.text.replace(/\u00a0/g, ' ').trim()).trim();
       if (!t) { if (run) run.lines.push(ln); return; }
@@ -39552,7 +39591,7 @@
             if (lm[1] === '新联系人' || lm[1] === '查岗' || lm[1] === '拿到权限' || lm[1] === '来电') c = { hide: 1 };
             else if (lm[1] === '群聊') c = { group: String(f[0] || '').replace(/[<>\[\]]/g, '').trim().slice(0, 24) };
             else {
-              var it = inlItem(lm[1], f, String(lm[3] || '').replace(/<\/?[A-Za-z_][^>]*>[\s\S]*$/, '').trim(), true);
+              var it = inlItem(lm[1], inlMeFix(f, src), String(lm[3] || '').replace(/<\/?[A-Za-z_][^>]*>[\s\S]*$/, '').trim(), true);
               if (it) c = { who: it.u ? me : it.from + (it.to ? ' → ' + it.to : ''), text: ilbText(it), zh: it.zh };
             }
           }
