@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.42.1';
+  var VERSION = '1.44.0';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -1349,7 +1349,7 @@
     var g0 = _chGen;
     _wQ = _wQ.then(function () {
       if (g0 !== _chGen) return;                         // 排着队的时候换了聊天：这一笔是上一个聊天的
-      return updateVariablesWith(function (v) { if (!v[VAR_NS]) v[VAR_NS] = {}; fn(v[VAR_NS]); return v; }, { type: 'chat' });
+      return updateVariablesWith(function (v) { if (!v[VAR_NS]) v[VAR_NS] = {}; pplMark(v[VAR_NS]); fn(v[VAR_NS]); return v; }, { type: 'chat' });
     }).catch(function (e) { console.log('[狸猫机] 写变量失败', e); });
     _wQ.then(function () { try { extContactsSoon(); } catch (e) {} });   // 卡里的 app（§11）：通讯录里多了人就发「contact」事件
     return _wQ;
@@ -2609,7 +2609,7 @@
     if (b) b.classList.toggle('open', phoneOpen);
     if (b) b.classList.toggle('tuck', phoneOpen && isNarrow());      // 手机尺寸：面板几乎占满屏，球压在内容上碍事，开着时先藏起来（右上角 ✕ 和底下那条横杠都能合上）
     if (!open && _stkSel) closeStickers();
-    if (!open) { try { if (typeof rdFlush === 'function') rdFlush(); } catch (e) {} p.style.display = 'none'; _deskEdit = false; if (_deskDrag) deskDragAbort(); snapSoon(2500); try { if (typeof vcRingHush === 'function') vcRingHush(); } catch (e) {} return; }
+    if (!open) { pplClose(); try { if (typeof rdFlush === 'function') rdFlush(); } catch (e) {} p.style.display = 'none'; _deskEdit = false; if (_deskDrag) deskDragAbort(); snapSoon(2500); try { if (typeof vcRingHush === 'function') vcRingHush(); } catch (e) {} return; }
     unsnap();
     if (typeof lkPhoneOpening === 'function') lkPhoneOpening();   // LINK（§4lk）：好朋友的手机占满整屏时先收起来；电脑上是窗口就一起开着
     p.style.display = 'flex'; shellApply();
@@ -2636,6 +2636,7 @@
     spotTake();                                            // 打开即聊（12-12）：刷新 / 换卡以后第一次打开，回到上次在的那个聊天
     showScreen(currentScreen || 'home', currentChatId);   // ⛔无锁屏：开面板直接进首页
     rfNext();                                              // 手机合着时模型拒绝了：打开就看得到它的原话
+    pplAsk();                                              // 新存档第一次打开：带谁进来（1.44.0）
     howtoMaybe();                                          // 第一次打开手机：「怎么用」小卡（这台浏览器里只弹一次）
   }
   function isOpen() { var p = $('panel'); return !!p && p.style.display === 'flex'; }
@@ -3028,7 +3029,8 @@
     var out = [], ids = {}, names = {};
     (Array.isArray(list) ? list : []).forEach(function (c) {
       if (!c || typeof c !== 'object') return;
-      var name = cleanText(c.name, 40); if (!name || names[name]) return;   // 40：英文全名（Alexander Whitmore）常常过 16，截了就和正文、世界书对不上
+      var name = cleanText(c.name, 40), pc = c.pc === 1; if (!name || (names[name] && !pc && names[name] !== 2)) return;   // 两个存档里各存了一个「妈妈」（pc，1.44.0）是两个人；别的重名照旧只留第一个
+        // 40：英文全名（Alexander Whitmore）常常过 16，截了就和正文、世界书对不上
       var id = String(c.id || '').replace(/[^\w一-龥-]/g, '').slice(0, 40);
       if (!id || ids[id]) id = slugId('c_', name, function (x) { return !!ids[x]; });
       var al = Array.isArray(c.aliases) ? c.aliases : (typeof c.aliases === 'string' ? c.aliases.split(/[、,，\/；;]+/) : []);
@@ -3047,9 +3049,10 @@
       if (c.nf === 1 || c.nf === true) o.nf = 1;          // 开局还没加好友（12-24，Between 老师的好友申请）：每个新聊天都得先加上才能聊
       if (c.memo === 0 || c.memo === false) o.memo = 0;   // 📝 桌面备忘录（12-12 第四批）：资料页里给 TA 关了＝0；开着不存
       if (langId(c.lang)) { o.lang = c.lang; if (c.trs === 1) o.trs = 1; }   // 双语聊天（12-23）：发消息用的语言、译文一直显示
-      ids[id] = 1; names[name] = 1; out.push(o);
+      if (pc) o.pc = 1;                                    // 1.44.0 起在某个存档里新加的（更新前的老聊天不会冒出来，见 pplSplit）
+      ids[id] = 1; names[name] = pc ? 2 : 1; out.push(o);
     });
-    return out.slice(0, 200);
+    return out.slice(0, 600);
   }
   function cleanGroups(list) {
     var out = [], ids = {};
@@ -3629,12 +3632,97 @@
   function playerOverrides() { return pickCfg(playerEntry().ov, false); }
   function hasAuthorLayer() { var c = cardRaw(), l = legacyRaw(); return !!(c && Object.keys(pickCfg(c, true)).length) || !!(l && Object.keys(pickCfg(l, true)).length); }
   function hasCardCfg() { var c = cardRaw(); return !!(c && Object.keys(pickCfg(c, true)).length); }
+  // ─── 每个存档带着谁（1.44.0，玩家：一张卡两个存档，A 里拖家带口，B 是孤儿，B 的手机里全是 A 的人）───
+  //   通讯录还是整张卡一本（下面叫「整本」＝authorCfg().contacts，名字、头像、备注、声音都共用），每个聊天自己记带着谁：
+  //     phoneData().ppl = { in: [id…], out: [id…], ask: 1 }；ask＝新存档，第一次打开手机时问一次（pplAsk）
+  //   运行时的 CONTACTS / GROUPS 只装这个存档带着的（applyPeople），所以私聊、朋友圈、告诉正文的通讯录……全都跟着，不用一处一处改。没带的人不删，在别的存档里照旧
+  //   作者写进卡里的人一直都在。群跟着人走：群里的人都带着，群才在
+  //   还没选的时候：卡的设定 / 世界书 / 这个聊天的正文里写到名字的先算带着，别的先不算
+  //   更新前就有的聊天（手机记录里有东西、没有 ppl）：照旧全都在；以后别的存档里新加的人（身上有 pc: 1）不会跑进来
+  var _ppl = { k: '', text: '' };          // 这张卡写了些什么（设定 + 开场白 + 世界书），认「谁是卡里本来就有的」用
+  var PPL_WORD = /^(?:我|你|他|她|小|老|大|二|三|四)?(?:妈妈?|爸爸?|母亲|父亲|老妈|老爸|哥哥?|姐姐?|弟弟?|妹妹?|爷爷|奶奶|外公|外婆|姥姥|姥爷|叔叔?|阿姨|姨妈|舅舅|舅妈|姑姑|姑妈|婶婶|伯伯|公公|婆婆|老公|老婆|丈夫|妻子|儿子|女儿|老板|老师|班主任|辅导员|房东|同事|同学|室友|舍友|邻居|朋友|闺蜜|快递(?:员|小哥)?|外卖(?:员|小哥)?|医生|护士|司机|经理|助理|秘书|管家|保安|警察|客服|店长|店员|前台|陌生人|路人)$/;   // 哪个故事里都有的称呼：不能当成同一个人
+  function pplCardNow() {
+    var d = null, L = []; try { d = typeof getCharData === 'function' ? getCharData('current') : null; } catch (e) {}
+    try { L.push(cardName()); } catch (e) {}
+    if (d) { var x = d.data && typeof d.data === 'object' ? d.data : {}; L.push(d.name, d.description, d.personality, d.scenario, d.first_mes, d.mes_example, x.description, x.first_mes); L = L.concat(Array.isArray(x.alternate_greetings) ? x.alternate_greetings : [], Array.isArray(d.alternate_greetings) ? d.alternate_greetings : []); }
+    return L.filter(Boolean).join('\n');
+  }
+  async function pplLoad() {
+    var k = cardKey(), t = ''; try { t = (await wbEntries()).map(function (e) { return String((e && e.name) || '') + '\n' + String((e && e.content) || ''); }).join('\n'); } catch (e) {}
+    if (k === cardKey()) _ppl = { k: k, text: (pplCardNow() + '\n' + t).toLowerCase() };
+  }
+  function pplCard() { return _ppl.k && _ppl.k === cardKey() ? _ppl.text : pplCardNow().toLowerCase(); }
+  function pplStory() { try { return (getChatMessages('0-{{lastMessageId}}') || []).map(function (m) { return String((m && m.message) || ''); }).join('\n').toLowerCase(); } catch (e) { return ''; } }
+  function pplIn(c, txt) {
+    return [c.name].concat(c.aliases || []).some(function (n) {
+      n = String(n || '').replace(/[（(][^（()）]*[）)]/g, '').trim().toLowerCase(); if (n.length < 2 || PPL_WORD.test(n)) return false;
+      return /^[a-z0-9 .'’\-]+$/.test(n) ? new RegExp('(?:^|[^a-z0-9])' + reEsc(n) + '(?:$|[^a-z0-9])').test(txt) : txt.indexOf(n) !== -1;
+    });
+  }
+  function pplOf(p) {
+    var s = p && p.ppl, arr = function (x) { return Array.isArray(x) ? x : []; };
+    if (s && typeof s === 'object' && !Array.isArray(s)) return { in: arr(s.in), out: arr(s.out), ask: s.ask === 1 };
+    return { in: [], out: [], ask: !p || !Object.keys(p).length, old: !!p && Object.keys(p).length > 0 };
+  }
+  function pplAuthor() { var o = {}, b = cardBaseCfg(); (b.contacts || []).concat(b.groups || []).forEach(function (x) { o[x.id] = 1; }); return o; }
+  // 整本分成两边：{ on: 这个存档带着的人, off: 没带的人, groups, goff, au: 作者写的, st }
+  function pplSplit(a, p) {
+    var st = pplOf(p), all = a.contacts || [], r = { on: [], off: [], groups: [], goff: [], au: {}, st: st }, best = {}, rank = {}, gone = {}, txt = null;
+    if (!all.length) { r.groups = (a.groups || []).slice(); return r; }
+    r.au = pplAuthor();
+    all.forEach(function (c) {
+      var k = 0;
+      if (st.in.indexOf(c.id) !== -1) k = 3; else if (r.au[c.id]) k = 2; else if (st.out.indexOf(c.id) !== -1) k = 0; else if (st.old) k = c.pc ? 0 : 1;   // 同名时这个存档自己带着的排在前面
+      else if (st.ask) { if (txt === null) txt = pplCard() + '\n' + pplStory(); k = pplIn(c, txt) ? 1 : 0; }
+      rank[c.id] = k; if (k && !(best[c.name] && rank[best[c.name]] >= k)) best[c.name] = c.id;      // 两个存档里各有一个同名的：一个存档里只带一个
+    });
+    all.forEach(function (c) { if (rank[c.id] && best[c.name] === c.id) r.on.push(c); else { r.off.push(c); gone[c.id] = 1; } });
+    (a.groups || []).forEach(function (g) { (r.au[g.id] || !g.members.some(function (id) { return gone[id]; }) ? r.groups : r.goff).push(g); });
+    return r;
+  }
+  // 手机第一次往这个聊天里写东西时记一笔：里面本来就有东西＝更新前的老聊天，现在带着的全记下；空的＝新存档，等第一次打开时问
+  function pplMark(p) {
+    if (p.ppl && typeof p.ppl === 'object') return;
+    try { p.ppl = Object.keys(p).length ? { in: pplSplit(authorCfg(), p).on.map(function (c) { return c.id; }), out: [] } : { in: [], out: [], ask: 1 }; } catch (e) {}
+  }
+  function pplAdd(ids) {
+    return !ids.length ? Promise.resolve() : updatePhone(function (p) {
+      var s = p.ppl && typeof p.ppl === 'object' ? p.ppl : (p.ppl = { in: [], out: [], ask: 1 });
+      s.in = (Array.isArray(s.in) ? s.in : []).filter(function (x) { return ids.indexOf(x) === -1; }).concat(ids); s.out = (Array.isArray(s.out) ? s.out : []).filter(function (x) { return ids.indexOf(x) === -1; });
+    });
+  }
+  // 没带进来的人里叫这个名字、而且是卡里本来就有的那一位（A 里存过、配好了头像）：正文里来消息、又存了一次同名的，就把 TA 带进来，不另建一个
+  function pplHid(name) {
+    var s = pplSplit(authorCfg(), phoneData()), c = s.off.length ? findByName(s.off, name) : null;
+    return c && !findByName(CONTACTS, name) && s.st.out.indexOf(c.id) === -1 && pplIn(c, pplCard()) ? c : null;
+  }
+  // 存通讯录 / 群：各处给的都是「这个存档看得见的那些」，没带进来的放回原来的位置，不会被存没。返回要记成「带着」的 id
+  function pplKeep(patch) {
+    var a = authorCfg(), on = {}, go = [], cut = {}, weave = function (all, L, seen) {
+      var has = {}, rest = L.slice(), out = []; L.forEach(function (x) { has[x.id] = 1; });
+      all.forEach(function (x) { if (seen[x.id] || has[x.id]) { if (rest.length) out.push(rest.shift()); } else out.push(x); });
+      return out.concat(rest);
+    };
+    if (Array.isArray(patch.contacts)) {
+      var pool = {}, has = {}; (a.contacts || []).forEach(function (c) { pool[c.id] = 1; }); CONTACTS.forEach(function (c) { on[c.id] = 1; });
+      var L = patch.contacts.map(function (c) { has[c.id] = 1; if (!on[c.id]) go.push(c.id); return pool[c.id] ? c : Object.assign({}, c, { pc: 1 }); });
+      CONTACTS.forEach(function (c) { if (!has[c.id]) cut[c.id] = 1; });
+      patch.contacts = weave(a.contacts || [], L, on);
+    }
+    if (Array.isArray(patch.groups) || Object.keys(cut).length) {
+      var gon = {}; GROUPS.forEach(function (g) { gon[g.id] = 1; });
+      patch.groups = weave(a.groups || [], patch.groups || GROUPS, gon).map(function (g) { return g.members.some(function (m) { return cut[m]; }) ? Object.assign({}, g, { members: g.members.filter(function (m) { return !cut[m]; }) }) : g; });
+    }
+    return go;
+  }
   // 玩家改了几项：盖在现在这套上，只留和下层不一样的那几项，自动存
-  function savePlayerCfg(patch) {
+  //   通讯录和群：各处交来的是这个存档看得见的那些，没带进来的由 pplKeep 放回去；whole＝交来的就是整本（导入），照单全收
+  function savePlayerCfg(patch, whole) {
+    var go = []; if (!whole && patch && (patch.contacts || patch.groups)) { patch = Object.assign({}, patch); go = pplKeep(patch); }
     var base = baseCfg(), want = Object.assign({}, base, playerOverrides(), pickCfg(patch, false));
     var ov = ovAgainst(base, want);
     _author = null;
-    return writePlayerEntry(function (e) { e.ov = ov; }).then(afterCfgChange);
+    return writePlayerEntry(function (e) { e.ov = ov; }).then(function () { return pplAdd(go); }).then(afterCfgChange);
   }
   // 恢复成作者的设置：去掉玩家在这张卡上的改动；存着我的默认外观的话，这张卡也不再用它（真的是作者配的样子）
   function restoreAuthorCfg() { var ml = !!myLook(); return writePlayerEntry(function (e) { delete e.ov; if (ml) e.mine = false; }).then(afterCfgChange); }
@@ -3644,6 +3732,7 @@
     var a = cardViewCfg(), out = { v: 1 };
     var n = cleanName(name); if (n) out.name = n;
     CFG_FIELDS.forEach(function (k) { out[k] = jclone(a[k]); });
+    var ps = pplSplit(a, phoneData()); out.contacts = jclone(ps.on); out.groups = jclone(ps.groups); out.contacts.forEach(function (c) { delete c.pc; });   // 别的存档里的人不写进卡里（1.44.0）
     if (!out.faceLock || !Object.keys(out.faceLock).length) delete out.faceLock;
     if (out.tts && typeof ttsBake === 'function') out.tts = ttsBake(out.tts);   // 每个人的声音配的是音色库里的（lib:…，§4v 12-08）：写成真的音色 ID，别人导入没有这个库也能出声
     out.order = deskLayout();         // 桌面排列：写的是现在看到的样子（玩家没排过的话就是这张卡的默认）
@@ -3652,8 +3741,9 @@
   function writeCardCfg(name, prepared) {
     var snap = prepared ? jclone(prepared) : cardSnapshot(name);
     if (prepared) { var nn = cleanName(name); if (nn) snap.name = nn; else delete snap.name; }
+    var hs = pplSplit(authorCfg(), phoneData());
     return cfgWrite(function () { return updateVariablesWith(function (v) { v[CARD_KEY] = snap; return v; }, { type: 'character' }); })
-      .then(function () { var ml = !!myLook(); return writePlayerEntry(function (e) { delete e.ov; if (ml) e.mine = false; }); })
+      .then(function () { var ml = !!myLook(); return writePlayerEntry(function (e) { delete e.ov; if (hs.off.length || hs.goff.length) { e.ov = { contacts: jclone(snap.contacts || []).concat(hs.off) }; if (hs.goff.length) e.ov.groups = jclone(snap.groups || []).concat(hs.goff); } if (ml) e.mine = false; }); })
       .then(afterCfgChange).then(function () { return snap; });
   }
   function clearCardCfg() {
@@ -3663,7 +3753,7 @@
   function phoneOff() { return authorCfg().off === true; }
   function phoneName() { return authorCfg().name || DEFAULT_NAME; }
   function fillArr(arr, src) { arr.length = 0; (src || []).forEach(function (x) { arr.push(x); }); }
-  function applyPeople() { var a = authorCfg(); fillArr(CONTACTS, a.contacts); fillArr(EXTRAS, a.extras); fillArr(GROUPS, a.groups); }
+  function applyPeople() { var a = authorCfg(), s = pplSplit(a, phoneData()); fillArr(CONTACTS, s.on); fillArr(EXTRAS, a.extras); fillArr(GROUPS, s.groups); }   // 只装这个存档带着的（1.44.0）
   function afterCfgChange() {
     _author = null; applyPeople();
     try { applySkin(); applyOff(); refreshSyncRule(); refreshInjection(); } catch (e) { console.log('[狸猫机] 设置生效时出错', e); }
@@ -5261,7 +5351,7 @@
     var rs = $('au-restore');
     rs.addEventListener('click', function () {
       var mlOn = myLookOn();   // 套着我的默认外观：这张卡也不再用它（12-08）
-      if (!phoneConfirm('恢复成作者配好的样子？\n你在这张卡上改过的手机设置（包括通讯录和群）会去掉' + (mlOn ? '，这张卡也不再用你的默认外观' : '') + '。聊天记录不受影响。')) return;
+      if (!phoneConfirm('恢复成作者配好的样子？\n你在这张卡上改过的手机设置（包括每个存档的通讯录和群）会去掉' + (mlOn ? '，这张卡也不再用你的默认外观' : '') + '。聊天记录不受影响。')) return;
       restoreAuthorCfg().then(function () { if (mlOn) floorReskin(); _setFlash = { id: 'au-saved', text: '已恢复成作者的设置' + (mlOn ? '（这张卡不再用你的默认外观）' : ''), cls: 'ok' }; showScreen('settings'); });
     });
 
@@ -5322,7 +5412,7 @@
         var np = (got.contacts || []).length + (got.extras || []).length, ng = (got.groups || []).length;
         if ((np || ng) && !phoneConfirm('里面还有 ' + np + ' 个人、' + ng + ' 个群。\n点「确定」：这张卡的通讯录和群换成里面的。\n点「取消」：只要外观和 app，这张卡的人和群不动。')) np = ng = 0;
         if (!np && !ng) { delete got.contacts; delete got.extras; delete got.groups; }
-        savePlayerCfg(got).then(function () {
+        savePlayerCfg(got, true).then(function () { return got.contacts ? pplAdd(got.contacts.map(function (c) { return c.id; })).then(afterCfgChange) : null; }).then(function () {
           _setFlash = { id: 'au-note', text: '导入好了（存成你在这张卡上的设置）。' + (nm ? '名字「' + nm + '」填进了「手机叫什么」，点「写进卡里」才会存进卡。' : ''), cls: 'ok', name: nm };
           showScreen('settings');
         });
@@ -5641,7 +5731,7 @@
   function peopleBack() { showScreen(_peopleFrom === 'settings' ? 'settings' : (_peopleFrom === 'people' ? 'people' : 'home')); }
   function isTempContact(id) { return dynContacts().some(function (c) { return c.id === id; }); }
   function idTaken(x) {
-    return CONTACTS.concat(EXTRAS, dynContacts()).some(function (c) { return c.id === x; });
+    return CONTACTS.concat(EXTRAS, dynContacts(), authorCfg().contacts || []).some(function (c) { return c.id === x; });   // 整本里没带进来的也算（1.44.0）
   }
   function findByName(list, n) {
     n = String(n || '').trim(); if (!n) return null;
@@ -5691,8 +5781,10 @@
     var t = null; dynContacts().forEach(function (c) { if (c.id === id) t = c; });
     if (!t) return Promise.resolve();
     if (findByName(CONTACTS, t.name)) return t.from || t.grp ? Promise.reject(new Error('通讯录里已经有叫「' + t.name + '」的人了')) : dynHeal();
+    var hd = t.from || t.grp ? null : pplHid(t.name); if (hd) return savePlayerCfg({ contacts: CONTACTS.concat([hd]) });   // 卡里的这个人在别的存档里存过：带进来，两份由 dynHeal 并成一份（1.44.0）
+    var nid = (authorCfg().contacts || []).some(function (c) { return c.id === t.id; }) ? slugId('c_', t.name, idTaken) : t.id;   // 别的存档里有个同编号的（A 的妈妈、B 的妈妈）：另给一个编号，记录跟着换
     var av = t.avatar || (avdWants(t) ? avdFor(t.name, avdHintOf(t)) : '');   // 用着默认头像的：存进通讯录时那张头像跟着走（还没载好就照旧是字）
-    return savePlayerCfg({ contacts: CONTACTS.concat([{ id: t.id, name: t.name, aliases: t.aliases, relation: t.relation, voice: t.voice, theme: t.theme, avatar: av, memo: t.memo, lang: t.lang, trs: t.trs, npc: npcOfTemp(t) }]) });   // memo：资料页关了桌面备忘录的，存进通讯录也照旧关着
+    return (nid === t.id ? Promise.resolve() : updatePhone(function (p) { dynMerge(p, t.id, nid); if (currentChatId === t.id) currentChatId = nid; })).then(function () { return savePlayerCfg({ contacts: CONTACTS.concat([{ id: nid, name: t.name, aliases: t.aliases, relation: t.relation, voice: t.voice, theme: t.theme, avatar: av, memo: t.memo, lang: t.lang, trs: t.trs, npc: npcOfTemp(t) }]) }); });   // memo：资料页关了桌面备忘录的，存进通讯录也照旧关着
   }
   function navHtml(title, sub) {
     return '<div class="tk-nav"><div class="tk-back" id="' + NS + '-back">‹</div><h2>' + esc(title) + '</h2>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</div>';
@@ -5703,10 +5795,11 @@
   function renderPeople() {
     var tab = _peopleFrom !== 'settings', cur = tab ? meCur() : '';
     if (cur) { renderAltPeople(cur); return; }
-    var dyn = dynContacts();
+    var dyn = dynContacts(), ps = pplSplit(authorCfg(), phoneData()), pick = ps.on.concat(ps.off).some(function (c) { return !ps.au[c.id]; });
     var h = navHtml('通讯录', CONTACTS.length + ' 人 · ' + GROUPS.length + ' 群') + '<div class="tk-list">' +
       '<div class="tk-card"><p>这张卡的手机里有哪些人、哪些群。改了只存在你这边' + (hasAuthorLayer() ? '（作者配的那套在「设置 → 恢复成作者的设置」能找回来）' : '') + '。</p>' +
       '<div class="tk-btns"><button class="tk-btn pri" id="' + NS + '-fp-go">从这张卡里找人</button><button class="tk-btn" id="' + NS + '-add-one">加个联系人</button></div></div>' +
+      (pick ? '<div class="tk-item" id="' + NS + '-ppl-go"><div class="tk-av pp-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8.2" r="3.4"/><path d="M2.8 19.4c.5-3.6 2.9-5.6 6.2-5.6 1.6 0 3 .5 4 1.3"/><path d="M14.6 17.6l2.3 2.3 4.4-4.9"/></svg></div><div><div class="tk-nm">这个存档里有谁</div><div class="tk-pv">' + (ps.off.length ? '还有 ' + ps.off.length + ' 个人在别的存档里，没带进来' : '存过的人都在这个存档里') + '</div></div><div class="tk-tm">改 ›</div></div>' : '') +
       '<div class="tk-sec">联系人</div>';
     if (!CONTACTS.length) h += '<div class="tk-card"><p>还没有人。</p></div>';
     CONTACTS.forEach(function (c) {
@@ -5721,7 +5814,7 @@
     });
     h += '<div class="tk-btns"><button class="tk-btn" id="' + NS + '-add-grp"' + (CONTACTS.length + EXTRAS.length ? '' : ' disabled title="先加几个人"') + '>建一个群</button></div>';
     if (dyn.length) {
-      h += '<div class="tk-sec">剧情里临时加的人</div><div class="tk-card"><p>只在这个聊天里。存进通讯录以后，这张卡的每个聊天里都有 TA，聊天记录接着用。</p></div>';
+      h += '<div class="tk-sec">剧情里临时加的人</div><div class="tk-card"><p>只在这个存档里。存进通讯录以后能改名字、换头像，聊天记录接着用；开新存档时会问你要不要带上。</p></div>';
       dyn.forEach(function (c) {
         h += '<div class="tk-item tk-temp">' + avBox(c) + '<div><div class="tk-nm">' + esc(c.name) + '</div><div class="tk-pv">' + esc(c.relation || c.voice || '剧情里来过消息') + '</div></div>' +
           '<button class="tk-btn tk-keep" data-keep="' + esc(c.id) + '">存进通讯录</button></div>';
@@ -5731,6 +5824,7 @@
     if (tab) homeTabs('people');
     $('back').addEventListener('click', function () { showScreen(_peopleFrom === 'settings' ? 'settings' : 'home'); });
     $('fp-go').addEventListener('click', function () { startFindPeople('people'); });
+    var pg = $('ppl-go'); if (pg) pg.addEventListener('click', function () { pplSheet(false); });
     $('add-one').addEventListener('click', function () { _peopleBackTo = 'people'; showScreen('person', ''); });
     var ag = $('add-grp'); if (ag) ag.addEventListener('click', function () { if (!ag.disabled) { _peopleBackTo = 'people'; showScreen('groupedit', ''); } });
     body().querySelectorAll('[data-fr]').forEach(function (el) { el.addEventListener('click', function (e) { e.stopPropagation(); showScreen('chat', el.dataset.fr); }); });
@@ -5756,6 +5850,73 @@
     body().querySelectorAll('[data-alt]').forEach(function (el) { el.addEventListener('click', function () { var a = altOf(el.dataset.alt); if (a.st) showScreen('chat', a.aid); else showScreen('altnew', a.cid); }); });
   }
   registerScreen('people', renderPeople);
+  // ─── 新存档带谁进来（1.44.0）：第一次打开手机时问一次；以后在通讯录「这个存档里有谁」里改（同一张勾选单）───
+  //   一排头像点一下勾 / 去掉；卡里本来就有的先勾好。作者配好的人一直都在，不列。没有要选的（人都是卡里的、或者整本是空的）就不问，直接记下
+  function pplAsk() {
+    var g0 = _chGen; if (phoneOff() || !pplOf(phoneData()).ask || (VIEW.SillyTavern && chIdNow() == null)) return Promise.resolve();   // 没开着聊天：没有存档可问
+    return pplLoad().then(function () {
+      if (g0 !== _chGen || !isOpen() || !pplOf(phoneData()).ask) return;
+      applyPeople();
+      var s = pplSplit(authorCfg(), phoneData());
+      if (s.off.length) return pplSheet(true);
+      return pplSave(s.on.map(function (c) { return c.id; }), [], true);
+    });
+  }
+  // 还没选的时候进来了新的一楼 / 世界书读到了：谁算带着重新认一遍
+  function pplSoon() { if (!pplOf(phoneData()).ask || !(authorCfg().contacts || []).length) return; var g0 = _chGen; pplLoad().then(function () { if (g0 !== _chGen || !_live || !pplOf(phoneData()).ask) return; applyPeople(); refreshSyncRule(); }); }
+  function pplSave(on, off, quiet) {
+    var gone = off.filter(function (id) { return CONTACTS.some(function (c) { return c.id === id; }); });
+    return updatePhone(function (p) { p.ppl = { in: on, out: off }; }).then(function () { return gone.reduce(function (q, id) { return q.then(function () { return chatHush(id); }); }, Promise.resolve()); })
+      .then(function () { if (quiet) { applyPeople(); return; } afterCfgChange(); if (isOpen()) showScreen(currentScreen, currentChatId); });
+  }
+  function pplClose() { var o = DOC.getElementById(NS + '-ppl'); if (o && o.parentNode) o.parentNode.removeChild(o); }
+  function pplSheet(ask) {
+    var sc = DOC.querySelector('#' + NS + '-panel .tk-screen'); if (!sc) return;
+    pplClose();
+    var s = pplSplit(authorCfg(), phoneData()), au = Object.keys(s.au).length, pick = {}, L = s.on.concat(s.off).filter(function (c) { return !s.au[c.id]; }); if (!L.length) return;
+    s.on.forEach(function (c) { pick[c.id] = 1; });
+    var box = DOC.createElement('div'); box.className = 'tk-xask tk-ppl'; box.id = NS + '-ppl';
+    box.innerHTML = '<div class="tk-xask-card" tabindex="-1" role="dialog" aria-modal="true" aria-label="' + (ask ? '新存档，带谁进来？' : '这个存档里有谁') + '">' +
+      '<div class="pp-top"><b>' + (ask ? '新存档，带谁进来？' : '这个存档里有谁') + '</b><button type="button" class="pp-all"></button></div>' +
+      '<p>' + (ask ? '这些是你在这张卡别的存档里存过的人。没勾的不会出现在这里，在原来的存档里照旧。' : '勾上的才会在这个存档里出现。没勾的不会删，在别的存档里照旧。' + (au ? '作者配好的人一直都在，这里不列。' : '')) + '</p>' +
+      '<div class="pp-g">' + L.map(function (c) { return '<button type="button" class="pp-c" data-c="' + esc(c.id) + '"><span class="pp-a">' + avBox(c) + '<i aria-hidden="true"></i></span><b>' + esc(showName(c)) + '</b><small>' + esc(c.relation || '') + '</small></button>'; }).join('') + '</div>' +
+      '<div class="tk-xask-b tk-rr-b">' + (ask ? '' : '<button type="button" class="tk-btn" data-k="no">算了</button>') + '<button type="button" class="tk-btn pri" data-k="yes"></button></div></div>';
+    var n = function () { return L.filter(function (c) { return pick[c.id]; }).length; };
+    var paint = function () {
+      box.querySelectorAll('.pp-c').forEach(function (b) { var on = !!pick[b.dataset.c]; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+      var k = n(); box.querySelector('.pp-all').textContent = k ? '全不选' : '全选'; box.querySelector('[data-k="yes"]').textContent = ask ? (k ? '带这 ' + k + ' 个人进来' : '一个都不带') : '存好';
+    };
+    var put = function (c) { pick[c.id] = 1; L.forEach(function (x) { if (x.id !== c.id && x.name === c.name) delete pick[x.id]; }); };   // 同名的（两个存档里各一个妈妈）：只能带一个
+    box.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      var t = ev.target, c = t && t.closest ? t.closest('.pp-c') : null, b = t && t.closest ? t.closest('[data-k]') : null;
+      if (c) { var id = c.dataset.c; if (pick[id]) delete pick[id]; else put(L.filter(function (x) { return x.id === id; })[0]); paint(); return; }
+      if (t.closest && t.closest('.pp-all')) { if (n()) pick = {}; else L.slice().reverse().forEach(put); paint(); return; }
+      if (!ask && (t === box || (b && b.getAttribute('data-k') === 'no'))) { pplClose(); return; }
+      if (!b || b.getAttribute('data-k') !== 'yes') return;
+      if (generating) { phoneToast('info', '等这一条回完再存', phoneName()); return; }
+      b.disabled = true;
+      var on = s.on.concat(s.off).filter(function (x) { return s.au[x.id] || pick[x.id]; }).map(function (x) { return x.id; }), off = L.filter(function (x) { return !pick[x.id]; }).map(function (x) { return x.id; });
+      pplSave(on, off).then(pplClose, function (e) { b.disabled = false; console.log('[狸猫机] 带谁进来没存上', e); });
+    });
+    if (!ask) box.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') { ev.stopPropagation(); pplClose(); } });
+    sc.appendChild(box); paint();
+    try { box.querySelector('.tk-xask-card').focus({ preventScroll: true }); } catch (e) {}
+  }
+  APP_CSS.push(
+    P + ' .tk-av.pp-ic{display:flex;align-items:center;justify-content:center;background:var(--sky-soft);color:var(--sky)}', P + ' .pp-ic svg{width:24px;height:24px}',
+    P + ' .tk-ppl{inset:-1px;z-index:93}', P + ' .tk-ppl .tk-xask-card{max-height:calc(100% - 56px);outline:none;gap:9px}',
+    P + ' .pp-top{display:flex;align-items:center;gap:10px;flex:none}', P + ' .pp-top b{flex:1;min-width:0;font-size:15.5px;line-height:1.4;color:var(--ink)}',
+    P + ' .pp-all{flex:none;padding:6px 2px 6px 10px;border:0;background:none;color:#3a72b8;font:inherit;font-size:12.5px;cursor:pointer}', P + ' .pp-all:focus{outline:none}', P + ' .pp-all:focus-visible{outline:2px solid var(--sky);outline-offset:1px;border-radius:6px}',
+    P + ' .pp-g{flex:0 1 auto;min-height:0;overflow-y:auto;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px 6px;padding:6px 0 8px;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}',
+    P + ' .pp-c{display:flex;flex-direction:column;align-items:center;min-width:0;padding:4px 0;border:0;background:none;font:inherit;color:var(--ink);cursor:pointer;-webkit-tap-highlight-color:transparent;border-radius:12px}', P + ' .pp-c:focus{outline:none}', P + ' .pp-c:focus-visible{outline:2px solid var(--sky);outline-offset:-1px}',
+    P + ' .pp-a{position:relative;display:block;margin-bottom:6px;transition:transform .14s}', P + ' .pp-c:active .pp-a{transform:scale(.94)}',
+    P + ' .pp-a .tk-av{width:52px;height:52px;border-radius:16px;font-size:21px;transition:opacity .14s,filter .14s}', P + ' .pp-c:not(.on) .pp-a .tk-av{opacity:.45;filter:grayscale(.7);box-shadow:inset 0 0 0 1px rgba(0,0,0,.22)}',
+    P + ' .pp-a i{position:absolute;right:-5px;bottom:-4px;width:20px;height:20px;border-radius:50%;box-sizing:border-box;background:#fffdfa;box-shadow:0 0 0 2px #fffaf7,inset 0 0 0 1.5px #8f8376}',
+    P + ' .pp-c.on .pp-a i{background:var(--leaf);box-shadow:0 0 0 2px #fffaf7}', P + ' .pp-c.on .pp-a i::after{content:"";position:absolute;left:7px;top:4px;width:4px;height:8px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(42deg)}',
+    P + ' .pp-c b,' + P + ' .pp-c small{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}', P + ' .pp-c b{font-size:12px;font-weight:600;line-height:1.4}', P + ' .pp-c small{font-size:11px;line-height:1.35;color:var(--ink2);min-height:14px}', P + ' .pp-c:not(.on) b{color:var(--ink2);font-weight:500}',
+    P + '.tk-night .pp-a i{background:#3a332c;box-shadow:0 0 0 2px var(--nt-pop,#2c2620),inset 0 0 0 1.5px #a99c8d}', P + '.tk-night .pp-c.on .pp-a i{background:#7fae48;box-shadow:0 0 0 2px var(--nt-pop,#2c2620)}', P + '.tk-night .pp-all{color:#9cc0ee}'
+  );
   var _peopleBackTo = 'people';         // 编辑页「‹」回哪：通讯录管理页 / 聊天列表
   function editBack() { if (_peopleBackTo === 'home') showScreen('home'); else showScreen('people'); }
 
@@ -5832,7 +5993,7 @@
       if (r.mode === 'url' && !cleanAvatar(r.avatar)) { note('头像链接用不了：要 http(s):// 开头的图片地址，或者 /characters/ 这样的酒馆路径', 'bad'); return; }
       if (r.mode === 'file' && !r.avatar) { note('先从相册选一张图', 'bad'); return; }
       var obj = { id: id || slugId('c_', r.name, idTaken), name: r.name, aliases: keepOldName(id ? findContact(id) : null, r.name, r.aliases), relation: r.relation, voice: r.voice, theme: r.theme, avatar: r.avatar, avd: r.avd };
-      var was = id ? findContact(id) : null; if (was) ['remark', 'acct', 'real', 'npc', 'lang', 'trs', 'nf'].forEach(function (k) { if (was[k]) obj[k] = was[k]; }); if (was && was.memo === 0) obj.memo = 0; if (nfFieldOn()) obj.nf = 1; else delete obj.nf;   // 📝 资料页里关了的桌面备忘录：这里改别的不动它
+      var was = id ? findContact(id) : null; if (was) ['remark', 'acct', 'real', 'npc', 'lang', 'trs', 'nf', 'pc'].forEach(function (k) { if (was[k]) obj[k] = was[k]; }); if (was && was.memo === 0) obj.memo = 0; if (nfFieldOn()) obj.nf = 1; else delete obj.nf;   // 📝 资料页里关了的桌面备忘录：这里改别的不动它
       var btn = $('pe-save'); btn.disabled = true; btn.textContent = '正在存…';
       (r.mode === 'file' && picked ? (btn.textContent = '正在存图…', storeImg(picked, 'avatar', obj.id)) : Promise.resolve(r.avatar)).then(function (av) {
         obj.avatar = av;
@@ -5843,7 +6004,7 @@
     });
     var del = $('pe-del');
     if (del) del.addEventListener('click', function () {
-      if (!phoneConfirm('删掉「' + c.name + '」？\n和 TA 的聊天记录会留在聊天里，不会删；删的只是通讯录里这一条（群里也会去掉 TA）。')) return;
+      if (!phoneConfirm('删掉「' + c.name + '」？\n和 TA 的聊天记录会留在聊天里，不会删；删的只是通讯录里这一条（群里也会去掉 TA）。' + (pplAuthor()[id] ? '' : '\n别的存档的通讯录里也会没有。只想在这个存档里不见，去通讯录点「这个存档里有谁」。'))) return;
       var groups = GROUPS.map(function (g) { return g.members.indexOf(id) === -1 ? g : Object.assign({}, g, { members: g.members.filter(function (m) { return m !== id; }) }); });
       savePlayerCfg({ contacts: CONTACTS.filter(function (x) { return x.id !== id; }), groups: groups }).then(function () { return chatHush(id); }).then(function () { phoneToast('info', '删掉了「' + c.name + '」，聊天记录还在', phoneName()); editBack(); },
         function (e) { note('没删掉：' + ((e && e.message) || e), 'bad'); });
@@ -6197,7 +6358,7 @@
     } else if (temp) {
       // 正文 AI 写的一句「TA 是谁」（规矩里的 who / [新联系人|…]，§8b）：和小卡页里「通讯录里写的速记」一个样子；存进通讯录时跟着走（说话方式那一栏），之后在通讯录里改
       if (c.voice) h += '<div class="tk-card tk-pf-sec"><div class="tk-pf-h"><h3>TA 是谁</h3><small>正文里写的</small></div><p class="tk-hint tk-pf-who">' + esc(c.voice) + '</p></div>';
-      h += '<div class="tk-card tk-pf-sec"><p>TA 是剧情里给你发消息时临时加的，只在这个聊天里。存进通讯录以后，这张卡的每个聊天里都有 TA，聊天记录接着用，也能改名字、换头像。</p>' +
+      h += '<div class="tk-card tk-pf-sec"><p>剧情里给你发消息时临时加的，只在这个存档里。存进通讯录以后能改名字、换头像，聊天记录接着用；开新存档时会问你要不要带上。</p>' +
         '<div class="tk-btns"><button class="tk-btn pri" id="' + NS + '-pf-keep">存进通讯录</button></div><div class="tk-note" id="' + NS + '-pf-keepnote"></div></div>';
     } else {
       h += '<div class="tk-card tk-pf-sec"><p>TA 是卡里写好的群成员，不在通讯录里，这里只能看。</p></div>';
@@ -6301,7 +6462,7 @@
         function (e) { btn.disabled = false; btn.textContent = '保存'; note('没存上：' + ((e && e.message) || e), 'bad'); });
     });
     $('pe-del').addEventListener('click', function () {
-      if (!phoneConfirm('删掉「' + c.name + '」？\n和 TA 的聊天记录会留在聊天里，不会删；删的只是通讯录里这一条（群里也会去掉 TA）。')) return;
+      if (!phoneConfirm('删掉「' + c.name + '」？\n和 TA 的聊天记录会留在聊天里，不会删；删的只是通讯录里这一条（群里也会去掉 TA）。' + (pplAuthor()[id] ? '' : '\n别的存档的通讯录里也会没有。只想在这个存档里不见，去通讯录点「这个存档里有谁」。'))) return;
       var groups = GROUPS.map(function (g) { return g.members.indexOf(id) === -1 ? g : Object.assign({}, g, { members: g.members.filter(function (m) { return m !== id; }) }); });
       savePlayerCfg({ contacts: CONTACTS.filter(function (x) { return x.id !== id; }), groups: groups }).then(function () { return chatHush(id); }).then(function () { phoneToast('info', '删掉了「' + c.name + '」，聊天记录还在', phoneName()); _pfBack = null; showScreen('home'); },
         function (e) { note('没删掉：' + ((e && e.message) || e), 'bad'); });
@@ -6988,6 +7149,7 @@
     var addedP = 0, addedG = 0, skipped = [];
     res.people.forEach(function (p, i) {
       if (!res.pick['p' + i] || p.had || findByName(contacts, p.name)) return;
+      var hd = pplHid(p.name); if (hd) { contacts.push(hd); addedP++; return; }   // 卡里的这个人在别的存档里存过：直接带进来（1.44.0）
       contacts.push({ id: slugId('c_', p.name, taken), name: p.name, relation: p.relation, voice: p.voice, theme: themeFor(p.name), avatar: p.main ? 'cover' : '' });
       addedP++;
     });
@@ -7907,7 +8069,7 @@
     ['为什么第一次给 TA 发消息慢一点？', ['第一次和一个人聊，手机先用酒馆现在接的 AI 把卡里关于 TA 的设定读一遍，记成这个聊天里的「人物小卡」，然后才回，所以多消耗 1 次回复。', '之后就不用再读了；剧情走到新阶段时，下次给 TA 发消息会顺便重读。']],
     ['手机上的时间为什么和剧情对不上？', ['手机的钟跟着剧情走：先看最后一楼正文里写的时间（没写就往前找，最多 12 楼），再看剧情数值里叫「时间 / 日期」的那几项，都没有才用你电脑上的时间。', '卡没在正文里写时间、剧情数值里也没有时间，手机就显示现实时间。']],
     ['AI 不肯写怎么办？', ['AI 不肯写时，手机会用你的预设再问一次；还是不肯，就弹出 AI 的原话，点「把这个报给作者」或者「复制」发给作者，能帮我们修。最近 10 条在 设置 → 关于 →「AI 拒绝记录」。', '也可以换个 AI，或者在设置里给手机填一套专用 API。']],
-    ['换了开场白 / 新开聊天，联系人还在吗？', ['在。通讯录、群、手机的样子是整张卡的；聊天记录、钱包、人物小卡跟着每一个聊天，各是各的。']],
+    ['换了开场白 / 新开聊天，联系人还在吗？', ['开新存档以后第一次打开手机，会问你带谁进来。以后想改，去 通讯录 →「这个存档里有谁」。没带进来的人不会删，在原来的存档里照旧。', '头像、备注、手机的样子是整张卡共用的；聊天记录、钱包、人物小卡跟着每一个存档，各是各的。']],
     ['我是作者，想给自己的卡配手机', ['先把狸猫机放进你这张卡的角色脚本（导入在线版，再打开开关），然后照设置最上面的「作者向导」一步一步配，写进卡里，导出卡。玩家导入就有手机，什么都不用另外装。'], 'wiz'],
     ['手机会把我的东西传出去吗？', ['不会自己传。手机找 AI 走的是你自己的酒馆连接（或者你填的手机专用 API）；你在 设置 →「语音」里填了语音服务的话，点语音条、打电话时要念的那句话会发给你填的那一家；聊天记录、设置、人物小卡都存在你的酒馆和浏览器里。',
       '唯一会往外发的是 设置 →「给作者报错」里的「直接发给作者」：只发你在那一页写的字和你勾上的几项，只给作者看；你不点就什么都不发。不想发也可以点「复制报错内容」，自己贴到发布帖里。']],
@@ -33245,7 +33407,7 @@
   //   导入：盖掉这个聊天的手机记录，盖之前把现在的先下载一份。人按名字对：新卡里有同名的就挂到 TA 身上（编号不一样的换过来），
   //     新卡里没有的加回你的通讯录。设置里通讯录以外的几项（外观、app 开关……）照旧带上
   var MOVE_APP = 'tanuki-phone', MOVE_V = 1, MOVE_MAX = 40 * 1024 * 1024;
-  function movePeople() { var a = authorCfg(); return { contacts: jclone(a.contacts || []), extras: jclone(a.extras || []), groups: jclone(a.groups || []) }; }
+  function movePeople(all) { var a = authorCfg(), s = all ? { on: a.contacts || [], groups: a.groups || [] } : pplSplit(a, phoneData()); return { contacts: jclone(s.on), extras: jclone(a.extras || []), groups: jclone(s.groups) }; }   // 导出只带这个存档里的人；all＝整本（1.44.0）
   function moveSnapshot() {
     var ov = jclone(playerOverrides()); delete ov.contacts; delete ov.extras; delete ov.groups;
     var fm = null; try { var all = typeof fdMeAll === 'function' ? fdMeAll() : null, mine = all && all[cardKey()]; if (mine && typeof mine === 'object') fm = jclone(mine); } catch (e) {}
@@ -33288,16 +33450,19 @@
   }
   // 文件里的人对上这张卡现在的人：{ map: 旧编号→新编号, add: { contacts, extras, groups }（新卡里没有、要加回通讯录的） }
   function movePlan(people) {
-    var cur = movePeople(), map = {}, add = { contacts: [], extras: [], groups: [] }, ids = {};
+    var cur = movePeople(true), see = {}, map = {}, add = { contacts: [], extras: [], groups: [] }, ids = {};
     cur.contacts.concat(cur.extras, cur.groups).forEach(function (x) { if (x && x.id) ids[x.id] = 1; });
-    var find = function (list, n) { for (var i = 0; i < list.length; i++) if (list[i] && list[i].name === n) return list[i]; return null; };
+    CONTACTS.concat(EXTRAS, GROUPS).forEach(function (x) { see[x.id] = 1; });
+    // 同名的先认这个存档里的；没带进来的，编号一样、或者名字不是「妈妈」这种哪都有的，才算同一个
+    var find = function (list, n, id) { var L = list.filter(function (x) { return x && x.name === n; }); return L.filter(function (x) { return see[x.id]; })[0] || L.filter(function (x) { return x.id === id || !PPL_WORD.test(n); })[0] || null; };
     var take = function (kind, pre, pool) {
       (Array.isArray(people && people[kind]) ? people[kind] : []).forEach(function (p) {
         if (!p || typeof p !== 'object' || !p.id || !p.name) return;
-        var hit = find(pool, p.name);
+        var hit = find(pool, p.name, p.id);
         if (hit) { if (hit.id !== p.id) map[p.id] = hit.id; return; }
         var np = jclone(p);
         if (ids[np.id]) { np.id = slugId(pre, np.name, function (x) { return !!ids[x]; }); map[p.id] = np.id; }
+        if (kind === 'contacts') np.pc = 1;
         ids[np.id] = 1; add[kind].push(np);
       });
     };
@@ -33338,7 +33503,7 @@
     if (!phoneConfirm('导入' + from + '手机记录？\n里面有 ' + n.chats + ' 个聊天、' + n.msgs + ' 条消息。\n这个聊天里现在的手机记录会被换掉' + (had.msgs ? '（现在有 ' + had.msgs + ' 条，导入前先帮你下载一份备份）' : '') + '。')) return { cancel: true };
     if (had.msgs) { try { moveDownload(moveSnapshot(), '导入前备份'); } catch (e) { console.log('[狸猫机] 导入前备份没下载成', e); } }
     try { moveFloors(chat); } catch (e) { console.log('[狸猫机] 导入：楼号没对上', e); }
-    await updatePhone(function (p) { Object.keys(p).forEach(function (k) { delete p[k]; }); Object.assign(p, chat); altMigrate(p); });
+    await updatePhone(function (p) { Object.keys(p).forEach(function (k) { delete p[k]; }); Object.assign(p, chat); altMigrate(p); p.ppl = { in: ((obj.people && Array.isArray(obj.people.contacts)) ? obj.people.contacts : []).map(function (c) { return c && c.id ? plan.map[c.id] || c.id : ''; }).filter(Boolean), out: [] }; });   // 文件里的人都带着（1.44.0）
     // 和「清空本聊天的手机记录」一样，把挂着的东西收回来（换成导入的那份以后各自再按记录挂）
     _walPend = [];
     try { watchCancelAdopt(); } catch (e) {}
@@ -33352,7 +33517,7 @@
     if (plan.add.contacts.length) patch.contacts = plan.cur.contacts.concat(plan.add.contacts);
     if (plan.add.extras.length) patch.extras = plan.cur.extras.concat(plan.add.extras);
     if (plan.add.groups.length) patch.groups = plan.cur.groups.concat(plan.add.groups);
-    if (Object.keys(patch).length) await savePlayerCfg(patch);
+    if (Object.keys(patch).length) await savePlayerCfg(patch, true); else afterCfgChange();
     if (obj.feedme && typeof obj.feedme === 'object' && !Array.isArray(obj.feedme) && typeof fdMeAll === 'function') {
       try { var all = fdMeAll(); all[cardKey()] = moveRemap(obj.feedme, plan.map); fdMeWrite(all); FD_ME_MEMO = {}; } catch (e) { console.log('[狸猫机] 名片没搬过来', e); }
     }
@@ -36999,6 +37164,7 @@
       if (mid == null || mid < 0 || _syncLock[mid]) return;
       var got = getChatMessages(String(mid)), fm = got && got[0];
       if (!fm || (fm.message_id != null && Number(fm.message_id) !== mid) || fm.role !== 'assistant') return;
+      if (pplOf(phoneData()).ask) { var nc = CONTACTS.length; applyPeople(); if (CONTACTS.length !== nc) refreshSyncRule(); }   // 新存档还没选带谁：正文里写到的人算带着
       var txt = String(fm.message || ''), hasFence = txt.indexOf('```chat') >= 0;
       if (!/<phone_inbox\b/i.test(txt) && !inlMaybe(txt) && !/\[\s*\{\s*"from"\s*:/.test(txt) && !hasFence) { if (/<!-{2}\s*tk_alt\b/.test(txt)) await npcSync(mid, txt); return; }   // 写成 -{2}：这里要是原样写出注释的开头，离线版整份塞进 <\/script> 标签时页面关不上标签，手机装了没反应（1.34.0～1.36.0，sync_api_doc.py --check 会查）
       try { if (typeof builtin !== 'undefined' && builtin.duringGenerating && builtin.duringGenerating()) return; } catch (e) {}   // 还在流式：等 GENERATION_ENDED
@@ -37146,6 +37312,8 @@
     for (var i = 0; i < name.length; i++) hsh = (hsh * 31 + name.charCodeAt(i)) >>> 0;
     var id = 'x_' + (clean.length === name.length ? clean : clean + hsh.toString(36));   // 假名 / 韩文 / 带符号的名字：补一段哈希，免得撞 id
     var c = findContact(id); if (c) return c;
+    if (!extra || !(extra.from || extra.grp)) { var hd = pplHid(name); if (hd) { CONTACTS.push(hd); pplAdd([hd.id]).then(function () { applyPeople(); refreshSyncRule(); }); return hd; } }   // 卡里的这个人，在别的存档里存过：带进来（1.44.0）
+    if (idTaken(id)) { c = dynContacts().filter(function (x) { return x.name === name; })[0]; if (c) return c; id = slugId('x_', name, idTaken); }   // 别的存档里有个同编号的人（各有各的妈妈）：这边另给一个编号
     c = { id: id, name: name, avatar: '', theme: '#8a7d70', voice: '', relation: '', dyn: true };
     if (extra) Object.keys(extra).forEach(function (k) { if (extra[k] != null) c[k] = extra[k]; });
     updatePhone(function (p) { if (!p.x_contacts) p.x_contacts = []; if (!p.x_contacts.some(function (x) { return x.id === id; })) p.x_contacts.push(c); });
@@ -38811,6 +38979,7 @@
     _story.id = -1; _storyMemo = {}; _wbCache = null; _author = null; _fp = fpFresh();   // 歇着的时候设置 / 卡都可能变了：按现在的重来
     applyPeople(); currentScreen = homeScreen(); currentChatId = null; _spotFresh = true; rrClose();   // 打开即聊（12-12）：醒来后第一次打开回到上次在的聊天；重新回的对比小卡不留
     mount(); applySkin(); applyOff(); startFloorObserver(); refreshInjection(); refreshSyncRule();
+    pplSoon();                                                       // 新存档还没选带谁（1.44.0）：世界书读到了再认一遍谁是卡里的人
     altMigrateNow().then(dynHeal);                                   // 旧版的小号搬成新写法（搬过的不动）；同一个人的两份并成一份
     setTimeout(syncOpening, 900);                                    // 开场白里写着的手机消息（§8b 正文穿插）：这一页没读过就读一遍
     try { if (typeof forumArm === 'function') forumArm(); } catch (e) {}   // 论坛重挂
@@ -38899,6 +39068,7 @@
         _author = null; applyPeople(); currentScreen = homeScreen(); _spotFresh = true;   // 打开即聊（12-12）：换过来以后第一次打开，回到这张卡上次在的聊天
         ensureMounted(); placeBall(); applySkin(); applyOff(); refreshInjection(); refreshSyncRule(); watchArm();
         phElect('换了聊天');
+        pplSoon();
         altMigrateNow().then(dynHeal);                        // 旧版的小号搬成新写法（搬过的不动）；同一个人的两份并成一份
         setTimeout(function () { if (_live) syncOpening(); }, 500);    // 开场白里写着的手机消息（§8b 正文穿插）：这一页没读过就读一遍
       }, 400);
