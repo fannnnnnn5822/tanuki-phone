@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.44.1';
+  var VERSION = '1.45.0';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -2974,9 +2974,9 @@
   // 12-12 第二批加了 capsule（时光胶囊，§4cp）
   // 12-22 加了 refresh（刷新手机，§4rf）
   // 12-23 加了 accts（账号：换大号 / 小号。建过小号桌面上才有，§4ac）
-  var APPS_ADDED_LATER = ['web', 'skit', 'tarot', 'peek', 'paw', 'boudoir', 'live', 'read', 'album', 'fan', 'link', 'capsule', 'pet', 'refresh', 'accts'];
+  var APPS_ADDED_LATER = ['web', 'skit', 'tarot', 'peek', 'paw', 'boudoir', 'live', 'read', 'album', 'fan', 'link', 'capsule', 'pet', 'refresh', 'accts', 'gorge'];   // 12-31 加了 gorge（狸猫峡谷，§4gy）
   // 12-02 拿掉了 SugarElite 购物（luxury，Fan：「不知道是什么不要了」）：不在这张表里，老设置里写着 luxury 的读进来时自己滤掉
-  var APP_ORDER = ['chat', 'weibo', 'xhs', 'ins', 'forum', 'fan', 'swipe', 'food', 'news', 'refresh', 'accts', 'web', 'paw', 'games', 'skins', 'toy', 'tarot', 'capsule', 'pet', 'skit', 'peek', 'boudoir', 'read', 'live', 'album', 'link'];   // pet：一起养三花（12-12 第三批，apps_pet.fragment.js）；capsule：时光胶囊（12-12 第二批，apps_capsule.fragment.js）；skins：小商城（气泡皮肤，apps_skins.fragment.js）；live：小狸Live（12-04，§8c）
+  var APP_ORDER = ['chat', 'weibo', 'xhs', 'ins', 'forum', 'fan', 'swipe', 'food', 'news', 'refresh', 'accts', 'web', 'paw', 'games', 'gorge', 'skins', 'toy', 'tarot', 'capsule', 'pet', 'skit', 'peek', 'boudoir', 'read', 'live', 'album', 'link'];   // pet：一起养三花（12-12 第三批，apps_pet.fragment.js）；capsule：时光胶囊（12-12 第二批，apps_capsule.fragment.js）；skins：小商城（气泡皮肤，apps_skins.fragment.js）；live：小狸Live（12-04，§8c）
   var APPS = {}, SCREENS = {}, APP_CSS = [];
   function registerApp(def) { APPS[def.id] = def; }                 // {id, name|fn, color, icon(svg), open(), badge()?}
   function registerScreen(name, fn) { SCREENS[name] = fn; }          // showScreen(name, id) → fn(id)
@@ -3163,7 +3163,7 @@
   //  别的 app（以后加的）想要这个框：registerApp 时给 note: true，调 phoneGenerate 时给 app: 自己的 id。
   var APP_NOTE_MAX = 1000;
   var APP_NOTE_EG = { weibo: '星网上的公开广场，大家用代号发言', xhs: '联邦女孩分享穿搭和约会的地方', ins: '上流圈子晒日常的地方', forum: '军校内部的匿名墙', fan: '书粉追更、嗑男女主的地方',
-    swipe: '只给哨兵和向导配对的软件', food: '黑市跑腿，什么都能送', games: '古代的投壶、行酒令', toy: '研究所发的神经同步装置' };
+    swipe: '只给哨兵和向导配对的软件', food: '黑市跑腿，什么都能送', games: '古代的投壶、行酒令', gorge: '军营里的沙盘演武，输的那队刷马厩', toy: '研究所发的神经同步装置' };
   function noteApp(id) { var a = APPS[id]; return !!a && id !== 'chat' && (Object.prototype.hasOwnProperty.call(APP_NOTE_EG, id) || a.note === true); }
   function notesCfgOf(n) {
     var o = {}; if (!n || typeof n !== 'object' || Array.isArray(n)) return o;
@@ -33216,6 +33216,1491 @@
   );
   // <<< fragment:pet
 
+  // >>> fragment:gorge（源文件 apps_gorge.fragment.js，改那边再合进来）
+  // ══════════════════════════════════════
+  //  §4gy  狸猫峡谷（id: gorge）——五个人开黑的小游戏：弹弓＋推塔
+  //  源文件在 _dev/狸猫峡谷/src/（engine 只算不画、view 画面和手感、app 几个页面、ai 提示词、手机 接手机），改那边再跑 _dev/狸猫峡谷/装手机.py 拼成这个文件。
+  //  一局最多找两次 AI：开局前一次（四个人的脾气、小算盘、大招、斗嘴），打完点「看群里怎么说」一次（群聊、私聊，顺手写下一局的）。打的时候不找。失败不自动重发。
+  //  卡里的人不够四个：四只本地狸猫（GY_LOCAL）凑数，自带写好的主意。图和标题字从公开仓库 gorge/ 拿，拿不到用色块画，照样能打。
+  //  存档：聊天变量 phoneData().gorge = { stars, team, form, games, plans, duos, last, mute, tip2 }；小黑板记一行打完的结果。
+  //  宿主要接的几处：APP_ORDER / APPS_ADDED_LATER / EXT_RESERVED、清空记录、fenceScan 跳过「狸猫峡谷 · 」那一段、APP_NOTE_EG。
+  // ══════════════════════════════════════
+  var GY_APP = '狸猫峡谷';
+  if (typeof APP_ORDER !== 'undefined' && APP_ORDER.indexOf('gorge') === -1) APP_ORDER.push('gorge');
+  var GY = { win: VIEW };
+  // 狸猫峡谷 · 引擎（只算，不画；node 里也能跑，好拿来连打几百局调平衡）
+  //   一个动作：把人往后一拽、松手飞出去。撞狐狸掉血，撞塔掉砖，撞队友把人顶出去。
+  //   队友和狐狸怎么动：先看「小算盘」（plan：当…就做…、说…），没事时按五样脾气（护 抢 莽 懒 犟，0–10）自己挑事做。
+  //   out：给画面的事件，每帧取走；log：给 AI 看的经过，写成人话。
+  (function (root) {
+    'use strict';
+    var W = 400, H = 720, K = 1.75, VMAX = 650, STOP = 40, PULL = 112;
+    var L0 = [[200, 626], [92, 606], [66, 560], [58, 440], [54, 360], [58, 280], [66, 160], [92, 114], [200, 94]];
+    var MAP = {
+      nest: [[200, 664], [200, 56]],
+      tower: [[[64, 512], [200, 486], [336, 512]], [[64, 208], [200, 234], [336, 208]]],
+      rock: [[118, 616], [282, 616], [118, 104], [282, 104]],
+      camp: [{ x: 128, y: 446, c: 'b', side: 0 }, { x: 272, y: 446, c: 'r', side: 0 }, { x: 272, y: 274, c: 'b', side: 1 }, { x: 128, y: 274, c: 'r', side: 1 }],
+      bush: [[26, 408], [374, 312], [134, 556], [266, 164]],
+      koi: [[128, 353], [272, 367]],
+      lane: [L0, [[200, 626], [200, 94]], L0.map(function (p) { return [400 - p[0], p[1]]; })]
+    };
+    // 五样变身：血、力气（重）、速度、打人、打塔
+    var FORMS = {
+      mill: { n: '石磨', hp: 200, m: 1.9, v: .9, dh: 1, dt: 1.4 },
+      dart: { n: '飞镖', hp: 130, m: .85, v: 1.12, dh: 1.35, dt: .9 },
+      cracker: { n: '鞭炮', hp: 142, m: 1, v: 1, dh: .9, dt: 1 },
+      pot: { n: '茶壶', hp: 165, m: 1.1, v: 1, dh: .85, dt: .85 },
+      spring: { n: '弹簧', hp: 146, m: .9, v: 1, dh: 1, dt: 1 }
+    };
+    // 大招：八样效果。名字和喊的话由 AI 给每个人写；没写就用这里的
+    var SKILL = { roll: '大石碾', chain: '连环撞', bomb: '满地开花', heal: '续一杯', stomp: '从天而降', freeze: '都别动', pull: '都过来', clone: '一堆我' }, BYFORM = { mill: 'roll', dart: 'chain', cracker: 'bomb', pot: 'heal', spring: 'stomp' };
+    var DAY = 110, END = 155;   // 天黑、打完（秒）
+
+    function riverY(x) { return 360 + (x - 200) * .1; }
+    function inRiver(x, y) { return Math.abs(y - riverY(x)) < 25; }
+    function hyp(a, b) { return Math.sqrt(a * a + b * b); }
+    function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+
+    function Sim(cfg) {
+      var S = this, seed = (cfg.seed || (Date.now() ^ (Math.random() * 1e9))) >>> 0;
+      function rnd() { seed = (seed + 0x6D2B79F5) | 0; var t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }
+      function pick(a) { return a[Math.floor(rnd() * a.length)]; }
+      var lv = clamp(cfg.level == null ? 1 : cfg.level, 0, 6);
+      S.t = 0; S.out = []; S.log = []; S.over = null; S.score = [0, 0]; S.energy = 40; S.ultN = 0; S.ghosts = []; S.castAt = 0; S.duoEnd = 0; S.day = DAY; S.end = END; S.W = W; S.H = H; S.MAP = MAP; S.paused = false; S.vote = null;
+      S.shots = []; S.mobs = []; S.nextWave = 2; S.first = false; S.lines = [];
+      var todo = []; function later(d, f) { todo.push({ t: S.t + d, f: f }); }
+      var sayAt = -9, sayQ = [], seen = {};
+      function ev(k, o) { o = o || {}; o.k = k; S.out.push(o); }
+
+      // ── 人 ──
+      function mk(p, team, i, me) {
+        var f = FORMS[p.form] || FORMS.spring, tm = p.tem || {};
+        var b = { i: i, team: team, me: !!me, p: p, f: f, form: FORMS[p.form] ? p.form : 'spring', x: 0, y: 0, vx: 0, vy: 0, r: me ? 22 : 18, hp: f.hp, mhp: f.hp, fly: false, cd: 0, dead: 0, red: 0, blue: 0, big: 0, act: null, th: 0, hurtBy: [], streak: 0, stT: -99, hide: false, by: -1, combo: 0, hitT: {}, cds: {}, en: me ? 0 : 20 + rnd() * 50, sk: skillOf(p), planT: -9, ang: 0, sq: 0, aw: 0,
+          tm: { bao: num(tm.bao), qiang: num(tm.qiang), mang: num(tm.mang), lan: num(tm.lan), jiang: num(tm.jiang) },
+          st: { kill: 0, die: 0, steal: 0, given: 0, block: 0, tossed: 0, fish: 0, nap: 0, tower: 0, koi: 0, lamp: 0, saved: 0, bump: 0, refuse: 0, back: 0, avenge: 0, came: 0, deaf: 0, dmg: 0, ult: 0, kua: 0 } };
+        home(b, true); return b;
+      }
+      function skillOf(p) { var u = p.ult || {}, fx = SKILL[u.fx] ? u.fx : BYFORM[p.form] || 'stomp'; return { fx: fx, n: u.n || SKILL[fx], say: u.say || '' }; }
+      function num(v) { v = +v; return v >= 0 ? clamp(v, 0, 10) : 4; }
+      function home(b, first) {
+        var n = MAP.nest[b.team], s = b.team ? 1 : -1, k = [2, 1, 3, 0, 4][b.i % 5], a = (k - 2) * .8 + (first ? 0 : (rnd() - .5) * .3);
+        b.x = n[0] + Math.sin(a) * 80; b.y = n[1] + s * Math.cos(a) * 74; b.vx = b.vy = 0; b.fly = false; b.act = null;
+      }
+      var B = S.balls = []; B.push(mk(cfg.me, 0, 0, true));
+      cfg.team.forEach(function (p, i) { B.push(mk(p, 0, i + 1)); });
+      cfg.foes.forEach(function (p, i) { B.push(mk(p, 1, i + 5)); });
+      var ME = B[0];
+      S.towers = []; [0, 1].forEach(function (t) { MAP.tower[t].forEach(function (p, i) { S.towers.push({ team: t, i: i, x: p[0], y: p[1], r: 19, hp: 225, mhp: 225, cd: 0, dead: false, hot: 0 }); }); });
+      S.nests = [0, 1].map(function (t) { return { team: t, x: MAP.nest[t][0], y: MAP.nest[t][1], r: 36, hp: 320, mhp: 320, cd: 0, nest: true, hot: 0 }; });
+      S.camps = MAP.camp.map(function (c, i) { return { i: i, x: c.x, y: c.y, c: c.c, side: c.side, on: false, at: 9 + i * .4, told: 0 }; });
+      S.koi = { on: false, at: 34, n: 0, x: 0, y: 0, hp: 0, mhp: 1, cd: 0, r: 25, by: {} };
+
+      function mates(b) { return B.filter(function (o) { return o.team === b.team && o !== b && !o.dead; }); }
+      function foesOf(b) { return B.filter(function (o) { return o.team !== b.team && !o.dead; }); }
+      function near(b, list, max) { var best = null, bd = max || 1e9; list.forEach(function (o) { var d = hyp(o.x - b.x, o.y - b.y); if (d < bd) { bd = d; best = o; } }); return best; }
+      function towersOf(t) { return S.towers.filter(function (w) { return w.team === t && !w.dead; }); }
+      function open(t) { return towersOf(t).length < 3; }   // 掉过一座塔，窝才打得动
+      S.open = open; S.towersOf = towersOf;
+      function nick(b) { return b.me ? '你' : b.p.name; }
+      S.nick = nick;
+
+      // ── 说话：同一时间只有一个人说，急的先说 ──
+      function say(b, x, pri, ch) {
+        if (!x) return; x = Array.isArray(x) ? x : [x]; b.said = b.said || {};
+        var fresh = x.filter(function (q) { return q && !(S.t - b.said[q] < 32); }); if (!fresh.length) { if ((pri || 1) < 4) return; fresh = x.filter(Boolean); if (!fresh.length) return; } x = pick(fresh); b.said[x] = S.t;
+        sayQ.push({ i: b.i, x: String(x), p: pri || 1, t: S.t, ch: ch || '' });
+      }
+      function flushSay() {
+        sayQ = sayQ.filter(function (q) { return S.t - q.t < (q.p > 2 ? 4.5 : 2); });
+        if (S.t - sayAt > 2.2 && !sayQ.length && S.t > S.duoEnd && S.t > 4 && !S.over) duo('idle');
+        if (!sayQ.length || S.t - sayAt < (S.t < S.duoEnd ? 1.1 : .95)) return;
+        sayQ.sort(function (a, b) { return b.p - a.p || a.t - b.t; });
+        if (S.t < S.duoEnd && sayQ[0].p < 2.4) return; var q = sayQ.shift(); if (B[q.i].dead && q.p < 2) return; speak(B[q.i], q.x, q.ch);
+      }
+      function speak(b, x, ch) { sayAt = S.t; S.lines.push({ t: S.t, i: b.i, x: x, ch: ch || '' }); ev('say', { i: b.i, x: x, ch: ch || '' }); }
+      // 斗嘴：几个人你一句我一句。each 段一局只说一次；who 是这段说的是谁惹出来的
+      var duos = (cfg.duos || []).map(function (d) { return { when: d.when, who: d.who || '', L: d.L.map(function (l) { return { b: B.filter(function (b) { return !b.team && !b.me && b.p.name === l.n; })[0], x: l.x }; }), used: 0 }; }).filter(function (d) { return d.L.length > 1 && d.L.every(function (l) { return l.b; }); });
+      function duo(when, who) {
+        if (S.over || S.t < S.duoEnd) return false; var L = duos.filter(function (d) { return !d.used && d.when === when && (!d.who || !who || d.who === who.p.name); }); if (!L.length) return false;
+        var d = L.sort(function (a, b) { return (b.who ? 1 : 0) - (a.who ? 1 : 0) || rnd() - .5; })[0], t = when === 'idle' ? 0 : .5, id = S.duoId = (S.duoId || 0) + 1; d.used = 1; S.duoEnd = S.t + t + d.L.length * 1.45;
+        d.L.forEach(function (l) { later(t, function () { if (!S.over && S.duoId === id) speak(l.b, l.x, 'duo'); }); t += .95 + Math.min(.9, l.x.length * .055); }); S.duoEnd = S.t + t; return true;
+      }
+      S.say = say;
+      function word(b, k, pri) { var w = b.p.say && b.p.say[k]; if (!w || !w.length) w = (b.team ? FOE_SAY : DEF_SAY)[k]; say(b, w, pri); }
+
+      // ── 经过（给 AI 看的人话）：w 是分量，太多时先留重的 ──
+      function note(x, w) { S.log.push({ t: S.t, x: x, w: w || 1 }); }
+
+      // ── 小算盘：发生了什么 → 谁有对应的打算 ──
+      function fire(when, ctx) {
+        ctx = ctx || {}; var n = 0;
+        var L = B.filter(function (b) { return b.team === 0 && !b.me && (!b.dead || when === 'idead'); });
+        if (ctx.only) L = L.filter(function (b) { return b === ctx.only; });
+        L.sort(function () { return rnd() - .5; });
+        L.forEach(function (b) {
+          if (n >= 2) return;
+          var c = (b.p.plan || []).filter(function (q) { return q.when === when && S.t - (b.cds[when + q.act] || -99) > 20; });
+          if (!c.length || (S.t - b.planT < 4 && !ctx.only)) return;
+          if (when === 'rkill' && b.p.rival !== (ctx.who && ctx.who.p.name)) return;
+          var q = pick(c); b.cds[when + q.act] = S.t; b.planT = S.t; n++;
+          say(b, q.say, ctx.only ? 3 : 2.5);
+          if (!b.dead) begin(b, q.act, { to: q.to, ctx: ctx, plan: true });
+        });
+        return n;
+      }
+
+      // ── 开始做一件事 ──
+      var LONG = { follow: 8, guard: 7, save: 12, assist: 5, steal: 5, take: 6, dive: 8, fish: 9, hide: 6, bump: 5, yeet: 5, avenge: 8, sleep: 8, home: 5, ignore: 4, koi: 10, push: 7, fight: 5, dance: 2.6, go: 5, rest: 6 };
+      function begin(b, k, o) {
+        if (!LONG[k]) k = 'push'; o = o || {};
+        var a = { k: k, end: S.t + LONG[k] * (.8 + rnd() * .5), t0: S.t, plan: !!o.plan }, c;
+        if (k === 'bump') { a.o = B.filter(function (x) { return x.team === b.team && x !== b && !x.dead && x.p.name === (o.to || b.p.rival); })[0] || near(b, mates(b)); }
+        if (k === 'avenge') a.o = (o.ctx && o.ctx.by && !o.ctx.by.dead ? o.ctx.by : null) || near(b, foesOf(b));
+        if (k === 'steal' || k === 'assist') a.o = weakest(b, 330) || near(b, foesOf(b), 260);
+        if (k === 'take' || k === 'save') { c = S.camps.filter(function (x) { return x.on && (k === 'take' || x.side === b.team); }).sort(function (p, q) { return hyp(p.x - b.x, p.y - b.y) - hyp(q.x - b.x, q.y - b.y); })[0]; if (!c) { c = null; a.k = k === 'save' ? 'follow' : 'push'; } a.c = c; }
+        if (k === 'fish') { a.x = b.x < 200 ? 96 : 304; a.y = riverY(a.x) + (b.team ? -33 : 33); }
+        if (k === 'hide') { c = MAP.bush.slice().sort(function (p, q) { return hyp(p[0] - b.x, p[1] - b.y) - hyp(q[0] - b.x, q[1] - b.y); })[0]; a.x = c[0]; a.y = c[1]; }
+        if (k === 'go') { a.x = o.x; a.y = o.y; }
+        if (k === 'ignore') { a.x = clamp(b.x + (b.x < ME.x ? -70 : 70), 26, W - 26); a.y = b.y; }
+        if (k === 'koi' && !S.koi.on) a.k = 'push';
+        if (k === 'dive' && b.team === 0 && a.plan) note(b.p.name + '一个人冲塔去了，谁也没等', 2);
+        b.act = a;
+      }
+      function weakest(b, max) { return foesOf(b).filter(function (o) { return o.hp < o.mhp * .42 && hyp(o.x - b.x, o.y - b.y) < max && !o.hide; }).sort(function (p, q) { return p.hp - q.hp; })[0] || null; }
+
+      // ── 飞 ──
+      function launch(b, dx, dy, pw, by) {
+        var d = hyp(dx, dy) || 1, v = VMAX * clamp(pw, .18, 1) * b.f.v;
+        b.vx = dx / d * v; b.vy = dy / d * v; b.fly = true; b.by = by == null ? b.i : by; b.combo = 0; b.boom = false; b.hitT = {}; b.amb = b.hide ? 1.45 : 1; b.hide = false; b.sq = 1; b.ult = 0; b.spare = !!(b.act && b.act.k === 'assist');
+        b.cd = b.me ? (b.blue > S.t ? .35 : .85) : b.by === 0 ? 3.2 : (b.team ? 3.1 * [1.35, 1.25, 1.17, 1.1, 1.04, .98, .92][lv] : 3) * (.75 + rnd() * .6) * (b.blue > S.t ? .6 : 1);
+        ev('launch', { i: b.i, by: b.by, v: v });
+      }
+      function toward(b, x, y, pw, noise) {   // 照距离算要多大劲
+        var dx = x - b.x, dy = y - b.y, d = hyp(dx, dy), a = Math.atan2(dy, dx) + (rnd() - .5) * 2 * (noise == null ? (b.team ? [.34, .28, .22, .17, .13, .1, .08][lv] : .17) : noise);
+        launch(b, Math.cos(a), Math.sin(a), pw || (d + 34) * K / (VMAX * b.f.v), b.i);
+      }
+      function walk(b, x, y, dt, v) {
+        var dx = x - b.x, dy = y - b.y, d = hyp(dx, dy); if (d < 3) return true;
+        v = (v || 38) * dt; b.x += dx / d * Math.min(v, d); b.y += dy / d * Math.min(v, d); b.wk = S.t; b.fx = dx < 0 ? -1 : 1; return d < 8;
+      }
+
+      // ── 挨打 ──
+      function hurt(o, dmg, src, how) {
+        if (S.over || o.dead || o.air) return;
+        if (o.mob) { o.hp -= dmg; if (o.hp <= 0) { o.dead = true; ev('pop', { x: o.x, y: o.y, team: o.team }); if (src && src.i != null && !src.mob) { if (src.me) gain(1.6); src.combo++; } } return; }
+        if (o.p) {
+          if (o.blue > S.t) dmg *= .62;
+          if (src && src.spare && !src.me && o.hp - dmg < 5) dmg = Math.max(0, o.hp - 5);
+          o.hp -= dmg; o.flash = S.t; o.hurtT = S.t; if (src && src.p) { src.st.dmg += dmg; o.hurtBy.push({ i: src.i, d: dmg, t: S.t }); if (o.hurtBy.length > 14) o.hurtBy.shift(); }
+          ev('dmg', { x: o.x, y: o.y - o.r, v: Math.round(dmg), team: o.team, me: !!(src && src.me), big: dmg > 26 });
+          if (o.hp <= 0) die(o, src);
+          else {
+            if (o.me && o.hp < o.mhp * .34 && S.t - (seen.low || -99) > 16) { seen.low = S.t; fire('low'); }
+            if (o.team === 1 && o.hp < o.mhp * .35 && S.t - (seen.weak || -99) > 9) { seen.weak = S.t; fire('weak', { o: o }); }
+            if (o.act && (o.act.k === 'fish' || o.act.k === 'sleep' || o.act.k === 'rest') && dmg > 5) o.act = null;
+          }
+          return;
+        }
+        if (o.nest && !open(o.team)) { if (src && src.me && S.t - (seen.shut || -99) > 7) { seen.shut = S.t; ev('tip', { x: '先推掉一座塔，才打得动他们的窝' }); } return; }
+        o.hp -= dmg; o.flash = S.t; ev('dmg', { x: o.x, y: o.y - 34, v: Math.round(dmg), team: o.team, me: !!(src && src.me), wall: true });
+        if (src && src.me) gain(2.5);
+        if (o.hp <= 0) { if (o.nest) finish(1 - o.team, 'nest'); else fall(o, src); }
+      }
+      function gain(n) { if (S.energy < 100) { S.energy = Math.min(100, S.energy + n); if (S.energy >= 100) ev('full'); } }
+      function fall(w, src) {
+        w.dead = true; w.hp = 0; ev('fall', { x: w.x, y: w.y, team: w.team, by: src && src.p ? src.i : -1 });
+        var who = src && src.p ? nick(src) : '小兵', side = ['左边', '中间', '右边'][w.i];
+        if (src && src.p) src.st.tower++;
+        if (w.team === 1) { note(who + '推掉了狐狸' + side + '的塔', 3); duo('broke', src) || fire('broke', { who: src }); gain(12); if (towersOf(1).length === 1) fire('ahead') && 0 || later(5, function () { duo('ahead'); }); }
+        else { note('我们' + side + '的塔被狐狸推掉了', 2); duo('lost') || fire('lost'); if (towersOf(0).length <= 1) { fire('behind'); later(5, function () { duo('behind'); }); } maybeVote(); }
+      }
+      function die(o, src) {
+        o.hp = 0; o.dead = 4.5 + S.t / 38 + (o.team ? 1.5 : 0); o.fly = false; o.st.die++; o.act = null; o.big = 0; var by = src && src.p ? src : null, n = 1;
+        if (!by) { var h = o.hurtBy.filter(function (x) { return S.t - x.t < 5; }).pop(); if (h) by = B[h.i]; }
+        var mine = 0, all = 0; o.hurtBy.forEach(function (h) { if (S.t - h.t < 7) { all += h.d; if (h.i === 0) mine += h.d; } });
+        S.score[1 - o.team]++; var stole = false, gave = false;
+        if (by) {
+          by.st.kill++; by.streak = S.t - by.stT < 9 ? by.streak + 1 : 1; by.stT = S.t; n = by.streak; if (by.me) gain(8);
+          stole = by.team === 0 && !by.me && mine > all * .45 && mine > 18;
+          gave = by.me && B.some(function (x) { if (x.team === 0 && !x.me && x.act && x.act.k === 'assist' && x.act.o === o) { x.st.given++; S.gave = x; return true; } });
+          if (stole) by.st.steal++;
+        }
+        ev('kill', { by: by ? by.i : -1, vic: o.i, n: n, first: !S.first, stole: stole, gave: gave ? S.gave.i : -1, x: o.x, y: o.y }); S.first = true;
+        o.hurtBy = []; o.streak = 0;
+        if (o.team === 1 && by) {
+          if (stole) note(by.p.name + '抢走了你打残的狐狸「' + o.p.name + '」', 3);
+          else if (gave) note(S.gave.p.name + '把狐狸「' + o.p.name + '」撞到你面前，把人头让给了你', 3);
+          else if (n > 1) note(nick(by) + '一口气收了' + ['', '', '两', '三', '四', '五'][Math.min(n, 5)] + '只狐狸', 3);
+          else note(nick(by) + '撞飞了狐狸「' + o.p.name + '」', 1);
+          if (by.act && by.act.k === 'avenge') { by.st.avenge++; note(by.p.name + '替你报了仇', 3); by.act = null; }
+          if (stole) duo('steal', by);
+          if (by.me) fire('ukill', { o: o }); else { if (!fire('ikill', { only: by })) word(by, 'ikill', 1.5); fire('rkill', { who: by }); }
+          word(o, 'die', 1.2);
+        } else if (o.team === 0) {
+          if (o.me) { note('你被' + (by ? '狐狸「' + by.p.name + '」' : '塔') + '打回了窝', 2); fire('dead', { by: by }); if (by) word(by, 'kill', 1.6); duo('dead'); }
+          else { note(o.p.name + '被' + (by ? '狐狸「' + by.p.name + '」' : '塔') + '打回了窝', 1); if (rnd() < .5 && duo('idead', o)) {} else fire('idead', { only: o }); if (by && rnd() < .4) word(by, 'kill', 1.1); }
+        }
+      }
+      function finish(win, why) {
+        if (S.over) return; S.over = { win: win === 0, why: why, t: S.t };
+        note(win === 0 ? (why === 'nest' ? '最后把狐狸窝掀了，赢了' : '天黑收工数塔，我们剩得多，赢了') : why === 'vote' ? '大家投票投降了' : why === 'nest' ? '最后狸猫窝被狐狸端了，输了' : '天黑收工数塔，狐狸剩得多，输了', 5);
+        B.forEach(function (b) { if (b.team === 0 && !b.me) word(b, win === 0 ? 'win' : 'lose', 3); });
+        ev('end', { win: win === 0, why: why });
+      }
+
+      // ── 投降投票：输得多时有人先提 ──
+      function maybeVote() {
+        if (S.voted || S.t < 45 || S.over || towersOf(0).length >= towersOf(1).length) return;
+        var L = B.filter(function (b) { return b.team === 0 && !b.me; }).sort(function (a, b) { return b.tm.lan - b.tm.mang - (a.tm.lan - a.tm.mang); });
+        S.voted = true; S.vote = { by: L[0].i, t: S.t, v: {}, wait: 7 }; S.vote.v[L[0].i] = 1;
+        L.slice(1).forEach(function (b, k) { S.vote.v[b.i] = b.tm.bao >= 7 ? 9 : rnd() * 12 < b.tm.lan + 2 - b.tm.mang * .5 ? 1 : 0; });   // 9：等你先投，跟你一样
+        note(L[0].p.name + '发起了投降投票', 3); ev('vote', { by: L[0].i }); word(L[0], 'quit', 4);
+      }
+      S.castVote = function (yes) {
+        var V = S.vote; if (!V || V.done) return; V.done = true; V.v[0] = yes ? 1 : 0; var n = 0;
+        Object.keys(V.v).forEach(function (i) { if (V.v[i] === 9) V.v[i] = yes ? 1 : 0; n += V.v[i]; });
+        note('投降投票：你投了' + (yes ? '同意' : '再打打') + '，' + (n >= 4 ? '通过了' : '没通过'), 2); ev('voted', { ok: n >= 4, v: V.v, n: n });
+        if (n >= 4) finish(1, 'vote'); else S.vote = null;
+      };
+
+      // ── 队友和狐狸自己拿主意 ──
+      function decide(b) {
+        var T = b.tm, w = {}, foe = near(b, foesOf(b), 210), wk = weakest(b, 280), f0 = b.team === 0;
+        w.push = 2.2 + T.mang * .25; if (foe) w.fight = 2.4 + T.mang * .12 + T.qiang * .1; if (wk) w.steal = .6 + T.qiang * .5;
+        if (S.camps.some(function (c) { return c.on && hyp(c.x - b.x, c.y - b.y) < 230 && !(f0 && c.keep != null && T.qiang < 6); })) { w.take = .3 + T.qiang * .3; if (f0 && !ME.dead) w.save = T.bao * .45; }
+        if (S.koi.on) w.koi = 2.5 + T.qiang * .2;
+        if (f0) {
+          if (!ME.dead) { w.follow = T.bao * .3; if (ME.hp < ME.mhp * .7) w.guard = T.bao * .8; if (wk) w.assist = T.bao * .5; }
+          w.fish = T.lan > 2 ? T.lan * .34 : 0; w.sleep = T.lan > 4 ? T.lan * .13 : 0; w.dance = .2;
+          if (b.p.rival) w.bump = .5 + T.jiang * .12;
+        } else { w.fish = T.lan > 5 ? .5 : 0; w.dance = .12; }
+        w.hide = .3 + T.lan * .06;
+        if (b.hp < b.mhp * .3) { w = { rest: 9, push: T.mang * .6, fight: T.mang * .4 }; }
+        if (S.t > DAY) { delete w.fish; delete w.sleep; delete w.hide; w.push = (w.push || 0) + 5; }
+        var sum = 0, k; for (k in w) sum += w[k] || 0; var r = rnd() * sum; for (k in w) { r -= w[k] || 0; if (r <= 0) break; }
+        begin(b, k); if ((k === 'fish' || k === 'sleep') && f0) duo('loaf', b) || word(b, 'loaf', 1.4);
+      }
+      function pushAt(b) {
+        var L = towersOf(1 - b.team).slice(), n = S.nests[1 - b.team]; if (open(1 - b.team)) L.push(n);
+        return L.sort(function (p, q) { return (hyp(p.x - b.x, p.y - b.y) + p.hp * .2) - (hyp(q.x - b.x, q.y - b.y) + q.hp * .2); })[0] || n;
+      }
+      function act(b, dt) {
+        var a = b.act, o, d, x, y; if (!a || S.t > a.end) { b.act = null; b.th = S.t + .2 + rnd() * .5; return; }
+        switch (a.k) {
+          case 'push': case 'dive': o = pushAt(b); d = hyp(o.x - b.x, o.y - b.y) || .01;
+            if (b.cd <= 0) { toward(b, o.x, o.y, d < 150 ? .62 + rnd() * .3 : null); if (rnd() < .4 && a.k === 'push') a.end = S.t + .3; }
+            else if (d < 100 && a.k === 'push') walk(b, o.x + (b.x - o.x) / d * 112, o.y + (b.y - o.y) / d * 112, dt, 40); else if (d > 130) walk(b, o.x, o.y, dt); break;
+          case 'fight': case 'steal': case 'avenge': case 'assist':
+            o = a.o && !a.o.dead ? a.o : (a.o = a.k === 'steal' || a.k === 'assist' ? weakest(b, 300) : near(b, foesOf(b), 260)); if (!o) { b.act = null; return; }
+            if (b.cd <= 0) {
+              if (a.k === 'assist' && !ME.dead) { var ux = o.x - ME.x, uy = o.y - ME.y, u = hyp(ux, uy) || 1; x = o.x + ux / u * 30; y = o.y + uy / u * 30; if (hyp(x - b.x, y - b.y) < 200 && (b.x - o.x) * ux + (b.y - o.y) * uy > 0) toward(b, o.x, o.y, .6, .05); else toward(b, x + ux / u * 20, y + uy / u * 20, null, .06); }
+              else toward(b, o.x, o.y, Math.max(.55, (hyp(o.x - b.x, o.y - b.y) + 60) * K / VMAX));
+            } else walk(b, o.x, o.y, dt, 30); break;
+          case 'follow': if (ME.dead) { b.act = null; return; } d = hyp(ME.x - b.x, ME.y - b.y); if (d > 150 && b.cd <= 0) toward(b, ME.x, ME.y, (d - 40) * K / VMAX, .05); else if (d > 52) walk(b, ME.x, ME.y, dt, 46); else if (b.cd <= 0 && (o = near(b, foesOf(b), 150))) toward(b, o.x, o.y); break;
+          case 'guard': if (ME.dead) { b.act = null; return; } b.guard = S.t + .2; o = near(ME, foesOf(b).concat(towersOf(1)), 300); x = ME.x; y = ME.y - 36; if (o) { d = hyp(o.x - ME.x, o.y - ME.y) || 1; x = ME.x + (o.x - ME.x) / d * 38; y = ME.y + (o.y - ME.y) / d * 38; } d = hyp(x - b.x, y - b.y); if (d > 120 && b.cd <= 0) toward(b, x, y, (d + 10) * K / VMAX, .03); else walk(b, x, y, dt, 78); break;
+          case 'save': if (!a.c || !a.c.on) { b.act = null; return; } d = hyp(a.c.x - b.x, a.c.y - b.y); if (d > 130 && b.cd <= 0) toward(b, a.c.x, a.c.y, (d - 62) * K / VMAX, .02); else if (Math.abs(d - 44) > 5) walk(b, a.c.x + (b.x - a.c.x) / (d || 1) * 44, a.c.y + (b.y - a.c.y) / (d || 1) * 44, dt); else if (!a.said) { a.said = 1; a.c.keep = b.i; ev('keep', { i: b.i, c: a.c.i }); } break;
+          case 'take': if (!a.c || !a.c.on) { b.act = null; return; } if (b.cd <= 0) toward(b, a.c.x, a.c.y, null, .06); else walk(b, a.c.x, a.c.y, dt); break;
+          case 'fish': if (hyp(a.x - b.x, a.y - b.y) > 120 && b.cd <= 0) toward(b, a.x, a.y, null, .03); else if (walk(b, a.x, a.y, dt)) { if (!a.on) { a.on = 1; note(b.p.name + '蹲在河边钓鱼', 2); } b.st.fish += dt; b.hp = Math.min(b.mhp, b.hp + 4 * dt); } break;
+          case 'sleep': case 'rest': x = MAP.nest[b.team][0] + (b.i % 5 - 2) * 26; y = MAP.nest[b.team][1] + (b.team ? 50 : -50); d = hyp(x - b.x, y - b.y);
+            if (d > 90 && b.cd <= 0) toward(b, x, y, (d + 6) * K / VMAX, .05); else if (walk(b, x, y, dt, 50) || d < 40) { if (a.k === 'sleep') { b.st.nap += dt; if (!a.on) { a.on = 1; note(b.p.name + '回窝里睡了一觉', 2); } } else if (b.hp > b.mhp * .85) b.act = null; } break;
+          case 'hide': if (hyp(a.x - b.x, a.y - b.y) > 90 && b.cd <= 0) toward(b, a.x, a.y, null, .03); else walk(b, a.x, a.y, dt); if (b.hide && b.cd <= 0 && (o = near(b, foesOf(b), 150))) { toward(b, o.x, o.y, .85); b.act = null; } break;
+          case 'bump': o = a.o; if (!o || o.dead) { b.act = null; return; } d = hyp(o.x - b.x, o.y - b.y); if (b.cd <= 0 && d < 230) { a.aim = o.i; toward(b, o.x, o.y, .8, .04); a.end = S.t + 1.3; } else walk(b, o.x, o.y, dt, 60); break;
+          case 'yeet': case 'home': if (ME.dead) { b.act = null; return; } d = hyp(ME.x - b.x, ME.y - b.y); if (d > 34 + b.r) { if (d > 130 && b.cd <= 0) toward(b, ME.x, ME.y, (d - 44) * K / VMAX, .02); else walk(b, ME.x, ME.y, dt, 82); }
+            else if (!ME.held) { if (a.k === 'home') { x = 200; y = 650; } else { o = near(ME, foesOf(b), 260) || pushAt(b); x = o.x; y = o.y; } d = hyp(x - ME.x, y - ME.y); ME.cd = 0; launch(ME, x - ME.x, y - ME.y, a.k === 'home' ? (d - 30) * K / VMAX : .9, b.i); b.st.back++; ev('yeet', { i: b.i }); note(a.k === 'home' ? b.p.name + '把快没血的你一把甩回了窝' : b.p.name + '抓住你，把你当石头甩向了狐狸', 3); b.act = null; } break;
+          case 'ignore': walk(b, a.x, a.y, dt, 26); break;
+          case 'koi': if (!S.koi.on) { b.act = null; return; } o = S.koi; d = hyp(o.x - b.x, o.y - b.y); if (b.cd <= 0) toward(b, o.x, o.y, Math.max(.5, (d + 30) * K / VMAX), .07); else if (d < 80) walk(b, b.x + (b.x - o.x), b.y + (b.y - o.y), dt, 34); break;
+          case 'go': d = hyp(a.x - b.x, a.y - b.y); if (d > 80 && b.cd <= 0) toward(b, a.x, a.y, (d + 8) * K / VMAX, .06); else if (d > 26) walk(b, a.x, a.y, dt, 60); break;
+          case 'dance': b.ang += dt * 9; break;
+        }
+      }
+
+      // ── 玩家的两下：拽、喊 ──
+      S.canGrab = function (i) { var b = B[i]; return !!(b && b.team === 0 && !b.dead && !b.air && !b.zip && !(b.ice > S.t) && (b.me ? b.cd <= 0 : !(b.tc > S.t)) && !(b.fly && hyp(b.vx, b.vy) > 150) && !S.over && !(b.nah > S.t)); };
+      // 甩队友：多数时候肯；犟的会摇头，或者反手把你甩出去
+      S.toss = function (i, dx, dy, pw) {
+        var b = B[i]; if (!S.canGrab(i)) return 'no'; b.held = false;
+        if (b.me) {
+          if (S.energy >= 100 && !S.vote) {   // 攒满一次放自己的大招，第三次是五个人一起飞
+            if (S.ultN++ % 3 === 2) { ult(dx, dy, pw); return 'ult'; }
+            S.energy = 0; cast(b, dx, dy, pw); return 'skill';
+          }
+          b.act = null; launch(b, dx, dy, pw, 0); return 'ok';
+        }
+        var asleep = b.act && (b.act.k === 'fish' || b.act.k === 'sleep'), J = b.tm.jiang, r = rnd();
+        if (S.t > 14 && !asleep && r < J * .02) { b.nah = S.t + 3; b.st.refuse++; word(b, 'no', 4); ev('nah', { i: i }); note('你想甩' + b.p.name + '，' + b.p.name + '不干', 2); return 'nah'; }
+        if (S.t > 14 && !asleep && r < J * .035 && !ME.dead && hyp(ME.x - b.x, ME.y - b.y) < 190) { b.nah = S.t + 3; b.st.back++; ME.cd = 0; launch(ME, dx, dy, pw, i); word(b, 'back', 4); ev('yeet', { i: i }); note('你想甩' + b.p.name + '，反而被' + b.p.name + '甩了出去', 3); return 'back'; }
+        b.act = null; launch(b, dx, dy, pw, 0); b.tc = S.t + 3.6; b.st.tossed++; b.lastToss = S.t; S.tossN = (S.tossN || 0) + 1;
+        if (asleep) note('你把正在摸鱼的' + b.p.name + '甩了出去', 2);
+        if (!(rnd() < .45 && duo('toss', b)) && !fire('toss', { only: b, stay: true })) word(b, 'toss', 2.6);
+        var left = B.filter(function (o) { return o.team === 0 && !o.me && o !== b && !o.dead && b.st.tossed - o.st.tossed >= 2 && S.tossN >= 3; });
+        if (left.length && S.t - (seen.passed || -99) > 22 && fire('passed', { who: b })) { seen.passed = S.t; }
+        return 'ok';
+      };
+      S.call = function (x, y) {
+        if (S.over) return; ev('ping', { x: x, y: y }); var n = 0;
+        B.forEach(function (b) {
+          if (b.team || b.me || b.dead) return; var T = b.tm;
+          if (rnd() < .5 + T.bao * .05 - T.lan * .045 - T.jiang * .03) { begin(b, 'go', { x: x + (rnd() - .5) * 40, y: y + (rnd() - .5) * 40 }); b.st.came++; if (n++ < 1) word(b, 'come', 2); }
+          else { b.st.deaf++; if (rnd() < .5) word(b, 'deaf', 2.1); }
+        });
+        fire('call');
+      };
+      function ult(dx, dy, pw) {
+        S.energy = 0; S.castAt = S.t + 1; var who = [], a0 = Math.atan2(dy, dx); pw = Math.max(pw, .85);
+        B.forEach(function (b) {
+          if (b.team || b.dead) return; var ok = true;
+          if (!b.me) { if (rnd() < b.tm.lan * .03) ok = 'nap'; else if (rnd() < b.tm.jiang * .03) ok = 'wrong'; }
+          if (ok === 'nap') { begin(b, 'fish'); } else {
+            var a = a0 + (b.me ? 0 : ok === 'wrong' ? 2 + rnd() * 2 : (rnd() - .5) * .22); b.act = null; launch(b, Math.cos(a), Math.sin(a), pw, 0); b.ult = 1; b.cd = 1.6;
+          }
+          who.push({ i: b.i, ok: ok }); if (!b.me) word(b, ok === true ? 'ult' : ok === 'nap' ? 'loaf' : 'back', ok === true ? 1.4 : 3);
+        });
+        var bad = who.filter(function (w) { return w.ok !== true; }).map(function (w) { return B[w.i].p.name + (w.ok === 'nap' ? '没动' : '飞反了方向'); });
+        note('你喊了一次五个人一起飞' + (bad.length ? '，结果' + bad.join('、') : '，这回真的一起飞了'), 3); ev('ult', { who: who, a: a0 });
+      }
+
+      // ── 撞 ──
+      function bombs(b) { b.bomb = false; var bx = b.x, by = b.y; [0, 1, 2, 3, 4, 5].forEach(function (n) { later(n * .12, function () { var a = n * 2.4 + rnd(), q = n ? 34 + rnd() * 44 : 0; blast(b, bx + Math.cos(a) * q, by + Math.sin(a) * q, 64, 10, 150, 'bomb'); }); }); }
+      function impact(b, o, sp) {   // b 在飞，撞上了对面的人 / 塔 / 窝 / 锦鲤
+        if (b.hitT[o.uid || (o.uid = ++UID)] > S.t - .28) return 0; b.hitT[o.uid] = S.t;
+        var p = clamp(sp / VMAX, 0, 1.15), d = 7 + 27 * p, f = b.f; d *= o.p ? f.dh : f.dt;
+        if (b.red > S.t) d *= 1.35; if (b.big > S.t) d *= 1.45; if (b.ult) d *= 1.7; if (b.roll > S.t) d *= 1.5; if (b.amb > 1) { d *= b.amb; b.amb = 1; }
+        if (b.form === 'spring') d *= 1 + Math.min(b.combo, 5) * .12; if (S.dusk && !o.p && !o.koi) d *= 1.7; if (b.team === 1) d *= [.78, .92, 1, 1.07, 1.14, 1.21, 1.3][lv]; if (b.me) d *= 1.15; else if (b.team === 0) d *= b.by === 0 ? 1.1 : .72;
+        b.combo++; hurt(o, d, b); if (b.bomb) bombs(b);
+        if (b.me && o.p) gain(5); ev('hit', { x: (b.x + o.x) / 2, y: (b.y + o.y) / 2, v: p, me: b.me || b.by === 0, team: b.team, form: b.form, ult: b.ult });
+        if (b.form === 'cracker' && !b.boom) { b.boom = true; ev('boom', { x: b.x, y: b.y, r: 66, team: b.team }); foesOf(b).concat(S.mobs.filter(function (m) { return m.team !== b.team && !m.dead; })).forEach(function (q) { if (q !== o && hyp(q.x - b.x, q.y - b.y) < 66) { hurt(q, 13 * (b.ult ? 1.6 : 1), b); if (q.p) { var qd = hyp(q.x - b.x, q.y - b.y) || 1; q.vx += (q.x - b.x) / qd * 170; q.vy += (q.y - b.y) / qd * 170; } } }); }
+        return d;
+      }
+      function bounce(b, x, y, r, e) {
+        var dx = b.x - x, dy = b.y - y, d = hyp(dx, dy) || .01, m = b.r + r; if (d >= m) return 0;
+        dx /= d; dy /= d; b.x = x + dx * m; b.y = y + dy * m; var vn = b.vx * dx + b.vy * dy; if (vn >= 0) return 0;
+        var sp = hyp(b.vx, b.vy); if (b.form === 'spring') e = 1; b.vx -= (1 + e) * vn * dx; b.vy -= (1 + e) * vn * dy; return sp;
+      }
+
+      // ── 大招 ──
+      function blast(b, bx, by, r, dmg, kn, k) {   // 一圈：人、小兵、塔、锦鲤都吃
+        ev('blast', { x: bx, y: by, r: r, team: b.team, me: b.me, fx: k || '' });
+        foesOf(b).forEach(function (o) { var d = hyp(o.x - bx, o.y - by); if (d < r + o.r) { hurt(o, dmg * (b.me ? 1.1 : b.team ? .8 : .85), b); if (!o.dead) { o.vx += (o.x - bx) / (d || 1) * kn; o.vy += (o.y - by) / (d || 1) * kn; o.fly = false; } } });
+        S.mobs.forEach(function (m) { if (!m.dead && m.team !== b.team && hyp(m.x - bx, m.y - by) < r + 8) hurt(m, 40, b); });
+        S.towers.concat(S.nests).forEach(function (w) { if (!w.dead && w.team !== b.team && hyp(w.x - bx, w.y - by) < r + w.r) hurt(w, dmg * (b.me ? 1.1 : .7), b); }); if (S.koi.on && hyp(S.koi.x - bx, S.koi.y - by) < r + 20) hurt(S.koi, dmg, b);
+      }
+      function cast(b, dx, dy, pw, tx, ty) {
+        var k = b.sk.fx, d = hyp(dx, dy) || 1, i; dx /= d; dy /= d; b.act = null; b.en = 0; b.st.ult++; S.castAt = S.t; ev('skill', { i: b.i, fx: k, n: b.sk.n, x: b.x, y: b.y }); b.vx = b.vy = 0; b.fly = false; b.cd = Math.max(b.cd, .3);
+        if (b.sk.say) say(b, b.sk.say, 3.4); else if (!b.me) word(b, 'ult', 2.4);
+        if (b.team === 0 && !b.me) duo('ult', b);
+        later(.035, function () { if (!b.dead && !S.over) fireSkill(b, k, dx, dy, pw, tx, ty); });
+      }
+      function fireSkill(b, k, dx, dy, pw, tx, ty) {
+        var d, i;
+        if (k === 'roll') { launch(b, dx, dy, 1, b.i); b.roll = S.t + 1.5; }
+        else if (k === 'chain') { b.vx = b.vy = 0; b.fly = false; b.zip = { n: 7, t: S.t, h: {}, dx: dx, dy: dy, pw: pw }; }
+        else if (k === 'bomb') { launch(b, dx, dy, Math.max(.6, pw), b.i); b.bomb = true; }
+        else if (k === 'heal') { ev('tea', { i: b.i, x: b.x, y: b.y }); blast(b, b.x, b.y, 105, 16, 330, k); B.forEach(function (o) { if (o.team !== b.team) return; if (o.dead) o.dead = Math.min(o.dead, .8); else { o.hp = Math.min(o.mhp, o.hp + o.mhp * .55); ev('heal', { i: o.i, v: Math.round(o.mhp * .55) }); } }); if (b.me) launch(b, dx, dy, pw, b.i); }
+        else if (k === 'stomp') { if (tx == null) { d = clamp(pw, .3, 1) * 300; tx = b.x + dx * d; ty = b.y + dy * d; } b.vx = b.vy = 0; b.fly = false; b.air = { t: 0, d: .5, x: b.x, y: b.y, tx: clamp(tx, 24, W - 24), ty: clamp(ty, 24, H - 24) }; }
+        else if (k === 'freeze') { ev('blast', { x: b.x, y: b.y, r: 180, team: b.team, me: b.me, fx: k }); foesOf(b).forEach(function (o) { if (hyp(o.x - b.x, o.y - b.y) < 180) { o.ice = S.t + 2.6; o.vx = o.vy = 0; o.fly = false; hurt(o, 9, b); } }); launch(b, dx, dy, Math.max(.6, pw), b.i); }
+        else if (k === 'pull') { ev('suck', { x: b.x, y: b.y, r: 200, i: b.i }); foesOf(b).forEach(function (o) { var q = hyp(o.x - b.x, o.y - b.y); if (q < 200) { o.vx = (b.x - o.x) * 3.4; o.vy = (b.y - o.y) * 3.4; o.fly = false; o.ice = S.t + .4; } }); later(.42, function () { if (!b.dead) blast(b, b.x, b.y, 88, 27, 380, k); }); }
+        else { for (i = -3; i < 4; i++) if (i) { var a = Math.atan2(dy, dx) + i * .21, v = VMAX * Math.max(.75, pw); S.ghosts.push({ i: b.i, x: b.x, y: b.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, r: 15, l: .95, h: {} }); } launch(b, dx, dy, Math.max(.75, pw), b.i); }
+      }
+      S.cast = cast;
+      function useSkill(b) {   // 队友和狐狸：攒满了、有合适的人就放
+        if (b.en < 100 || S.t - S.castAt < 2.4 || b.fly || b.air || b.ice > S.t || (b.act && (b.act.k === 'fish' || b.act.k === 'sleep' || b.act.k === 'rest' || b.act.k === 'yeet' || b.act.k === 'home'))) return false;
+        var k = b.sk.fx, o; if (k === 'heal') { o = B.filter(function (q) { return q.team === b.team && (q.dead > 1.5 || q.hp < q.mhp * .5); }).length > 1; if (!o) return false; cast(b, 0, b.team ? 1 : -1, .5); return true; }
+        o = near(b, foesOf(b).filter(function (q) { return !q.hide; }), k === 'freeze' || k === 'pull' ? 150 : 230); if (!o) { o = pushAt(b); if (hyp(o.x - b.x, o.y - b.y) > 190 || k === 'freeze' || k === 'pull') return false; }
+        cast(b, o.x - b.x, o.y - b.y, clamp((hyp(o.x - b.x, o.y - b.y) + 70) * K / VMAX, .5, 1), o.x, o.y); return true;
+      }
+      function zip(b) {   // 连环撞：一个接一个地闪过去
+        var z = b.zip; if (S.t < z.t) return; var L = foesOf(b).concat(S.towers.filter(function (w) { return !w.dead && w.team !== b.team; }), open(1 - b.team) ? [S.nests[1 - b.team]] : [], S.koi.on ? [S.koi] : []).filter(function (o) { return hyp(o.x - b.x, o.y - b.y) < 235 && (z.h[key(o)] || 0) < (o.p ? 3 : 2); });
+        L.sort(function (p, q) { return (z.h[key(p)] || 0) - (z.h[key(q)] || 0) || hyp(p.x - b.x, p.y - b.y) - hyp(q.x - b.x, q.y - b.y); }); var o = L[0]; if (!o || z.n-- <= 0) { b.zip = null; if (z.n === 7) launch(b, z.dx, z.dy, z.pw, b.i); return; }
+        z.h[key(o)] = (z.h[key(o)] || 0) + 1; var a = Math.atan2(o.y - b.y, o.x - b.x) + (rnd() - .5) * .5, x0 = b.x, y0 = b.y, m = o.r + b.r + 2; b.x = clamp(o.x + Math.cos(a) * m, b.r, W - b.r); b.y = clamp(o.y + Math.sin(a) * m, b.r, H - b.r); z.t = S.t + .11; b.hitT = {}; ev('zip', { x: x0, y: y0, x1: b.x, y1: b.y, i: b.i, n: 7 - z.n, ox: o.x, oy: o.y }); impact(b, o, VMAX * .5);
+      }
+      function key(o) { return o.uid || (o.uid = ++UID); }
+      function ghosts(dt) {
+        for (var i = S.ghosts.length - 1; i >= 0; i--) { var g = S.ghosts[i], b = B[g.i], q = Math.exp(-K * .8 * dt), dead = false; g.l -= dt; g.vx *= q; g.vy *= q; g.x += g.vx * dt; g.y += g.vy * dt; if (g.x < g.r || g.x > W - g.r) { g.vx *= -1; g.x = clamp(g.x, g.r, W - g.r); } if (g.y < g.r || g.y > H - g.r) { g.vy *= -1; g.y = clamp(g.y, g.r, H - g.r); }
+          foesOf(b).forEach(function (o) { if (!g.h[o.i] && hyp(o.x - g.x, o.y - g.y) < g.r + o.r) { g.h[o.i] = 1; hurt(o, 15, b); o.vx += g.vx * .35; o.vy += g.vy * .35; o.fly = false; ev('hit', { x: g.x, y: g.y, v: .5, me: b.me, team: b.team }); } });
+          S.mobs.forEach(function (m) { if (!m.dead && m.team !== b.team && hyp(m.x - g.x, m.y - g.y) < g.r + 9) hurt(m, 30, b); });
+          S.towers.concat(S.nests).forEach(function (w) { if (!w.dead && w.team !== b.team && hyp(w.x - g.x, w.y - g.y) < g.r + w.r) { hurt(w, 13, b); dead = true; ev('hit', { x: g.x, y: g.y, v: .4, me: b.me, team: b.team }); } });
+          if (dead || g.l <= 0) S.ghosts.splice(i, 1); }
+      }
+
+      // ── 跟队友说话：点头像，挑一句。夸了来劲，求救就来，说重了会撂挑子；别人听见会酸 ──
+      var TALK = { kua: ['厉害啊', '夸了'], sun: ['你行不行', '损了'], jiu: ['救我', '喊'], jiao: ['拜托啦', '冲'] };
+      S.talk = function (i, k) {
+        var b = B[i], T = b && b.tm; if (!b || b.team || b.me || S.over || S.t < (S.talkT || 0) || !TALK[k]) return false; S.talkT = S.t + 2.5; S.duoEnd = S.t + 3; S.duoId = (S.duoId || 0) + 1; sayQ = [];
+        speak(ME, TALK[k][0]); b.st.kua += k === 'kua' || k === 'jiao' ? 1 : 0; note(k === 'kua' ? '你夸了' + b.p.name + '一句' : k === 'sun' ? '你问' + b.p.name + '到底行不行' : k === 'jiu' ? '你喊' + b.p.name + '来救你' : '你冲' + b.p.name + '撒了个娇', 2);
+        later(.75, function () { word(b, 't_' + k, 4.5); });
+        if (!b.dead) { if (k === 'kua') { b.en = Math.min(100, b.en + 45); begin(b, rnd() < .5 ? 'assist' : 'fight'); } else if (k === 'sun') { b.en = Math.min(100, b.en + 30); begin(b, rnd() < T.jiang * .06 ? 'yeet' : 'dive'); } else if (k === 'jiu') begin(b, rnd() < T.lan * .04 ? 'ignore' : ME.hp < ME.mhp * .35 ? 'home' : 'guard'); else begin(b, S.camps.some(function (c) { return c.on && c.side === 0; }) ? 'save' : 'follow'); }
+        if (k !== 'sun') { var o = B.filter(function (q) { return !q.team && !q.me && q !== b; }).sort(function (p, q) { return (q.tm.bao + rnd() * 5) - (p.tm.bao + rnd() * 5); })[0]; if (o && rnd() < .75) later(2.1, function () { word(o, 'cu', 4); }); }
+        return true;
+      };
+
+      // ── 走一步 ──
+      S.step = function (dt) {
+        if (S.paused) return; if (S.over) { S.t += dt; flushSay(); return; }
+        if (S.vote && !S.vote.done) { S.vote.wait -= dt; if (S.vote.wait <= 0) S.castVote(false); }
+        S.t += dt; var i, j, b, o, d, sp, m;
+        if (S.t > 9 && !S.k2) { S.k2 = 1; duo('start'); }
+        if (S.t > 1 && (S.kick || (S.kick = 1)) < 5 && S.t > S.kick * 1.5 - .5) { b = B[S.kick++]; if (b.team === 0) fire('start', { only: b }); }
+        for (i = 0; i < todo.length; i++) if (todo[i].t <= S.t) { var td = todo.splice(i--, 1)[0]; td.f(); }
+        if (!ME.dead) gain(5.2 * dt); if (S.ghosts.length) ghosts(dt);
+        // 小兵
+        if (S.t > S.nextWave) { S.nextWave += 10; wave(); }
+        for (i = 0; i < S.mobs.length; i++) mob(S.mobs[i], dt);
+        if (S.mobs.length && (S.tk = (S.tk || 0) + 1) % 30 === 0) S.mobs = S.mobs.filter(function (q) { return !q.dead; });
+        // 灯笼
+        S.camps.forEach(function (c) { if (!c.on && S.t > c.at) { c.on = true; c.keep = null; ev('lamp', { c: c.i }); if (c.side === 0 && S.t - (seen.lamp || -99) > 20) { seen.lamp = S.t; fire('lamp', { c: c }); } } });
+        koi(dt);
+        // 人
+        for (i = 0; i < B.length; i++) {
+          b = B[i];
+          if (b.dead) { b.dead -= dt; if (b.dead <= 0) { b.dead = 0; b.hp = b.mhp; home(b); b.cd = .3; ev('back', { i: i }); } continue; }
+          if (b.cd > 0) b.cd -= dt;
+          if (!b.me) b.en = Math.min(100, b.en + dt * (b.team ? 2.1 + lv * .12 : 3));
+          if (b.air) { var ar = b.air; ar.t += dt; var ap = Math.min(1, ar.t / ar.d); b.x = ar.x + (ar.tx - ar.x) * ap; b.y = ar.y + (ar.ty - ar.y) * ap; if (ap >= 1) { b.air = null; b.cd = Math.min(b.cd, .4); blast(b, b.x, b.y, 98, 34, 360, 'stomp'); } continue; }
+          if (b.zip) { zip(b); continue; }
+          if (b.ice > S.t) { b.act = null; b.th = S.t + .3; if (hyp(b.vx, b.vy) < 5) continue; }
+          var nst = MAP.nest[b.team]; if (hyp(b.x - nst[0], b.y - nst[1]) < 92 && b.hp < b.mhp) { b.hp = Math.min(b.mhp, b.hp + 34 * dt); b.healT = S.t; }
+          else if (S.t - (b.hurtT || -9) > 7) b.hp = Math.min(b.mhp, b.hp + 3 * dt);
+          if (b.big && b.big < S.t) b.big = 0; b.r = (b.me ? 22 : 18) * (b.big ? 1.3 : 1) * (b.roll > S.t ? 1.95 : 1);
+          if (b.held && b.pin) { b.vx = b.vy = 0; b.fly = false; }
+          sp = hyp(b.vx, b.vy);
+          if (sp > 0) {
+            var riv = inRiver(b.x, b.y), k = K * (riv ? .55 : 1) * (b.roll > S.t ? .5 : 1) * (b.form === 'spring' ? .86 : 1) * (b.fly ? 1 : 2.4); if (riv && sp > 160 && S.t - (b.spl || 0) > .09) { b.spl = S.t; ev('splash', { x: b.x, y: b.y }); }
+            var q = Math.exp(-k * dt); b.vx *= q; b.vy *= q; b.x += b.vx * dt; b.y += b.vy * dt; b.ang += b.vx * dt * .035;
+            if (sp < STOP) { b.vx = b.vy = 0; if (b.fly) { b.fly = false; b.ult = 0; b.spare = false; b.th = S.t + .25; if (b.bomb) bombs(b); ev('stop', { i: i }); } }
+            if (b.x < b.r) { b.x = b.r; if (b.vx < 0) { b.vx *= b.form === 'spring' ? -1 : -.86; wall(b); } } if (b.x > W - b.r) { b.x = W - b.r; if (b.vx > 0) { b.vx *= b.form === 'spring' ? -1 : -.86; wall(b); } }
+            if (b.y < b.r) { b.y = b.r; if (b.vy < 0) { b.vy *= -.86; wall(b); } } if (b.y > H - b.r) { b.y = H - b.r; if (b.vy > 0) { b.vy *= -.86; wall(b); } }
+          } else { b.x = clamp(b.x, b.r, W - b.r); b.y = clamp(b.y, b.r, H - b.r); }
+          MAP.rock.forEach(function (r) { if (bounce(b, r[0], r[1], 14, .85) > 120) wall(b); });
+          S.towers.concat(S.nests).forEach(function (w) { if (w.dead || w.team === b.team) return; var s = bounce(b, w.x, w.y, w.nest ? 32 : w.r, .8); if (s > 90 && b.fly && w.team !== b.team) { impact(b, w, s); w.hot = S.t; w.mad = b.i; } });
+          if (S.koi.on) { var s2 = bounce(b, S.koi.x, S.koi.y, S.koi.r, .85); if (s2 > 90 && b.fly) impact(b, S.koi, s2); }
+          S.camps.forEach(function (c) { if (c.on && hyp(c.x - b.x, c.y - b.y) < b.r + 13 && !(b.act && b.act.k === 'save')) lamp(b, c); });
+          b.hide = !b.fly && MAP.bush.some(function (h) { return hyp(h[0] - b.x, h[1] - b.y) < 22; });
+          if (b.sq > 0) b.sq = Math.max(0, b.sq - dt * 3);
+          if (!b.me && !b.fly && !(b.held)) { if (useSkill(b)) {} else if (b.act) act(b, dt); else if (S.t > b.th) decide(b); }
+        }
+        for (i = 0; i < B.length; i++) for (j = i + 1; j < B.length; j++) if (!B[i].dead && !B[j].dead) pair(B[i], B[j]);
+        if (S.mobs.length) for (i = 0; i < B.length; i++) { b = B[i]; if (b.dead || !b.fly || b.air) continue; sp = hyp(b.vx, b.vy); if (sp < 90) continue; for (j = 0; j < S.mobs.length; j++) { m = S.mobs[j]; if (m.dead || m.team === b.team) continue; if (hyp(m.x - b.x, m.y - b.y) < b.r + 10) { hurt(m, 30, b); b.vx *= .985; b.vy *= .985; ev('hit', { x: m.x, y: m.y, v: .25, me: b.me || b.by === 0, team: b.team, small: true }); } } }
+        // 塔和窝开火
+        S.towers.concat(S.nests).forEach(function (w) { gun(w, dt); });
+        for (i = S.shots.length - 1; i >= 0; i--) shot(S.shots[i], dt) && S.shots.splice(i, 1);
+        // 天黑
+        if (!S.dusk && S.t > DAY) { S.dusk = true; ev('dusk'); }
+        if (S.t > END) { var a = towersOf(0).length + S.score[0] / 1000, c = towersOf(1).length + S.score[1] / 1000; finish(a >= c ? 0 : 1, 'time'); }
+        flushSay();
+      };
+      function wall(b) { if (b.fly) { b.combo++; ev('wall', { x: b.x, y: b.y }); } }
+      function pair(a, b) {
+        if (a.air || b.air || a.zip || b.zip) return;
+        var dx = b.x - a.x, dy = b.y - a.y, m = a.r + b.r, d2 = dx * dx + dy * dy; if (d2 >= m * m) return;
+        var d = Math.sqrt(d2) || .01, nx = dx / d, ny = dy / d, ov = m - d, sa = hyp(a.vx, a.vy), sb = hyp(b.vx, b.vy), ma = a.f.m * (a.big ? 1.5 : 1) * (a.roll > S.t ? 7 : 1), mb = b.f.m * (b.big ? 1.5 : 1) * (b.roll > S.t ? 7 : 1), t = ma + mb;
+        a.x -= nx * ov * mb / t; a.y -= ny * ov * mb / t; b.x += nx * ov * ma / t; b.y += ny * ov * ma / t;
+        var rv = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny; if (rv >= 0) return; var J = -(1.9) * rv / (1 / ma + 1 / mb);
+        a.vx -= J / ma * nx; a.vy -= J / ma * ny; b.vx += J / mb * nx; b.vy += J / mb * ny;
+        var A = sa >= sb ? a : b, V = A === a ? b : a, s = Math.max(sa, sb); if (s < 90) return;
+        if (A.team !== V.team) {
+          if (A.fly) { if (V.guard > S.t && A.team === 1 && S.t - (V.blk || -9) > 1) { V.blk = S.t; V.st.block++; ev('block', { i: V.i, x: V.x, y: V.y }); if (V.st.block === 1 || V.st.block === 4) note(V.p.name + '挡在你前面，替你挨了狐狸一撞', 3); } impact(A, V, s); if (V.fly && Math.min(sa, sb) > 140) impact(V, A, Math.min(sa, sb)); if (!V.dead) { V.fly = false; } }
+        } else if (A.fly) {   // 台球：把自己人顶出去
+          if (s > 170) {
+            V.fly = true; V.by = A.by; V.hitT = {}; V.combo = 0; V.boom = false; V.ult = A.ult; V.amb = 1; if (V.act && (V.act.k === 'fish' || V.act.k === 'sleep')) V.act = null;
+            if (S.t - (V.bmp || -9) > .5) { V.bmp = S.t; ev('bump', { a: A.i, b: V.i, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+              if (A.act && A.act.k === 'bump' && A.act.aim === V.i) { A.st.bump++; A.act = null; note(A.p.name + '故意把' + nick(V) + '撞飞了', 3); if (!V.me) word(V, 'bumped', 2); } }
+          }
+          var P = A.form === 'pot' ? V : V.form === 'pot' ? A : null; if (P && P.hp < P.mhp && S.t - (P.tea || -9) > .6) { P.tea = S.t; P.hp = Math.min(P.mhp, P.hp + 24); ev('heal', { i: P.i, v: 24 }); }
+        }
+      }
+      function lamp(b, c) {
+        c.on = false; c.at = S.t + 32; b.st.lamp++; if (c.c === 'r') b.red = S.t + 16; else b.blue = S.t + 16; ev('got', { i: b.i, c: c.i, col: c.c });
+        if (b.team === 0) {
+          var col = c.c === 'r' ? '红' : '蓝', kp = c.keep != null ? B[c.keep] : null;
+          if (b.me && kp && kp.act && kp.act.k === 'save') { kp.st.saved++; kp.act = null; b.red = b.blue = S.t + 18; note(kp.p.name + '守着' + col + '灯笼没动，留给了你', 3); ev('saved', { i: kp.i }); word(kp, 'saved', 2.4); }
+          else if (!b.me && kp && kp !== b) note(b.p.name + '把' + kp.p.name + '替你守着的' + col + '灯笼拿走了', 3);
+          else if (!b.me && !ME.dead && hyp(ME.x - c.x, ME.y - c.y) < 90) note(b.p.name + '当着你的面抢了' + col + '灯笼', 2);
+        }
+      }
+      var LN = MAP.lane;
+      function wave() { for (var t = 0; t < 2; t++) for (var l = 0; l < 3; l++) for (var k = 0; k < 2; k++) { var p = LN[l], q = t ? p[p.length - 1] : p[0]; S.mobs.push({ mob: true, team: t, l: l, x: q[0] + (k ? 7 : -7), y: q[1] + (t ? -1 : 1) * k * 12, off: (k ? 9 : -9), hp: 15, w: 1, cd: rnd() * .8, dead: false, s: rnd() * 6 }); } ev('wave'); }
+      function mob(m, dt) {
+        if (m.dead) return; m.cd -= dt; var o = null, bd = 30, i, q, d;
+        for (i = 0; i < S.mobs.length; i++) { q = S.mobs[i]; if (q.team !== m.team && !q.dead) { d = Math.abs(q.x - m.x) + Math.abs(q.y - m.y); if (d < bd) { bd = d; o = q; } } }
+        if (!o) S.towers.concat(S.nests).forEach(function (w) { if (!w.dead && w.team !== m.team && hyp(w.x - m.x, w.y - m.y) < w.r + 20) o = w; });
+        if (o) { if (m.cd <= 0) { m.cd = .85; m.hitA = S.t; if (o.mob) { o.hp -= 4.5; if (o.hp <= 0) { o.dead = true; ev('pop', { x: o.x, y: o.y, team: o.team }); } } else hurt(o, 2.6 + S.t / 90, m); } return; }
+        var P = LN[m.l], n = m.team ? P[P.length - 1 - m.w] : P[m.w]; if (!n) return; var off = m.off, tx = n[0] + (P.length === 2 ? off : off * .6 + (m.l ? -6 : 6)), ty = n[1], dx = tx - m.x, dy = ty - m.y; d = hyp(dx, dy); if (d < 9) { m.w++; return; }
+        if (P.length === 2) { var bl = S.towers[1], bl2 = S.towers[4]; [bl, bl2].forEach(function (w) { if (!w.dead && w.team === m.team && Math.abs(m.y - w.y) < 34) dx += (m.off > 0 ? 1 : -1) * 40; }); d = hyp(dx, dy); }
+        var v = 25 * dt; m.x += dx / d * v; m.y += dy / d * v;
+      }
+      function gun(w, dt) {
+        if (w.dead) return; w.cd -= dt; if (w.cd > 0) return; var R = w.nest ? 100 : 84, o = null, bd = R;
+        if (w.mad != null && S.t - w.hot < 2.5 && !B[w.mad].dead && hyp(B[w.mad].x - w.x, B[w.mad].y - w.y) < R + 12) o = B[w.mad];
+        if (!o) S.mobs.forEach(function (m) { if (m.dead || m.team === w.team) return; var d = hyp(m.x - w.x, m.y - w.y); if (d < bd) { bd = d; o = m; } });
+        if (!o) B.forEach(function (b) { if (b.dead || b.team === w.team || b.hide) return; var d = hyp(b.x - w.x, b.y - w.y); if (d < bd) { bd = d; o = b; } });
+        if (!o) return; w.cd = (w.nest ? .8 : .95) * (S.dusk ? 1.7 : 1); S.shots.push({ x: w.x, y: w.y - 30, o: o, team: w.team, d: (w.nest ? 17 : 14) + S.t / 40, t: 0 }); ev('gun', { x: w.x, y: w.y - 30, team: w.team });
+      }
+      function shot(s, dt) {
+        s.t += dt; if (s.o.dead || s.t > 2) return true; var dx = s.o.x - s.x, dy = s.o.y - s.y, d = hyp(dx, dy), v = 260 * dt;
+        if (s.o.me) for (var i = 1; i < 5; i++) { var g = B[i]; if (!g.dead && g.guard > S.t && hyp(g.x - s.x, g.y - s.y) < g.r + 8) { g.st.block++; ev('block', { i: i, x: s.x, y: s.y }); if (g.st.block === 1 || g.st.block === 5) note(g.p.name + '站到你前面，替你挡了塔的炮弹', 3); hurt(g, s.d * .6, null); return true; } }
+        if (d < v + 8) { if (s.o.mob) hurt(s.o, 9, null); else hurt(s.o, s.d, null); return true; } s.x += dx / d * v; s.y += dy / d * v; return false;
+      }
+      function koi(dt) {
+        var o = S.koi; if (!o.on) { if (S.t > o.at && o.n < 3 && S.t < DAY + 20) { var p = pick(MAP.koi); o.on = true; o.n++; o.x = p[0]; o.y = p[1]; o.hp = o.mhp = 150 + o.n * 40; o.cd = 2.5; o.koi = true; ev('koi', { x: o.x, y: o.y }); note('锦鲤大王从河里冒头了', 1); fire('koi'); duo('koi'); } return; }
+        o.cd -= dt; if (o.cd <= 0) { o.cd = 2.6; ev('slap', { x: o.x, y: o.y }); B.forEach(function (b) { var d = hyp(b.x - o.x, b.y - o.y); if (!b.dead && d < 74 && !b.fly) { hurt(b, 7, null); b.vx += (b.x - o.x) / (d || 1) * 210; b.vy += (b.y - o.y) / (d || 1) * 210; } }); }
+      }
+      // 锦鲤挨打走 hurt 里「塔」那条路，血空了在这里收
+      var hurt0 = hurt; hurt = function (o, dmg, src, how) {
+        if (o.koi) { if (!o.on) return; o.hp -= dmg; o.flash = S.t; ev('dmg', { x: o.x, y: o.y - 30, v: Math.round(dmg), team: 2, me: !!(src && src.me) }); if (src && src.me) gain(2.5);
+          if (o.hp <= 0) { o.on = false; o.at = S.t + 40; var t = src.team; B.forEach(function (b) { if (b.team === t && !b.dead) { b.big = S.t + 15; b.hp = Math.min(b.mhp, b.hp + 40); } }); src.st.koi++; ev('koiDown', { i: src.i, team: t, x: o.x, y: o.y }); note((t ? '狐狸「' + src.p.name + '」' : nick(src)) + '抢下了锦鲤大王，' + (t ? '狐狸' : '我们') + '全队变大了', 3); if (t === 0 && !src.me) word(src, 'ikill', 2); } return; }
+        hurt0(o, dmg, src, how);
+      };
+
+      // 电脑代打（只给测试用）：skill 0–1
+      S.auto = function (skill) {
+        if (ME.dead || ME.cd > 0 || ME.fly || S.over) return false; var o = weakest(ME, 260), foe = near(ME, foesOf(ME), 190), w = pushAt(ME), n = (1 - skill) * .5;
+        if (ME.hp < ME.mhp * .3 && hyp(ME.x - 200, ME.y - 664) > 90) { S.toss(0, 200 - ME.x + (rnd() - .5) * 60, 640 - ME.y, .9); return true; }
+        if (ME.hp < ME.mhp * .8 && hyp(ME.x - 200, ME.y - 664) < 90) return false;
+        var L = S.camps.filter(function (c) { return c.on && hyp(c.x - ME.x, c.y - ME.y) < 200; })[0]; o = o || (rnd() < .3 && L) || (rnd() < .55 && foe) || (S.koi.on && rnd() < .5 && S.koi) || w;
+        var a = Math.atan2(o.y - ME.y, o.x - ME.x) + (rnd() - .5) * 2 * n; S.toss(0, Math.cos(a), Math.sin(a), .65 + rnd() * .35); return true;
+      };
+      S.me = ME; S.rnd = rnd; S.lv = lv;
+      S.recap = function (max) {   // 给 AI 看的经过：按先后，分量轻的先丢
+        // 同一种事（只是狐狸的名字不一样）最多留两回；还多就先留分量重的，再按先后排好
+        var seenK = {}, L = S.log.map(function (x, i) { var q = x.x.replace(/「.*?」/g, ''), n = seenK[q] = (seenK[q] || 0) + 1; return { t: x.t, x: x.x, i: i, w: x.w - (n > 2 ? 9 : n > 1 ? .7 : 0) }; }).filter(function (x) { return x.w > 0; });
+        L.sort(function (a, b) { return b.w - a.w || a.i - b.i; }); L = L.slice(0, max || 22).sort(function (a, b) { return a.i - b.i; });
+        var part = function (t) { return t < S.over.t * .33 ? '刚开打那阵' : t < S.over.t * .7 ? '打到中间' : '快结束时'; }, cur = '', o = [];
+        L.forEach(function (x) { var p = part(x.t); if (p !== cur) { cur = p; o.push('【' + p + '】'); } if (o[o.length - 1] !== x.x) o.push(x.x + '。'); });
+        return o.join('\n');
+      };
+    }
+    var UID = 0;
+    // AI 没写到的话先用这些垫着
+    var DEF_SAY = { toss: ['啊——', '轻点！', '又是我？'], no: ['不去。'], back: ['你先请。'], ikill: ['收下了。'], loaf: ['我歇会儿。'], come: ['来了。'], deaf: ['嗯？'], win: ['赢了。'], lose: ['下一把。'], ult: ['走！'], quit: ['要不算了？'], bumped: ['你故意的？'], saved: ['拿着。'], t_kua: ['那当然。'], t_sun: ['你看着。'], t_jiu: ['来了，别动。'], t_jiao: ['……行。'], cu: ['怎么不喊我？'] };
+    var FOE_SAY = { kill: ['就这？', '回家喝茶去吧', '下一个', '肚皮挺软啊'], die: ['网卡了', '刚才那下不算', '我让你的', '等我睡醒'] };
+    root.Gorge = { Sim: Sim, MAP: MAP, FORMS: FORMS, VMAX: VMAX, K: K, PULL: PULL, W: W, H: H, inRiver: inRiver, riverY: riverY, DEF_SAY: DEF_SAY, SKILL: SKILL, BYFORM: BYFORM };
+  })(GY);
+  // 狸猫峡谷 · 找 AI 的两次
+  //   开局前一次（plan）：四个队友各自打什么主意、脾气、网名、会喊什么。打的时候一次都不找，所以不卡。
+  //   打完点「看群里怎么说」一次（after）：把真发生的经过给 AI，写群聊和私聊，顺手把下一局的主意也写了，所以接着打下一局不用再找。
+  (function (root) {
+    'use strict';
+    var WHEN = { '开局': 'start', '玩家残血': 'low', '玩家阵亡': 'dead', '玩家喊人': 'call', '被玩家甩': 'toss', '玩家老甩别人': 'passed', '玩家拿人头': 'ukill', '自己拿人头': 'ikill', '自己阵亡': 'idead', '狐狸残血': 'weak', '灯笼亮了': 'lamp', '锦鲤来了': 'koi', '丢了塔': 'lost', '推了塔': 'broke', '快赢了': 'ahead', '快输了': 'behind', '冤家拿人头': 'rkill' };
+    var DO = { '跟着玩家': 'follow', '挡在玩家前面': 'guard', '给玩家留灯笼': 'save', '把人头让给玩家': 'assist', '抢人头': 'steal', '抢灯笼': 'take', '一个人冲塔': 'dive', '去钓鱼': 'fish', '躲草丛': 'hide', '撞队友': 'bump', '把玩家甩出去': 'yeet', '替玩家报仇': 'avenge', '回窝睡觉': 'sleep', '送玩家回窝': 'home', '装没看见': 'ignore', '打锦鲤': 'koi', '推塔': 'push', '原地跳舞': 'dance' };
+    var FORM = { '石磨': 'mill', '飞镖': 'dart', '鞭炮': 'cracker', '茶壶': 'pot', '弹簧': 'spring' };
+    var FX = { '变大碾过去': 'roll', '一个接一个撞': 'chain', '撞上炸一片': 'bomb', '全队回血': 'heal', '从天上砸下来': 'stomp', '把狐狸定住': 'freeze', '把狐狸吸过来': 'pull', '变出一排分身': 'clone' };
+    var DUO = { '开局': 'start', '没事': 'idle', '抢人头': 'steal', '摸鱼': 'loaf', '被甩': 'toss', '放大招': 'ult', '被打回窝': 'idead', '玩家被打回窝': 'dead', '推了塔': 'broke', '丢了塔': 'lost', '锦鲤来了': 'koi', '快赢了': 'ahead', '快输了': 'behind' };
+    var TALK = { '夸': 't_kua', '损': 't_sun', '求救': 't_jiu', '撒娇': 't_jiao' };
+    var SAY = { '被甩': 'toss', '不让甩': 'no', '反手甩你': 'back', '摸鱼': 'loaf', '来了': 'come', '没听': 'deaf', '抢到': 'ikill', '被队友撞': 'bumped', '留灯笼': 'saved', '投降': 'quit', '一起飞': 'ult', '赢': 'win', '输': 'lose' };
+    var TEM = { '护': 'bao', '抢': 'qiang', '莽': 'mang', '懒': 'lan', '犟': 'jiang' };
+
+    var GAME = '手机里有个小游戏叫「狸猫峡谷」。{{user}}拉了四个人开黑，对面是五只狐狸。进了峡谷的人头上都会长出狸猫耳朵，每个人都像弹弓上的石子：往后一拽，一松手就飞出去撞人、撞塔。{{user}}可以甩自己，也可以抓住队友甩出去。先把对面的窝掀了就赢。';
+    var SHAPE = '每个人写成这样一段 JSON，四个人放进一个数组：\n' +
+      '{"名":"","网名":"","变":"","脾气":{"护":0,"抢":0,"莽":0,"懒":0,"犟":0},"冤家":"","小算盘":"","大招":{"效果":"","名":"","喊":""},"打算":[{"当":"","做":"","对谁":"","说":""}],"话":{"被甩":["","",""],"不让甩":[""],"反手甩你":[""],"摸鱼":["",""],"来了":["",""],"没听":["",""],"抢到":["","",""],"被队友撞":[""],"留灯笼":[""],"投降":[""],"一起飞":[""],"赢":[""],"输":[""]},"回你":{"夸":["",""],"损":["",""],"求救":["",""],"撒娇":["",""]},"吃醋":["",""]}\n\n' +
+      '网名：这个人自己会取的游戏名，像真人号上挂着的那种。\n' +
+      '变：变成什么去撞人，从「' + Object.keys(FORM).join('、') + '」里挑（石磨厚重撞塔疼，飞镖快、撞人疼，鞭炮撞上会炸开一片，茶壶撞到队友给对方回血，弹簧越弹越疼）。\n' +
+      '脾气：0 到 10。护是护着{{user}}，抢是抢人头抢灯笼，莽是一个人往前冲，懒是钓鱼睡觉躲着，犟是不听安排、被甩会还手。照这个人的性子给，拉开差距。\n' +
+      '冤家：四个人里跟谁不对付就写谁的名字，会在场上互相撞。没有就空着。\n' +
+      '小算盘：开局前心里打的主意，一句话。{{user}}打完才看得到。\n' +
+      '大招：每个人的看家本事，十几秒就能放一次。效果从「' + Object.keys(FX).join('、') + '」里挑，四个人挑不一样的。名是招式名，两到六个字，要响亮又好笑，看名字就知道是谁的。喊是放的时候吼的那一句。\n' +
+      '打算：六到八条，「当」发生了什么、就去「做」什么、嘴里「说」一句。\n' +
+      '　当，从这些里挑：' + Object.keys(WHEN).join('、') + '。\n' +
+      '　做，从这些里挑：' + Object.keys(DO).join('、') + '。\n' +
+      '　对谁：只有「撞队友」要写，写队友的名字。\n' +
+      '　灯笼是场上的加成，谁碰到归谁。锦鲤大王从河里冒头，谁最后撞倒它，那一队全体变大。\n' +
+      '话：别的时候随口喊的。「没听」是{{user}}喊人而这个人没打算去，「抢到」是自己拿了人头。\n' +
+      '回你：{{user}}打着打着点开这个人的头像说了一句，这个人怎么回。夸是「厉害啊」，损是「你行不行」，求救是「救我」，撒娇是「拜托啦」。\n' +
+      '吃醋：听见{{user}}夸别人、求别人的时候，忍不住冒出来的一句。\n' +
+      '「说」和「话」会变成头顶上的小气泡，打得正急，十来个字，是这个人的口气，换个人就说不出来。同一样写了几句的，几句说的是不同的事。\n\n' +
+      'JSON 写完，空一行写 ---，再写他们打的时候怎么互相接话。写二十来段，一段两到四句，你一句我一句，每句十来个字，接着前一个人的话说。格式是这样，一行一条：\n当|没事\n名字|说的话\n名字|说的话\n当|抢人头|抢的那个人的名字\n名字|说的话\n名字|说的话\n\n' +
+      '当，从这些里挑：' + Object.keys(DUO).join('、') + '。抢人头、摸鱼、被甩、放大招、被打回窝，后面要写是谁。\n' +
+      '一半写「没事」：暂时没打起来，他们闲扯。扯平时那点事，互相看不惯的地方，拐着弯打听{{user}}，跟打狐狸没关系也行。别的每样一两段。谁跟谁说话要换着来，四个人都有份。';
+
+    function people(L) { return L.map(function (c) { return '【' + c.name + '】\n' + c.persona; }).join('\n\n'); }
+
+    function mine(o) { return o.me ? '\n\n【{{user}}】\n' + o.me : ''; }
+    function planPrompt(o) {
+      return GAME + '\n\n这四个人是真的在玩。想赢还是想看热闹、给谁面子、跟谁较劲，都是他们自己的主意。先读读他们是谁，想想这样的人打起游戏来什么德性：平时端着的人，被人甩飞的时候不一定端得住。\n\n' +
+        people(o.team) + mine(o) + (o.story ? '\n\n【他们和{{user}}最近的事】\n' + o.story : '') + (o.last ? '\n\n【上一局】\n' + o.last : '') + '\n\n' + SHAPE + '\n\n从 JSON 开始写，前后不用解释。';
+    }
+
+    // 打完：经过已经是人话，不给数字表。先群聊（一行一条，出来一行画一行），再把下一局的主意写在 === 后面
+    function afterPrompt(o) {
+      return GAME + '\n\n刚打完一局，' + (o.win ? '赢了' : '输了') + '。下面是真发生过的事，「你」就是{{user}}。\n\n' + o.recap + '\n\n' + (o.extra ? o.extra + '\n\n' : '') +
+        '【这四个人】\n' + people(o.team) + mine(o) + (o.story ? '\n\n【他们和{{user}}最近的事】\n' + o.story : '') + (o.last ? '\n\n【上一次开黑】\n' + o.last : '') +
+        '\n\n【开局前各人心里的主意，别人都不知道】\n' + o.team.map(function (c) { return c.name + '：' + (c.scheme || '没想什么'); }).join('\n') +
+        '\n\n现在写打完以后，他们在开黑群里说的话。他们看见了场上发生的每一件事，包括{{user}}偏心谁、谁偷懒、谁抢了谁的。' +
+        '\n\n这个群平时大概这样（别的群的例子，看个热闹劲儿就行）：\n' + EX +
+        '\n\n像这样，一个人抓着一件事不放，别人各怀各的心思接话，有人护短，有人拆台，有人答非所问。挑这一局里最好笑、最下不来台的一两件事往下聊，聊到热闹的时候停。{{user}}在群里看着，没说话。' +
+        '\n\n写法，一行一条：\n名字|说的话\n群|群里弹出来的系统提示，真有人动了手才写\n私|名字|单独发给{{user}}的话\n\n群聊写二十来条。私聊有人想说才写，说的是在群里不肯说的。' +
+        '\n\n写完空一行，写一行 ===，接着写下一局。这一局的事他们都记着，气没消的、尝到甜头的、不服气的，下一局的脾气、小算盘和说的话都会跟着变。\n' + SHAPE;
+    }
+    var EX = '老周|谁把我从河里甩出去的\n老周|我竿子还在里面\n阿芹|你在打游戏还是在钓鱼\n老周|都在\n豆子|他钓上来过吗\n阿芹|钓上来一只你\n群|豆子 将群名改为「河边打捞队」\n老周|改回去\n豆子|你先说你为什么挂机\n老周|信号不好\n阿芹|你就坐我旁边\n私|阿芹|别听他们的，你最后那下我录下来了，发你一个人';
+
+    // ── 读回来的 ──
+    function jsonIn(t) {
+      t = String(t || '').replace(/```(?:json)?/gi, ''); var a = t.indexOf('['); if (a < 0) return [];
+      var z = t.lastIndexOf(']'); if (z > a) { try { return JSON.parse(t.slice(a, z + 1)); } catch (e) {} }
+      // 断在半截、或者某一个人写坏了：一个人一个人地捞
+      var out = [], d = 0, s = -1, q = false, i, c;
+      for (i = a; i < t.length; i++) { c = t[i]; if (q) { if (c === '\\') i++; else if (c === '"') q = false; continue; } if (c === '"') q = true; else if (c === '{') { if (!d++) s = i; } else if (c === '}') { if (!--d && s >= 0) { try { out.push(JSON.parse(t.slice(s, i + 1))); } catch (e) {} s = -1; } } }
+      return out;
+    }
+    function str(v, n) { return String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n || 60); }
+    function list(v) { return (Array.isArray(v) ? v : [v]).map(function (x) { return str(x, 40); }).filter(Boolean); }
+    // 认不出的词扔掉，少了的让引擎用自己的垫上；名字对不上的人不要
+    function readPlan(t, names) {
+      var L = Array.isArray(t) ? t : jsonIn(String(t || '').split(/^\s*-{3,}\s*$/m)[0]), by = {};
+      L.forEach(function (o) {
+        if (!o || typeof o !== 'object') return; var nm = str(o['名'], 40), n = names.filter(function (x) { return x === nm || (nm && (x.indexOf(nm) >= 0 || nm.indexOf(x) >= 0)); })[0]; if (!n || by[n]) return;
+        var tm = {}, k, T = o['脾气'] || {}, say = {}, W = o['话'] || {}; for (k in TEM) tm[TEM[k]] = T[k] == null ? 4 : Math.max(0, Math.min(10, +T[k] || 0));
+        for (k in SAY) if (W[k]) { var w = list(W[k]); if (w.length) say[SAY[k]] = w; }
+        var U = o['大招'] || {}, R = o['回你'] || {}; for (k in TALK) if (R[k]) { var w3 = list(R[k]); if (w3.length) say[TALK[k]] = w3; } if (o['吃醋']) { var w4 = list(o['吃醋']); if (w4.length) say.cu = w4; }
+        by[n] = { name: n, ult: FX[str(U['效果'])] ? { fx: FX[str(U['效果'])], n: str(U['名'], 10), say: str(U['喊'], 40) } : null, nick: str(o['网名'], 16), form: FORM[str(o['变'])] || '', tem: tm, rival: names.filter(function (x) { return x !== n && x === str(o['冤家'], 40); })[0] || '', scheme: str(o['小算盘'], 120), say: say,
+          plan: (Array.isArray(o['打算']) ? o['打算'] : []).map(function (q) { return q && { when: WHEN[str(q['当'])], act: DO[str(q['做'])], to: str(q['对谁'], 40), say: str(q['说'], 40) }; }).filter(function (q) { return q && q.when && q.act; }).slice(0, 10) };
+      });
+      return by;
+    }
+    function readDuos(t, names) {
+      var out = [], cur = null; t = String(t || ''); var m0 = t.search(/^\s*-{3,}\s*$/m); if (m0 >= 0) t = t.slice(m0);
+      t.split('\n').forEach(function (l) {
+        l = l.trim().replace(/^```.*$/, ''); var m = l.match(/^当\s*[|｜]\s*([^|｜]+?)\s*(?:[|｜]\s*(.+?)\s*)?$/); if (m) { cur = DUO[m[1]] ? { when: DUO[m[1]], who: names.indexOf(m[2]) >= 0 ? m[2] : '', L: [] } : null; if (cur) out.push(cur); return; }
+        m = l.match(/^([^|｜]{1,40}?)\s*[|｜]\s*(.+)$/); if (m && cur && names.indexOf(m[1]) >= 0) cur.L.push({ n: m[1], x: str(m[2], 40) });
+      });
+      return out.filter(function (d) { return d.L.length > 1; }).slice(0, 60);
+    }
+    // 群聊一行一行认；=== 后面是下一局。流着来的时候最后一行可能还没写完，done 之前不收
+    function readChat(t, names, done) {
+      t = String(t || '').replace(/^\s*```\w*\s*$/gm, ''); var cut = t.search(/^\s*={3,}\s*$/m), head = cut < 0 ? t : t.slice(0, cut), L = head.split('\n'), out = [];
+      if (!done && cut < 0) L.pop();
+      L.forEach(function (l) {
+        l = l.trim(); var m; if (!l) return;
+        if ((m = l.match(/^群\s*[|｜]\s*(.+)$/))) return out.push({ k: 'sys', x: m[1] });
+        if ((m = l.match(/^私\s*[|｜]\s*([^|｜]+?)\s*[|｜]\s*(.+)$/))) return who(m[1]) && out.push({ k: 'pm', n: who(m[1]), x: m[2] });
+        if ((m = l.match(/^([^|｜]{1,40}?)\s*[|｜]\s*(.+)$/)) && who(m[1])) out.push({ k: 'say', n: who(m[1]), x: m[2] });
+      });
+      function who(n) { n = n.trim(); return names.filter(function (x) { return x === n; })[0] || names.filter(function (x) { return x.indexOf(n) >= 0 || n.indexOf(x) >= 0; })[0]; }
+      return { lines: out, rest: cut < 0 ? '' : t.slice(cut).replace(/^\s*={3,}/, '') };
+    }
+    root.GorgeAI = { planPrompt: planPrompt, afterPrompt: afterPrompt, readPlan: readPlan, readDuos: readDuos, readChat: readChat, WHEN: WHEN, DO: DO, FORM: FORM };
+  })(GY);
+  // 狸猫峡谷 · 画面、手感、声音（canvas 画地图上的一切，横幅和提示用 DOM）
+  (function (root) {
+    'use strict';
+    var win = root.win || (typeof window !== 'undefined' ? window : root), document = win.document;
+    var G = root.Gorge, W = G.W, H = G.H, PI = Math.PI, FONT = '"GyTitle","PingFang SC","Microsoft YaHei",sans-serif', BODY = '-apple-system,"PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif';
+    var US = '#3FA7C4', FOE = '#D9483B', ME = '#F6BE3B', INK = '#2A2017', PAPER = '#FBF3E2';
+    function hyp(a, b) { return Math.sqrt(a * a + b * b); }
+    function cl(v, a, b) { return v < a ? a : v > b ? b : v; }
+    function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+
+    // ── 声音：现合成的，不下载 ──
+    function Sound() {
+      var c = null, out, on = true, last = {};
+      function up() { if (c) { if (c.state === 'suspended') c.resume(); return true; } try { c = new (win.AudioContext || win.webkitAudioContext)(); out = c.createGain(); out.gain.value = .5; var k = c.createDynamicsCompressor(); out.connect(k); k.connect(c.destination); return true; } catch (e) { return false; } }
+      function tone(f0, f1, t, v, type, at) { var o = c.createOscillator(), g = c.createGain(), n = c.currentTime + (at || 0); o.type = type || 'sine'; o.frequency.setValueAtTime(f0, n); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), n + t); g.gain.setValueAtTime(0.0001, n); g.gain.exponentialRampToValueAtTime(v, n + .006); g.gain.exponentialRampToValueAtTime(.0001, n + t); o.connect(g); g.connect(out); o.start(n); o.stop(n + t + .02); }
+      function noise(t, v, f, q, at, f1) { var n = c.currentTime + (at || 0), b = c.createBuffer(1, c.sampleRate * t, c.sampleRate), d = b.getChannelData(0), i; for (i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length); var s = c.createBufferSource(), k = c.createBiquadFilter(), g = c.createGain(); s.buffer = b; k.type = 'bandpass'; k.frequency.setValueAtTime(f, n); if (f1) k.frequency.exponentialRampToValueAtTime(f1, n + t); k.Q.value = q || 1; g.gain.value = v; s.connect(k); k.connect(g); g.connect(out); s.start(n); }
+      function wood(f, v, at) { tone(f, f * .98, .16, v, 'triangle', at); tone(f * 2.76, f * 2.7, .06, v * .4, 'sine', at); }
+      var P = {
+        launch: function (v) { noise(.22, .25 + v * .3, 500, .7, 0, 1800); tone(180, 420, .12, .12, 'triangle'); },
+        hit: function (v) { tone(210 - v * 60, 48, .16 + v * .1, .35 + v * .5, 'sine'); noise(.06, .2 + v * .3, 1400, .6); },
+        pop: function () { tone(520, 900, .07, .1, 'sine'); },
+        wall: function () { wood(300, .12); },
+        bump: function () { wood(520, .22); wood(390, .16, .05); },
+        belly: function () { tone(150, 62, .28, .8, 'sine'); noise(.05, .3, 700, .5); tone(150, 62, .26, .6, 'sine', .15); },
+        lamp: function () { [659, 880, 1175].forEach(function (f, i) { wood(f, .2, i * .07); }); },
+        heal: function () { tone(600, 1100, .22, .1, 'sine'); },
+        splash: function () { noise(.16, .16, 1100, .5, 0, 380); },
+        gun: function () { tone(300, 130, .1, .07, 'square'); },
+        fall: function () { noise(.7, .6, 240, .4, 0, 70); tone(110, 34, .6, .7, 'sine'); },
+        koi: function () { noise(.5, .4, 500, .4, 0, 1600); [392, 523, 659, 784].forEach(function (f, i) { wood(f, .22, .1 + i * .09); }); },
+        full: function () { [523, 659, 784, 1047].forEach(function (f, i) { wood(f, .22, i * .06); }); },
+        ult: function () { for (var i = 0; i < 5; i++) { tone(130, 60, .2, .7, 'sine', i * .1); noise(.05, .3, 900, .5, i * .1); } noise(.6, .5, 300, .5, .5, 2600); },
+        kill: function (n) { P.belly(); for (var i = 0; i < Math.min(n, 5); i++) wood([523, 659, 784, 880, 1047][i], .24, .1 + i * .08); },
+        dead: function () { [392, 330, 262].forEach(function (f, i) { wood(f, .22, i * .12); }); },
+        win: function () { [523, 523, 659, 784, 659, 784, 1047].forEach(function (f, i) { wood(f, .26, i * .12); if (i % 2 === 0) tone(140, 60, .2, .5, 'sine', i * .12); }); },
+        lose: function () { [440, 392, 330, 294, 220].forEach(function (f, i) { wood(f, .22, i * .2); }); },
+        talk: function (i) { var f = [420, 250, 180, 330, 140, 290][i % 6]; for (var k = 0; k < 3; k++) tone(f * (1 + Math.random() * .3), f * (.9 + Math.random() * .3), .055, .07, 'triangle', k * .075); },
+        skill: function () { noise(.35, .4, 400, .5, 0, 3000); tone(120, 50, .35, .8, 'sine', .08); [523, 784].forEach(function (f, i) { wood(f, .22, .05 + i * .07); }); },
+        zip: function () { noise(.07, .35, 2400, 1.2, 0, 900); tone(500, 180, .07, .2, 'triangle'); },
+        ice: function () { [1568, 1319, 1760].forEach(function (f, i) { wood(f, .14, i * .05); }); noise(.3, .2, 5000, 1); },
+        tick: function () { wood(784, .16); }, no: function () { wood(240, .24); wood(200, .22, .09); }
+      };
+      return { up: up, set: function (v) { on = v; }, play: function (k, a) { if (!on || !c || c.state !== 'running' || !P[k]) return; var n = Date.now(); if (n - (last[k] || 0) < (k === 'pop' || k === 'gun' || k === 'splash' ? 70 : 35)) return; last[k] = n; try { P[k](a == null ? .5 : a); } catch (e) {} } };
+    }
+
+    // ── 一局的画面 ──
+    function View(box, sim, A, o) {
+      var S = sim, B = S.balls, cv = box.querySelector('.gy-cv'), x = cv.getContext('2d'), over = box.querySelector('.gy-over'), snd = o.sound, dpr = 1, k = 1, fz = 1, dead = false;
+      var cam = { x: W / 2, y: H / 2, z: 1, sh: 0 }, ts = 1, slowV = 1, slowT = 0, flash = 0, stop = 0, now = 0, P = [], txt = [], bubs = {}, pings = [], grab = null, fly = [], waves = [], zips = [], marks = [], fires = [], teas = [], hideT = 0, bandT = 0, fcol = '#FFF3CF', night = null, first = !!o.first, step = first ? 0 : 9, stepT = 0, toast = 0, hintA = 0;
+      var img = A.img, face = A.face;
+      function size() { var pr = cv.parentNode, s = Math.min(pr.clientWidth / W, pr.clientHeight / H); if (!(s > 0)) return; dpr = Math.min(win.devicePixelRatio || 1, 2.5); cv.style.width = Math.round(W * s) + 'px'; cv.style.height = Math.round(H * s) + 'px'; cv.width = Math.round(W * s * dpr); cv.height = Math.round(H * s * dpr); k = cv.width / W; fz = Math.max(1, .98 / s); over.style.width = cv.style.width; over.style.height = cv.style.height; over.style.fontSize = Math.max(11, s * 14) + 'px'; night = document.createElement('canvas'); night.width = 200; night.height = 360; }
+      size(); var ro = win.ResizeObserver ? new win.ResizeObserver(size) : null; if (ro) ro.observe(cv.parentNode);
+
+      function part(t, px, py, vx, vy, life, r, c, e) { if (P.length < 340) P.push({ t: t, x: px, y: py, vx: vx, vy: vy, l: life, m: life, r: r, c: c, a: Math.random() * 6.3, w: (Math.random() - .5) * 9, e: e }); }
+      function burst(px, py, n, v, cs, t, r) { for (var i = 0; i < n; i++) { var a = Math.random() * 6.3, s = v * (.35 + Math.random()); part(t || 'spark', px, py, Math.cos(a) * s, Math.sin(a) * s, .3 + Math.random() * .4, r || 3, cs[i % cs.length]); } }
+      function slow(v, s) { slowV = v; slowT = now + s; }
+      function shake(v) { cam.sh = Math.min(13, cam.sh + v); }
+
+      // ── 横幅 ──
+      function banner(h, cls, ms) { if (S.over) return; var pr = cls && cls !== 'bad' ? 2 : 1; if (now < cutT || over.querySelector('.gy-cut') || (now < banT && pr < banP)) return; over.querySelectorAll('.gy-ban').forEach(function (q) { q.remove(); }); banP = pr; banT = now + (pr > 1 ? 1.1 : .5); ms = ms || 1500; var d = document.createElement('div'); d.className = 'gy-ban ' + (cls || ''); d.innerHTML = h; d.style.animationDuration = ms + 'ms'; over.appendChild(d); setTimeout(function () { d.remove(); }, ms); }
+      var banP = 0, banT = 0, cutT = 0;
+      var bigP = 0, bigT = 0;
+      function big(t, sub, cls, pri) { pri = pri || 1; if (S.over && pri < 9) return; if ((now < bigT && pri < bigP) || ((now < cutT || over.querySelector('.gy-cut')) && pri < 9)) return; over.querySelectorAll('.gy-big').forEach(function (q) { q.remove(); }); bigP = pri; bigT = now + (cls === 'streak' ? .8 : 1.2); var d = document.createElement('div'); d.className = 'gy-big ' + (cls || ''); d.innerHTML = '<b class="gy-o" data-t="' + t + '">' + t + '</b>' + (sub ? '<i>' + sub + '</i>' : ''); over.appendChild(d); setTimeout(function () { d.remove(); }, cls === 'streak' ? 850 : pri > 8 ? 2600 : 1300); }
+      var tipBox = o.tipBox || over;
+      function tipOn(e, v) { e.classList.toggle('on', v); tipBox.classList.toggle('tipping', v); }
+      function tip(t, ms) { if (S.over) return; var e = tipBox.querySelector('.gy-tip'); if (!e) { e = document.createElement('div'); e.className = 'gy-tip'; tipBox.appendChild(e); } var L = t.split('<br>'), i = 0; clearTimeout(toast); (function next() { if (i >= L.length || S.over || dead) return tipOn(e, false); e.innerHTML = '<span>' + L[i++] + '</span>'; tipOn(e, true); toast = setTimeout(next, Math.max(1700, (ms || 3200) / L.length)); })(); }
+      function fc(b, c) { return '<img class="gy-f ' + (c || '') + '" src="' + (face[b.p.name] || {}).src + '" alt="">'; }
+      function nm(b) { return b.me ? '你' : esc(b.p.name); }
+
+      function on(e) {
+        var b = e.i != null ? B[e.i] : null, i, a;
+        switch (e.k) {
+          case 'launch': snd.play('launch', e.v / G.VMAX); for (i = 0; i < 6; i++) part('dust', b.x, b.y + 8, -b.vx * .12 + (Math.random() - .5) * 60, -b.vy * .12 + (Math.random() - .5) * 60, .45, 6, 'rgba(240,226,190,.6)'); break;
+          case 'hit': a = e.v; if (e.small) { burst(e.x, e.y, 4, 90, ['#FFE9A8', '#fff'], 'spark', 2); break; } if (e.me || a > .7) { shake(2 + a * 7); if (a > .45) stop = .035 + a * .045; if (win.navigator && win.navigator.vibrate && e.me) try { win.navigator.vibrate(12); } catch (q) {} } snd.play('hit', a); if (e.ult) { flash = .5; fcol = '#FFF3CF'; fires.push({ x: e.x, y: e.y, r: 62, t: 0, s: Math.random() * 6 }); shake(8); snd.play('fall'); waves.push({ x: e.x, y: e.y, t: 0, r: 120, c: '#FFE08A', w: 14 }); burst(e.x, e.y, 26, 340, ['#FFC24B', '#fff', '#FF7A3D'], 'paper', 5); }
+            burst(e.x, e.y, 6 + Math.round(a * 12), 130 + a * 170, e.form === 'dart' ? ['#fff', '#BFE6F0'] : ['#FFD36B', '#FF9A3D', '#fff'], 'spark', 3); waves.push({ x: e.x, y: e.y, t: 0, r: 26 + a * 34, c: '#fff' }); break;
+          case 'boom': shake(7); snd.play('fall'); waves.push({ x: e.x, y: e.y, t: 0, r: e.r + 14, c: '#FFB347', w: 9 }); burst(e.x, e.y, 26, 280, ['#E8412C', '#FFC24B', '#fff', '#C92F20'], 'paper', 4); break;
+          case 'dmg': if (txt.length < 40) txt.push({ x: e.x + (Math.random() - .5) * 14, y: e.y, v: e.v, l: .75, c: e.team === 0 ? '#FF8A78' : e.me ? '#FFE07A' : '#fff', s: e.big ? 21 : e.me ? 17 : 13 }); break;
+          case 'pop': snd.play('pop'); burst(e.x, e.y, 5, 80, e.team ? ['#fff', '#E9DCCB'] : ['#8B6A48', '#C9A77B'], 'dust', 5); if (e.team) part('leaf', e.x, e.y, (Math.random() - .5) * 60, -90, .8, 7); break;
+          case 'wall': snd.play('wall'); burst(e.x, e.y, 5, 90, ['#C9803A', '#8FA35B'], 'leaf', 6); break;
+          case 'bump': snd.play('bump'); burst(e.x, e.y, 8, 140, ['#fff', US], 'spark', 3); break;
+          case 'splash': snd.play('splash'); for (i = 0; i < 4; i++) part('drop', e.x, e.y, (Math.random() - .5) * 130, -60 - Math.random() * 110, .5, 3, '#D8F3F5'); waves.push({ x: e.x, y: e.y, t: 0, r: 22, c: 'rgba(230,250,250,.9)', flat: 1 }); break;
+          case 'heal': snd.play('heal'); txt.push({ x: b.x, y: b.y - (e.v > 30 ? 50 : 26), v: '+' + e.v, l: e.v > 30 ? 1.3 : .8, c: '#D6EE9A', s: e.v > 30 ? 25 : 15 }); break;
+          case 'gun': snd.play('gun'); break;
+          case 'block': waves.push({ x: e.x, y: e.y, t: 0, r: 30, c: '#9FE3F5', w: 6 }); break;
+          case 'say': if (S.over && !e.last) { for (i in bubs) bubs[i].m = Math.min(bubs[i].m, bubs[i].t + .5); } else { a = Object.keys(bubs).filter(function (q) { return +q !== e.i; }).sort(function (p, q) { return bubs[p].n - bubs[q].n; }); if (a.length > 2) bubs[a[0]].m = Math.min(bubs[a[0]].m, bubs[a[0]].t + .2); } if (bubs[e.i]) feed({ i: e.i, x: bubs[e.i].x }); bubs[e.i] = { x: e.x, t: 0, m: 2.1 + e.x.length * .09, n: ++UID, u: e.ch === 'duo' }; snd.play('talk', e.i); if (B[e.i].dead) feed(e); break;
+          case 'skill': skill(e); break;
+          case 'zip': zips.push({ x: e.x, y: e.y, x1: e.x1, y1: e.y1, t: 0, f: face[b.p.name], me: b.me }); shake(b.me ? 6 : 2.5); snd.play('zip'); fires.push({ x: e.ox, y: e.oy, r: 30, t: 0, s: Math.random() * 6 }); txt.push({ x: cl(e.ox - 30, 16, W - 16), y: cl(e.oy - 42, 18, H), v: e.n, l: 1, c: '#fff', s: 20, tag: 1 }); break;
+          case 'tea': teas.push({ x: e.x, y: e.y, t: 0, L: B.filter(function (q) { return !q.team === !b.team && !q.dead && q !== b; }) }); break;
+          case 'suck': for (i = 0; i < 3; i++) waves.push({ x: e.x, y: e.y, t: -i * .1, r: e.r, c: '#E9A54B', w: 9, inn: 1 }); for (i = 0; i < 64; i++) { var la = i / 64 * 25, lr = 60 + Math.random() * 140; part('leaf', e.x + Math.cos(la) * lr, e.y + Math.sin(la) * lr, -Math.cos(la) * lr * 2.3 - Math.sin(la) * 190, -Math.sin(la) * lr * 2.3 + Math.cos(la) * 190 - 20, .62, 9); } snd.play('splash'); snd.play('launch', 1); shake(5); break;
+          case 'blast': boom(e); break;
+          case 'stop': break;
+          case 'lamp': a = S.MAP.camp[e.c]; waves.push({ x: a.x, y: a.y, t: 0, r: 40, c: a.c === 'r' ? '#FF9A5B' : '#8FD8F0' }); if (first && a.side === 0 && !seen.lamp) { seen.lamp = 1; tip('灯笼亮了，撞一下就归你<br>红的打人更疼，蓝的挨打没那么疼', 3800); } break;
+          case 'keep': waves.push({ x: b.x, y: b.y, t: 0, r: 40, c: '#8FD8F0' }); banner(fc(b) + '<span>' + nm(b) + ' 替你守着一盏灯笼</span>', 'soft', 1900); break;
+          case 'saved': banner(fc(b) + '<span>' + nm(b) + ' 留的灯笼，加倍</span>' + fc(B[0]), 'gold', 1800); break;
+          case 'got': snd.play('lamp'); burst(b.x, b.y, 14, 150, e.col === 'r' ? ['#FF7A3D', '#FFD36B'] : ['#6CC7E6', '#E3F7FF'], 'spark', 3); break;
+          case 'koi': snd.play('koi'); shake(4); big('锦鲤大王冒头', '最后撞倒它的那队，全体变大', 'river', 3); burst(e.x, e.y, 24, 200, ['#D8F3F5', '#fff', '#FFC24B'], 'drop', 4); break;
+          case 'slap': snd.play('splash'); waves.push({ x: e.x, y: e.y, t: 0, r: 76, c: 'rgba(220,248,250,.95)', w: 7, flat: 1 }); burst(e.x, e.y, 14, 190, ['#D8F3F5', '#fff'], 'drop', 3); break;
+          case 'koiDown': snd.play('koi'); shake(8); banner(fc(b) + '<span>' + (e.team ? '狐狸' : nm(b)) + ' 抢下锦鲤，' + (e.team ? '狐狸' : '我们') + '变大了</span>', e.team ? 'bad' : 'gold', 2200); burst(e.x, e.y, 40, 300, ['#FFC24B', '#fff', '#FF7A3D'], 'paper', 4); break;
+          case 'full': snd.play('full'); if (S.t > 0) tip(S.ultN % 3 === 2 ? '满了，拽你自己，五个人一起飞' : '满了，拽你自己，放大招', 2200); break;
+          case 'fall': snd.play('fall'); shake(12); stop = .08; slow(.3, .42); burst(e.x, e.y, 34, 230, ['#B9AE9C', '#8A8073', '#E7DDCB'], 'rock', 6); waves.push({ x: e.x, y: e.y, t: 0, r: 90, c: '#fff', w: 10 }); banner((e.by >= 0 ? fc(B[e.by]) : '') + '<span>' + (e.team ? (e.by >= 0 ? nm(B[e.by]) : '小狸猫') + ' 推掉一座塔' : '我们掉了一座塔') + '</span>', e.team ? 'gold' : 'bad', 2000); break;
+          case 'kill': killed(e); break;
+          case 'yeet': shake(5); slow(.35, .38); banner(fc(b) + '<span>' + nm(b) + ' 把你甩出去了</span>' + fc(B[0], 'spin'), 'odd', 1700); break;
+          case 'nah': snd.play('no'); b.shk = now; banner(fc(b) + '<span>' + nm(b) + ' 不让甩</span>', 'odd', 1300); break;
+          case 'ult': cut(e); break;
+          case 'ping': pings.push({ x: e.x, y: e.y, t: 0 }); snd.play('tick'); break;
+          case 'tip': tip(esc(e.x)); break;
+          case 'vote': vote(e); break;
+          case 'voted': voted(e); break;
+          case 'dusk': big('天黑了', '塔打瞌睡了，一撞就塌，快推', 'dusk', 4); break;
+          case 'back': burst(b.x, b.y, 10, 90, ['#E8C27A', '#C9803A'], 'leaf', 7); if (b.me) snd.play('lamp'); break;
+          case 'end': snd.play(e.win ? 'win' : 'lose'); bubs = {}; over.querySelectorAll('.gy-ban,.gy-cut,.gy-vote').forEach(function (q) { q.remove(); }); q0(); big(e.win ? '赢了' : '输了', e.why === 'vote' ? '大家投票散伙' : e.why === 'time' ? '天黑收工，数谁剩的塔多' : e.win ? '狐狸窝掀翻了' : '狸猫窝被端了', e.win ? 'win' : 'bad', 9); setTimeout(function () { if (!dead) o.onEnd(e); }, 1900); break;
+        }
+      }
+      function feed(e) {
+        if (e.i > 4) return; var f = over.querySelector('.gy-feed'), d = document.createElement('p'), n = document.createElement('img'); if (!f) { f = document.createElement('div'); f.className = 'gy-feed'; over.appendChild(f); }
+        n.src = face[B[e.i].p.name].src; n.alt = ''; n.style.borderColor = e.i ? US : ME; d.appendChild(n); d.appendChild(document.createTextNode(e.x)); f.appendChild(d); while (f.children.length > 3) f.firstChild.remove(); setTimeout(function () { d.remove(); }, 5200);
+      }
+      // 大招：一条眼睛的特写＋招式名。自己的横在中间、慢得久；队友的在上面一闪；狐狸的只报一声
+      var SKC = { roll: '#8A5A2B', chain: '#C44A1C', bomb: '#B8301C', heal: '#5C7F35', stomp: '#A8641A', freeze: '#2F7480', pull: '#8C2F45', clone: '#7A4A2E' };
+      function skill(e) {
+        var b = B[e.i]; snd.play('skill'); if (b.team) { banner(fc(b) + '<span>' + nm(b) + ' 放大招</span>', 'bad', 1200); return; }
+        over.querySelectorAll('.gy-skill').forEach(function (q) { q.remove(); }); if (now < cutT || over.querySelector('.gy-cut')) return; if (b.me) { stop = .62; hideT = now + .7; } else { slow(.12, .36); bandT = now + .8; } if (b.me) { over.querySelectorAll('.gy-big,.gy-ban').forEach(function (q) { q.remove(); }); banT = bigT = now + .8; banP = bigP = 8; shake(5); }
+        var d = document.createElement('div'); d.className = 'gy-skill' + (b.me ? ' me' : ''); d.style.backgroundColor = SKC[e.fx]; d.innerHTML = '<span><img src="' + face[b.p.name].src + '" alt=""></span><b><i>' + nm(b) + '</i><u class="gy-o" style="font-size:' + Math.min(b.me ? 4.3 : 2.9, (b.me ? 13.4 : 14) / Math.max(2, e.n.length)).toFixed(2) + 'em" data-t="' + esc(e.n) + '">' + esc(e.n) + '</u></b>'; over.appendChild(d); setTimeout(function () { d.remove(); }, b.me ? 720 : 900);
+      }
+      function fire(f) {   // 一朵火：外面褐烟，中间橙瓣，里面黄白的芯
+        var p = f.t / .55, g = 1 - Math.pow(1 - Math.min(1, p * 1.7), 3), i, a, R = f.r; x.save(); x.translate(f.x, f.y);
+        for (i = 0; i < 8; i++) { a = f.s + i * .785; x.globalAlpha = Math.max(0, .75 - p * .8); x.fillStyle = i % 2 ? '#5A4030' : '#7A5A40'; x.beginPath(); x.ellipse(Math.cos(a) * R * g * .9, Math.sin(a) * R * g * .7 - p * 18, R * (.12 + g * (.12 + (i * 5 % 4) * .03)), R * (.1 + g * .11), a, 0, 7); x.fill(); }
+        if (p < .7) { x.globalAlpha = 1 - p / .7; for (i = 0; i < 9; i++) { a = f.s + i * .698; x.save(); x.rotate(a); x.fillStyle = i % 2 ? '#F2632A' : '#FFB13D'; x.beginPath(); x.moveTo(0, -R * .16); x.quadraticCurveTo(R * g * .6, -R * .34, R * g * (i % 2 ? 1.05 : .86), 0); x.quadraticCurveTo(R * g * .6, R * .34, 0, R * .16); x.fill(); x.restore(); } x.fillStyle = '#D92F1B'; x.beginPath(); x.arc(0, 0, R * .42 * g, 0, 7); x.fill(); x.fillStyle = '#FFE48A'; x.beginPath(); x.arc(0, 0, R * .3 * (1 - p), 0, 7); x.fill(); }
+        x.restore(); x.globalAlpha = 1;
+      }
+      function tea(q) {   // 大茶壶冒热气，一缕一缕飘到每个队友身上
+        var p = q.t / 1.1, s = Math.min(1, p * 6), i; x.globalAlpha = p > .75 ? (1 - p) * 4 : 1; pic('form_pot', q.x, q.y - 14, 84 * s); x.globalAlpha = 1;
+        q.L.forEach(function (o, n) { for (i = 0; i < 11; i++) { var u = p * 1.9 - i * .07 - n * .04; if (u < 0 || u > 1) continue; var mx = (q.x + o.x) / 2 + (n % 2 ? 46 : -46), my = Math.min(q.y, o.y) - 60, a = 1 - u, px = a * a * q.x + 2 * a * u * mx + u * u * o.x, py = a * a * (q.y - 40) + 2 * a * u * my + u * u * o.y; x.globalAlpha = .8 * (1 - i / 13); x.fillStyle = i % 3 ? '#D6EE9A' : '#FFE08A'; x.beginPath(); x.arc(px + Math.sin(u * 14 + i) * 4, py, 11 - i * .6, 0, 7); x.fill(); } }); x.globalAlpha = 1;
+      }
+      function boom(e) {
+        var k = e.fx, big2 = e.me ? 1.3 : 1; if (k === 'freeze') { snd.play('ice'); fcol = '#8CCBD6'; flash = .45; waves.push({ x: e.x, y: e.y, t: 0, r: e.r, c: '#5FA8B8', w: 20 }); waves.push({ x: e.x, y: e.y, t: -.09, r: e.r * .8, c: '#BFE6E6', w: 9 }); burst(e.x, e.y, 40, 360, ['#5FA8B8', '#BFE6E6', '#2F7480'], 'paper', 5); marks.push({ x: e.x, y: e.y, r: e.r * .55, t: 0, a: 1, c: '#2F7480' }); shake(9); return; }
+        if (k === 'heal') { snd.play('koi'); waves.push({ x: e.x, y: e.y, t: 0, r: e.r + 20, c: '#DDF2A8', w: 12 }); burst(e.x, e.y, 30, 240, ['#DDF2A8', '#fff', '#F6D27A'], 'spark', 4); B.forEach(function (o) { if (!o.team && !o.dead) waves.push({ x: o.x, y: o.y, t: -.1, r: 44, c: '#DDF2A8', w: 6 }); }); return; }
+        fcol = '#FFE2A0'; snd.play('fall'); if (k === 'bomb') fires.push({ x: e.x, y: e.y, r: e.r * 1.05, t: 0, s: Math.random() * 6 }); if (k === 'stomp') { for (var sm = 0; sm < 16; sm++) { var sa = sm / 16 * 6.28; part('dust', e.x + Math.cos(sa) * 30, e.y + Math.sin(sa) * 20, Math.cos(sa) * 260, Math.sin(sa) * 180, .7, 13, 'rgba(214,190,146,.85)'); } } shake((k === 'stomp' ? 16 : 7) * big2); stop = Math.max(stop, k === 'stomp' ? .07 : .03); if (e.me) flash = Math.max(flash, .4); waves.push({ x: e.x, y: e.y, t: 0, r: e.r * 1.15, c: '#FFC65C', w: 16 }); waves.push({ x: e.x, y: e.y, t: -.06, r: e.r * .7, c: '#fff', w: 9 });
+        burst(e.x, e.y, 22, 330, k === 'pull' ? ['#E8642C', '#FFC24B', '#A93226'] : ['#FFC24B', '#fff', '#FF7A3D', '#E8412C'], 'paper', 5); burst(e.x, e.y, 14, 210, ['#8A7355', '#B9A07A', '#6B563C'], 'rock', 5); if (k === 'stomp' || (k === 'bomb' && !G.inRiver(e.x, e.y))) marks.push({ x: e.x, y: e.y, r: e.r * (k === 'stomp' ? .95 : .5), b: k === 'stomp' ? 9 : 0, t: 0, a: Math.random() * 6 });
+      }
+      function q0() { var t = tipBox.querySelector('.gy-tip'); clearTimeout(toast); if (t) tipOn(t, false); }
+      var talking = false, seen = {}, UID = 0, NAMES = ['', '', '双杀', '三杀', '四杀', '五杀'];
+      function killed(e) {
+        if (e.vic < 5 && bubs[e.vic]) { feed({ i: e.vic, x: bubs[e.vic].x }); delete bubs[e.vic]; }
+        var v = B[e.vic], b = e.by >= 0 ? B[e.by] : null; snd.play(v.team ? 'kill' : 'dead', e.n); shake(v.me || (b && b.me) ? 9 : 5); burst(e.x, e.y, 18, 220, v.team ? ['#fff', '#FFD36B', '#F3EBDD'] : ['#8B6A48', '#E8C27A'], 'spark', 4);
+        fly.push({ b: v, x: e.x, y: e.y, vx: (e.x < 200 ? 1 : -1) * (60 + Math.random() * 120), t: 0 });
+        if (b && b.me) { stop = .07; slow(.28, .3); }
+        if (!b) { if (v.me) banner('<span>你被塔打回窝了</span>', 'bad'); return; }
+        if (e.stole) banner(fc(b) + '<span><em>抢人头</em>' + nm(b) + ' 收走了你打残的</span>' + fc(v), 'odd', 2000);
+        else if (e.gave >= 0) banner(fc(B[e.gave]) + '<span>' + nm(B[e.gave]) + ' 把人头让给你</span>' + fc(v), 'gold', 1900);
+        else banner(fc(b) + '<span>' + (e.first ? '第一个！' : '') + '撞飞</span>' + fc(v), v.team ? '' : 'bad', 1400);
+        if (e.n > 1 && b.team === 0) big(NAMES[Math.min(e.n, 5)], b.me ? '你' : esc(b.p.name), 'streak');
+      }
+      function cut(e) {   // 五个人一起飞：五条眼睛的特写砸进来，没来的那条是灰的
+        over.querySelectorAll('.gy-big,.gy-ban').forEach(function (q) { q.remove(); }); over.querySelectorAll('.gy-skill').forEach(function (q) { q.remove(); }); bigP = 5; bigT = cutT = now + 1.35; hideT = now + 1.2; q0();
+        snd.play('ult'); slow(.06, .95); shake(6); var d = document.createElement('div'); d.className = 'gy-cut';
+        d.innerHTML = e.who.map(function (w, i) { var b = B[w.i], w2 = w.ok === 'nap' ? '没来' : w.ok === 'wrong' ? '飞反了' : ''; return '<div class="gy-st ' + (w.ok === true ? '' : w.ok) + (b.me ? ' me' : '') + '" style="top:' + (9 + i * 13.4) + '%;animation-delay:' + i * 70 + 'ms"><span><img src="' + face[b.p.name].src + '" alt=""></span><b>' + nm(b) + (w2 ? '<i>' + w2 + '</i>' : '') + '</b></div>'; }).join('') + '<h3 class="gy-o" data-t="一起飞！">一起飞！</h3>'; over.appendChild(d);
+        setTimeout(function () { d.classList.add('out'); shake(12); }, 950); setTimeout(function () { d.remove(); }, 1300);
+      }
+      function vote(e) {
+        if (now < cutT) return void setTimeout(function () { if (S.vote && !S.vote.done && !dead) vote(e); }, 1000);
+        var b = B[e.by], d = document.createElement('div'); d.className = 'gy-vote'; d.innerHTML = '<p>' + fc(b) + '<span>' + nm(b) + ' 想投降，你呢？</span></p><div class="gy-dots">' + B.slice(0, 5).map(function (q) { var v = S.vote.v[q.i]; return '<i class="' + (v === 1 ? 'y' : v === 0 ? 'n' : '') + '" data-i="' + q.i + '">' + fc(q) + '<small>' + (v === 1 ? '同意' : v === 0 ? '不投' : q.me ? '你' : '等你') + '</small></i>'; }).join('') + '</div><div class="gy-row"><button data-v="1">投降</button><button data-v="0" class="hot">再打打</button></div>';
+        over.appendChild(d); d.addEventListener('click', function (q) { var t = q.target.closest('button'); if (t) S.castVote(t.dataset.v === '1'); });
+      }
+      function voted(e) { var d = over.querySelector('.gy-vote'); if (!d) return; d.querySelectorAll('.gy-dots i').forEach(function (q) { var v = e.v[q.dataset.i]; q.className = v ? 'y' : 'n'; q.querySelector('small').textContent = v ? '同意' : '不投'; }); d.querySelector('.gy-row').innerHTML = '<b>' + (e.ok ? '通过，散了' : '没通过，接着打') + '</b>'; setTimeout(function () { d.remove(); }, 1300); }
+
+      // ── 手指 ──
+      function pos(e) { var r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H }; }
+      function down(e) {
+        if (grab || S.over || dead) return; snd.up(); e.preventDefault(); var p = pos(e), best = null, bd = 34;
+        for (var i = 0; i < 5; i++) { var b = B[i]; if (b.dead) continue; var d = hyp(b.x - p.x, b.y - p.y) - (b.me ? 8 : 0); if (d < bd) { bd = d; best = b; } }
+        grab = { id: e.pointerId, sx: p.x, sy: p.y, x: p.x, y: p.y, t: now, b: best || (B[0].dead ? null : B[0]), far: !best }; if (grab.b) { grab.b.held = true; grab.b.pin = hyp(grab.b.vx, grab.b.vy) < 150; } wantT = null; try { cv.setPointerCapture(e.pointerId); } catch (q) {}
+      }
+      function move(e) { if (!grab || grab.id !== e.pointerId) return; e.preventDefault(); var p = pos(e); grab.x = p.x; grab.y = p.y; var d = hyp(grab.sx - p.x, grab.sy - p.y); if (!grab.on && d > 13 && grab.b) { grab.on = true; grab.t2 = now; } }
+      function up(e) {
+        if (!grab || grab.id !== e.pointerId) return; var g = grab; grab = null; if (g.b) g.b.held = false; if (e.type === 'pointercancel') return; var a = aim(g);
+        if (!g.on) { if (step !== 0) S.call(g.sx, g.sy); return; }
+        if (a.pw < .16) return;
+        if (!S.canGrab(g.b.i)) { if (!g.b.dead && step !== 0) { if (g.b.me || g.b.tc - S.t < .7) wantT = { g: g, a: a, t: now }; else g.b.shk = now; } return; }
+        if (step === 0 && !g.b.me) return; send(g, a);
+      }
+      // 手快了、人还没歇好：先记着，一能飞就飞
+      var wantT = null;
+      function send(g, a) {
+        S.toss(g.b.i, a.dx, a.dy, a.pw);
+        if (step === 0) { step = 1; stepT = now; S.paused = false; tip('漂亮！先推掉一座塔<br>再掀了狐狸窝就赢', 3000); } else if (step === 2 && !g.b.me) { step = 3; stepT = now; tip('甩队友要歇几秒<br>有的人还会不乐意', 3000); }
+      }
+      cv.addEventListener('pointerdown', down); cv.addEventListener('pointermove', move); cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up); cv.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+      function aim(g) { var dx = g.sx - g.x, dy = g.sy - g.y, d = hyp(dx, dy); return { dx: dx / (d || 1), dy: dy / (d || 1), pw: cl(d / G.PULL, 0, 1), d: Math.min(d, G.PULL) }; }
+
+      // ── 画 ──
+      function pic(n, px, py, w, h, ax, ay) { var m = img[n]; if (!m || !m.naturalWidth) return false; h = h || w * m.naturalHeight / m.naturalWidth; x.drawImage(m, px - w * (ax == null ? .5 : ax), py - h * (ay == null ? 1 : ay), w, h); return true; }
+      function shadow(px, py, r) { x.fillStyle = 'rgba(30,22,14,.32)'; x.beginPath(); x.ellipse(px, py, r, r * .42, 0, 0, 7); x.fill(); }
+      function bar(px, py, w, p, c) { x.fillStyle = 'rgba(28,20,14,.72)'; rr(px - w / 2 - 1.5, py - 1.5, w + 3, 7, 3.5); x.fill(); if (p > 0) { x.fillStyle = c; rr(px - w / 2, py, Math.max(3, w * cl(p, 0, 1)), 4, 2); x.fill(); } }
+      function rr(a, b, w, h, r) { x.beginPath(); x.moveTo(a + r, b); x.arcTo(a + w, b, a + w, b + h, r); x.arcTo(a + w, b + h, a, b + h, r); x.arcTo(a, b + h, a, b, r); x.arcTo(a, b, a + w, b, r); x.closePath(); }
+      function label(t, px, py, s, c, st, f) { x.font = (f ? 'italic ' : 'bold ') + s + 'px ' + (f ? FONT : BODY); x.textAlign = 'center'; x.lineJoin = 'round'; x.lineWidth = s * .28; x.strokeStyle = st || 'rgba(32,22,14,.85)'; x.strokeText(t, px, py); x.fillStyle = c; x.fillText(t, px, py); }
+
+      function ears(r, foe) {   // 进了峡谷都长耳朵
+        for (var s = -1; s < 2; s += 2) { x.save(); x.rotate(s * .62); x.fillStyle = foe ? '#F7F1E8' : '#6B4A30'; x.beginPath(); if (foe) { x.moveTo(-r * .36, -r * .78); x.quadraticCurveTo(-r * .1, -r * 1.62, 0, -r * 1.66); x.quadraticCurveTo(r * .1, -r * 1.62, r * .36, -r * .78); } else x.ellipse(0, -r * 1.02, r * .36, r * .4, 0, 0, 7); x.fill(); x.strokeStyle = 'rgba(42,28,18,.75)'; x.lineWidth = 1.4; x.stroke(); x.fillStyle = foe ? '#D9786B' : '#E9C9A0'; x.beginPath(); x.ellipse(0, -r * (foe ? 1.12 : 1.04), r * (foe ? .13 : .19), r * (foe ? .26 : .22), 0, 0, 7); x.fill(); x.restore(); }
+      }
+      function tail(r, foe, wag, dir) { x.save(); x.translate(-dir * r * .55, r * .5); x.rotate(-dir * (.95 + wag)); x.fillStyle = foe ? '#FBF6EE' : '#7A563A'; x.strokeStyle = 'rgba(42,28,18,.7)'; x.lineWidth = 1.4; x.beginPath(); x.ellipse(-dir * r * .2, r * .72, r * .34, r * .82, 0, 0, 7); x.fill(); x.stroke(); x.save(); x.clip(); x.fillStyle = foe ? '#E9B7A8' : '#3D2A1C'; if (foe) { x.fillRect(-r, r * 1.16, r * 2, r); } else for (var i = 0; i < 3; i++) x.fillRect(-r, r * (.3 + i * .44), r * 2, r * .2); x.restore(); x.restore(); }
+      function ball(b) {
+        var r = b.r, foe = b.team === 1, sp = hyp(b.vx, b.vy), px = b.x, py = b.y, wob = 0, st = b.act && !b.fly ? b.act.k : '';
+        if (b.shk && now - b.shk < .4) px += Math.sin(now * 70) * 4 * (1 - (now - b.shk) / .4);
+        var walk = S.t - (b.wk || -9) < .1; if (walk) { wob = Math.sin(S.t * 13 + b.i) * .1; py -= Math.abs(Math.sin(S.t * 13 + b.i)) * 2.6; } if (st === 'dance') { wob = Math.sin(S.t * 9) * .4; py -= Math.abs(Math.sin(S.t * 9)) * 9; }
+        var hiding = b.hide && !b.fly; x.globalAlpha = hiding ? (foe ? .18 : .6) : 1;
+        if (b.me && !b.dead) { var gl = x.createRadialGradient(b.x, b.y, r * .7, b.x, b.y, r * 2.1); gl.addColorStop(0, 'rgba(255,220,120,.75)'); gl.addColorStop(1, 'rgba(255,220,120,0)'); x.fillStyle = gl; x.globalAlpha *= .6 + Math.sin(now * 4) * .25; x.beginPath(); x.arc(b.x, b.y, r * 2.1, 0, 7); x.fill(); x.globalAlpha = hiding ? .6 : 1; }
+        var up = b.air ? Math.sin(Math.min(1, b.air.t / b.air.d) * PI) : 0; if (b.air) { x.fillStyle = 'rgba(200,60,30,.3)'; x.strokeStyle = '#FFD98A'; x.lineWidth = 3; x.beginPath(); x.ellipse(b.air.tx, b.air.ty + 6, 60 + Math.sin(now * 30) * 4, 42, 0, 0, 7); x.fill(); x.stroke(); }
+        shadow(px, b.y + r * .86, r * .9 * (1 - up * .4)); py -= up * 150;
+        if (b.big) { x.fillStyle = 'rgba(255,206,92,.26)'; x.beginPath(); x.arc(px, py, r * 1.36 + Math.sin(now * 6) * 2, 0, 7); x.fill(); }
+        if (b.red > S.t || b.blue > S.t) { x.strokeStyle = b.red > S.t ? '#FF8A3D' : '#7FD3F0'; x.lineWidth = 3; x.globalAlpha *= .8; x.beginPath(); x.arc(px, py, r + 5 + Math.sin(now * 7) * 1.2, now * 3, now * 3 + 4.4); x.stroke(); if (b.red > S.t && b.blue > S.t) { x.strokeStyle = '#7FD3F0'; x.beginPath(); x.arc(px, py, r + 8, -now * 3, -now * 3 + 3.6); x.stroke(); } x.globalAlpha = hiding ? .6 : 1; }
+        if (sp > 170) { var n = 4; for (var q = n; q > 0; q--) { x.globalAlpha = .11 * (n + 1 - q) * (b.ult ? 1.8 : 1); x.fillStyle = b.ult ? '#FFD057' : foe ? '#F3C9BF' : b.me ? '#FFE3A0' : '#CDEBF2'; x.beginPath(); x.arc(px - b.vx * .018 * q, py - b.vy * .018 * q, r * (1 - q * .13), 0, 7); x.fill(); } x.globalAlpha = 1; if (Math.random() < .35) part(b.ult ? 'paper' : 'leaf', px, py, (Math.random() - .5) * 40, (Math.random() - .5) * 40, .5, 6, b.ult ? '#FFC24B' : null); }
+        x.save(); x.translate(px, py); var dir = b.fx || (foe ? -1 : 1); if (b.fly && sp > 60) { var an = Math.atan2(b.vy, b.vx), sq = cl(sp / 1500, 0, .2); x.rotate(an); x.scale(1 + sq, 1 - sq * .8); x.rotate(-an); x.rotate(Math.sin(b.ang * 1.6) * .55); }
+        else { if (grab && grab.on && grab.b === b) { var A2 = aim(grab), an2 = Math.atan2(A2.dy, A2.dx), s2 = A2.pw * .2; x.translate(-A2.dx * A2.pw * 9, -A2.dy * A2.pw * 9); x.rotate(an2); x.scale(1 - s2, 1 + s2 * .7); x.rotate(-an2); } x.rotate(wob); if (st === 'sleep' && b.act.on) x.rotate(1.2); }
+        if (up) x.scale(1 + up, 1 + up); if (b.roll > S.t) { x.rotate(now * 14 % 6.28); var sg = x.createRadialGradient(-r * .3, -r * .4, r * .2, 0, 0, r * 1.32); sg.addColorStop(0, '#C9BDA6'); sg.addColorStop(.75, '#8F8371'); sg.addColorStop(1, '#5C5145'); x.fillStyle = sg; x.strokeStyle = '#33291F'; x.lineWidth = 3; x.beginPath(); x.arc(0, 0, r * 1.3, 0, 7); x.fill(); x.stroke(); x.lineWidth = 2.6; x.strokeStyle = 'rgba(51,41,31,.7)'; for (var rk = 0; rk < 14; rk++) { var ra = rk / 14 * PI * 2; x.beginPath(); x.moveTo(Math.cos(ra) * r * 1.04, Math.sin(ra) * r * 1.04); x.lineTo(Math.cos(ra + .2) * r * 1.27, Math.sin(ra + .2) * r * 1.27); x.stroke(); } if (S.t - (b.rut || 0) > .045) { b.rut = S.t; marks.push({ x: b.x, y: b.y + r * .4, r: r * .62, b: 1, t: .9, a: 0 }); for (rk = 0; rk < 3; rk++) part('dust', b.x + (Math.random() - .5) * r * 2, b.y + r * .6, (Math.random() - .5) * 130, -30 - Math.random() * 60, .6, 11, 'rgba(206,182,140,.8)'); part('rock', b.x, b.y + r * .5, (Math.random() - .5) * 220, -120, .6, 5, '#7A6A54'); } }
+        tail(r, foe, Math.sin(now * 5 + b.i) * .22, dir); ears(r, foe);
+        x.save(); x.beginPath(); x.arc(0, 0, r - 1, 0, 7); x.clip(); var f = face[b.p.name]; if (f && f.naturalWidth) { var fw = f.naturalWidth, fh = f.naturalHeight, m = Math.min(fw, fh); x.drawImage(f, (fw - m) / 2, Math.max(0, (fh - m) * .2), m, m, -r, -r, r * 2, r * 2); } else { x.fillStyle = foe ? '#8C3A30' : '#4C6A58'; x.fillRect(-r, -r, r * 2, r * 2); x.fillStyle = '#fff'; x.font = 'bold ' + r + 'px ' + BODY; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText((b.p.name || '?')[0], 0, 1); x.textBaseline = 'alphabetic'; }
+        if (now - (b.fl2 || -9) < .1) { x.fillStyle = 'rgba(255,255,255,.75)'; x.fillRect(-r, -r, r * 2, r * 2); } x.restore();
+        x.lineWidth = b.me ? 9 : 6.4; x.strokeStyle = b.me ? '#4A2412' : 'rgba(40,26,16,.8)'; x.beginPath(); x.arc(0, 0, r - .4, 0, 7); x.stroke(); x.lineWidth = b.me ? 5.4 : 3.6; x.strokeStyle = b.me ? ME : foe ? FOE : US; x.stroke(); x.lineWidth = 1.6; x.strokeStyle = '#fff'; x.beginPath(); x.arc(0, 0, r - (b.me ? 3.6 : 2.6), 0, 7); x.stroke();
+        if (!foe && img.leaf && img.leaf.naturalWidth) { x.save(); x.translate(0, -r * .98); x.rotate(-.3 + Math.sin(now * 3 + b.i) * .1); x.drawImage(img.leaf, -r * .36, -r * .4, r * .72, r * .72); x.restore(); }
+        x.restore();
+        if (b.flash && b.flash !== b.fl1) { b.fl1 = b.flash; b.fl2 = now; }
+        if (b.ice > S.t) { x.fillStyle = 'rgba(95,168,184,.42)'; x.strokeStyle = '#1F4E5A'; x.lineWidth = 3; x.lineJoin = 'round'; x.beginPath(); for (var ic = 0; ic < 9; ic++) { var ia = ic / 9 * PI * 2 + b.i, il = r * (1.22 + ((ic * 7 + b.i * 3) % 5) * .11); x.lineTo(px + Math.cos(ia) * il, py + Math.sin(ia) * il); } x.closePath(); x.fill(); x.stroke(); x.strokeStyle = 'rgba(220,245,240,.9)'; x.lineWidth = 2.4; x.beginPath(); x.moveTo(px - r * .6, py - r * .7); x.lineTo(px - r * .1, py - r * .95); x.stroke(); }
+        if (!b.team && !b.me && b.en > 86 && !b.dead) { x.strokeStyle = 'rgba(255,214,90,' + (.5 + Math.sin(now * 8) * .35) + ')'; x.lineWidth = 3; x.beginPath(); x.arc(px, py, r + 5, 0, 7); x.stroke(); }
+        if (b.guard > S.t) { x.strokeStyle = 'rgba(159,227,245,.9)'; x.lineWidth = 3; x.beginPath(); x.arc(px, py, r + 6, -2.4, -.7); x.stroke(); }
+        if (st === 'fish' && b.act.on) { var ry = G.riverY(px); x.strokeStyle = '#5A3E26'; x.lineWidth = 2.2; x.beginPath(); x.moveTo(px + r * .7, py); var tx = px + r * 1.5, ty = (py + ry) / 2 - 14; x.lineTo(tx, ty); x.stroke(); x.strokeStyle = 'rgba(255,255,255,.8)'; x.lineWidth = .8; x.beginPath(); x.moveTo(tx, ty); x.lineTo(tx + 3, ry + Math.sin(now * 3) * 2); x.stroke(); x.fillStyle = '#E8412C'; x.beginPath(); x.arc(tx + 3, ry + Math.sin(now * 3) * 2, 2.6, 0, 7); x.fill(); }
+        if ((st === 'sleep' && b.act.on) || st === 'rest') { x.globalAlpha = .9; label('z', px + r + Math.sin(now * 2) * 3, py - r - ((now * 14) % 16), 12, '#fff'); }
+        x.globalAlpha = 1;
+      }
+      function nameAt(t, b, s, c) { x.font = 'bold ' + s + 'px ' + BODY; var w = x.measureText(t).width / 2 + 6, y = b.y + b.r + s * 1.05; if (y > H - 5) y = b.y - b.r - 20; label(t, cl(b.x, w, W - w), y, s, c); }
+      function mini(f, px, py, r, a, c) { x.save(); x.translate(px, py); x.rotate(a); x.beginPath(); x.arc(0, 0, r, 0, 7); x.save(); x.clip(); if (f && f.naturalWidth) { var m = Math.min(f.naturalWidth, f.naturalHeight); x.drawImage(f, 0, 0, m, m, -r, -r, r * 2, r * 2); } else { x.fillStyle = '#7A563A'; x.fillRect(-r, -r, r * 2, r * 2); } x.restore(); x.strokeStyle = c; x.lineWidth = 3; x.beginPath(); x.arc(0, 0, r, 0, 7); x.stroke(); x.restore(); }
+      function tag(b) {
+        var r = b.r, foe = b.team; if (b.air || (b.hide && !b.fly && foe)) return;
+        bar(b.x, b.y - r - (foe ? 15 : 17), r * 1.7, b.hp / b.mhp, b.me ? ME : foe ? FOE : US);
+        if (!foe && (b.me || !B.some(function (o) { return o !== b && !o.dead && !o.team && hyp(o.x - b.x, o.y - b.y) < 47; }))) nameAt(b.me ? '你' : b.p.name, b, (b.me ? 13 : 11.5) * fz, b.me ? '#FFE3A0' : '#fff');
+      }
+      function veil(w, d) { var m = B[0]; if (!m.dead && Math.abs(m.x - w.x) < d && m.y - w.y < d * .7 && w.y - m.y < d + 12) x.globalAlpha = .5; }
+      function tower(w) {
+        var foe = w.team, h = 66, n = foe ? 'tower_foe' : 'tower_us'; if (w.dead) { x.fillStyle = 'rgba(60,52,44,.5)'; x.beginPath(); x.ellipse(w.x, w.y + 6, 22, 9, 0, 0, 7); x.fill(); for (var i = 0; i < 5; i++) { x.fillStyle = i % 2 ? '#8A8073' : '#A79C8C'; x.beginPath(); x.ellipse(w.x - 14 + i * 7, w.y + 5 - (i % 3) * 5, 7, 5, i, 0, 7); x.fill(); } return; }
+        var j = now - (w.fl2 || -9) < .16 ? Math.sin(now * 90) * 2.4 : 0; veil(w, 34); if (w.flash && w.flash !== w.fl1) { w.fl1 = w.flash; w.fl2 = now; } shadow(w.x, w.y + 10, 19); x.save(); if (now - (w.fl2 || -9) < .09) x.filter = 'brightness(1.7)';
+        if (!pic(n, w.x + j, w.y + 15, h * .7)) { x.fillStyle = foe ? '#D8D2C8' : '#8B5E3C'; rr(w.x - 15 + j, w.y - 36, 30, 54, 12); x.fill(); } x.restore(); x.globalAlpha = 1; bar(w.x, w.y + 18, 38, w.hp / w.mhp, foe ? FOE : US);
+      }
+      function nest(w) { var foe = w.team, j = now - (w.fl2 || -9) < .16 ? Math.sin(now * 90) * 3 : 0; if (w.flash && w.flash !== w.fl1) { w.fl1 = w.flash; w.fl2 = now; } veil(w, 50); shadow(w.x, w.y + 24, 40); x.save(); if (now - (w.fl2 || -9) < .09) x.filter = 'brightness(1.6)'; if (!pic(foe ? 'nest_foe' : 'nest_us', w.x + j, w.y + 34, 92)) { x.fillStyle = foe ? '#A23A2E' : '#4A4038'; x.beginPath(); x.arc(w.x + j, w.y, 34, 0, 7); x.fill(); } x.restore(); x.globalAlpha = 1; bar(w.x, w.y + 36, 62, w.hp / w.mhp, foe ? FOE : US); if (!S.open(w.team) && foe) { x.globalAlpha = .55; x.strokeStyle = '#fff'; x.lineWidth = 1.5; x.setLineDash([4, 5]); x.beginPath(); x.ellipse(w.x, w.y + 6, 48, 40, 0, 0, 7); x.stroke(); x.setLineDash([]); x.globalAlpha = 1; } }
+      function mob(m) { var b = Math.abs(Math.sin(S.t * 7 + m.s)) * 2.4, h = S.t - (m.hitA || -9) < .18 ? 3 * (m.team ? 1 : -1) : 0; x.fillStyle = m.team ? 'rgba(190,52,40,.42)' : 'rgba(40,120,150,.42)'; x.beginPath(); x.ellipse(m.x, m.y + 8, 11, 5, 0, 0, 7); x.fill(); x.save(); x.translate(m.x, m.y - b + h); x.rotate(Math.sin(S.t * 7 + m.s) * .08); if (!pic(m.team ? 'mob_foe' : 'mob_us', 0, 11, 32)) { x.fillStyle = m.team ? '#F4EEE4' : '#7A563A'; x.beginPath(); x.arc(0, 0, 8.5, 0, 7); x.fill(); x.lineWidth = 2; x.strokeStyle = m.team ? FOE : US; x.stroke(); } x.restore(); }
+      function lamp(c) { if (!c.on) { x.globalAlpha = .28; } shadow(c.x, c.y + 14, 13); if (c.on) { var g = x.createRadialGradient(c.x, c.y - 6, 2, c.x, c.y - 6, 34); g.addColorStop(0, c.c === 'r' ? 'rgba(255,150,70,.6)' : 'rgba(120,214,245,.6)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.beginPath(); x.arc(c.x, c.y - 6, 34, 0, 7); x.fill(); } var s = c.on ? 1 + Math.sin(now * 3 + c.i) * .04 : .9; if (!pic(c.c === 'r' ? 'lantern_red' : 'lantern_blue', c.x, c.y + 18, 40 * s)) { x.fillStyle = c.c === 'r' ? '#E8562C' : '#4FB1D6'; x.beginPath(); x.ellipse(c.x, c.y - 4, 10 * s, 13 * s, 0, 0, 7); x.fill(); } x.globalAlpha = 1; }
+      function koi(q) { var b = Math.sin(now * 4) * 3, f = q.flash && S.t - q.flash < .1; x.save(); if (f) x.filter = 'brightness(1.8)'; x.fillStyle = 'rgba(220,248,250,.4)'; x.beginPath(); x.ellipse(q.x, q.y + 16, 34, 11, 0, 0, 7); x.fill(); if (!pic('koi', q.x, q.y + 26 + b, 78)) { x.fillStyle = '#F0813A'; x.beginPath(); x.arc(q.x, q.y + b, 26, 0, 7); x.fill(); } x.restore(); bar(q.x, q.y - 50, 54, q.hp / q.mhp, '#FFB53A'); }
+
+      function bubble(b, u) {
+        var t = u.x, s = 13.5 * fz, lh = s * 1.28, max = 158, L = [], i, me = B[0], w = 0, h, bx, by, dn = 0; x.font = '600 ' + s + 'px ' + BODY;
+        if (!u.L) { var tot = x.measureText(t).width, n = Math.min(3, Math.ceil(tot / max)), per = tot / n + s * .6, c = ''; for (i = 0; i < t.length; i++) { c += t[i]; var nx2 = t[i + 1] || ''; if (L.length < n - 1 && x.measureText(c).width >= per - s && !/[，。！？…、～）」]/.test(nx2)) { L.push(c); c = ''; } } if (c) L.push(c); u.L = L; } L = u.L;
+        L.forEach(function (l) { w = Math.max(w, x.measureText(l).width); }); w += 18; h = L.length * lh + 9;
+        // 四个位置里挑压人最少的：压到我最不行，其次是别人的脸和名字
+        var clash = null, C = [[b.x, b.y - b.r - 24 - h, 0], [b.x, b.y + b.r + 20 * fz, 1], [b.x - w / 2 - b.r - 11, b.y - h / 2, 2], [b.x + w / 2 + b.r + 11, b.y - h / 2, 2]], bc = 1e9; for (i = 0; i < 4; i++) { var qx = cl(C[i][0], w / 2 + 5, W - w / 2 - 5), qy = cl(C[i][1], 5, H - h - 5), co = Math.abs(qx - C[i][0]) + Math.abs(qy - C[i][1]) + i * 4; B.forEach(function (o) { if (o.dead || (o === b && i < 2 && qy === C[i][1])) return; if (qx - w / 2 < o.x + o.r + 3 && qx + w / 2 > o.x - o.r - 3 && qy < o.y + o.r + 14 && qy + h > o.y - o.r - 12) co += o === b ? 420 : o.me ? 300 : 60; }); for (var ob in bubs) { var q3 = bubs[ob]; if (q3 !== u && q3.n < u.n && q3.R && qx - w / 2 < q3.R[2] + 3 && qx + w / 2 > q3.R[0] - 3 && qy < q3.R[3] + 3 && qy + h > q3.R[1] - 3) co += 200; } if (co < bc) { bc = co; bx = qx; by = qy; dn = C[i][2]; } }
+        for (var oc in bubs) { var q4 = bubs[oc]; if (q4 !== u && q4.n < u.n && q4.R && bx - w / 2 < q4.R[2] && bx + w / 2 > q4.R[0] && by < q4.R[3] && by + h > q4.R[1]) q4.m = Math.min(q4.m, q4.t + .12); }
+        if (u.px != null) { bx += (u.px - bx) * .55; by += (u.py - by) * .55; } if (now < bandT && by < H * .29) return; u.px = bx; u.py = by; u.R = [bx - w / 2, by, bx + w / 2, by + h];
+        var e = Math.min(1, u.t / .14), z = e < 1 ? .6 + e * .5 : 1; x.save(); x.globalAlpha = cl((u.m - u.t) / .22, 0, 1); x.translate(bx, by + h / 2); x.scale(z, z); x.translate(-bx, -by - h / 2); x.fillStyle = b.team ? '#5B2620' : PAPER; x.strokeStyle = b.team ? '#E9B7A8' : 'rgba(42,32,23,.9)'; x.lineWidth = 1.6; rr(bx - w / 2, by, w, h, 9); x.fill(); x.stroke();
+        if (dn < 2) { var tx = cl(b.x, bx - w / 2 + 12, bx + w / 2 - 12), ty = dn ? by : by + h, dd = dn ? -1 : 1; x.beginPath(); x.moveTo(tx - 5, ty - dd); x.lineTo(tx, ty + 7 * dd); x.lineTo(tx + 5, ty - dd); x.closePath(); x.fill(); x.beginPath(); x.moveTo(tx - 5, ty); x.lineTo(tx, ty + 7 * dd); x.lineTo(tx + 5, ty); x.stroke(); }
+        x.fillStyle = b.team ? '#FFE9E2' : INK; x.textAlign = 'center'; L.forEach(function (l, j) { x.fillText(l, bx, by + s + 3 + j * lh); }); x.restore();
+      }
+      function aimLine() {
+        if (!grab || !grab.on || !grab.b || grab.b.dead) return; var b = grab.b, a = aim(grab), ok = S.canGrab(b.i), full = b.me && S.energy >= 100, col = !ok ? 'rgba(255,255,255,.35)' : full ? '#FFD057' : b.me ? '#FFE3A0' : '#BFEAF5';
+        // 皮筋
+        var ex = b.x - a.dx * (b.r + a.d * .55), ey = b.y - a.dy * (b.r + a.d * .55), nx = -a.dy, ny = a.dx, w = b.r * .8; x.fillStyle = ok ? 'rgba(232,100,44,' + (.35 + a.pw * .4) + ')' : 'rgba(120,110,100,.4)'; var ox = b.x - a.dx * b.r, oy = b.y - a.dy * b.r; x.beginPath(); x.moveTo(ox + nx * w, oy + ny * w); x.lineTo(ex + nx * 3, ey + ny * 3); x.lineTo(ex - nx * 3, ey - ny * 3); x.lineTo(ox - nx * w, oy - ny * w); x.fill(); x.fillStyle = '#5A3E26'; x.beginPath(); x.arc(ex, ey, 6, 0, 7); x.fill();
+        if (!ok) { label(!b.me && b.tc > S.t ? Math.ceil(b.tc - S.t) + ' 秒' : '等一下', b.x, b.y - b.r - 24, 12, '#fff'); return; } if (a.pw < .16) return;
+        // 路线：照同一套阻力往前算，碰到东西拐一下
+        var v = G.VMAX * a.pw * b.f.v, vx = a.dx * v, vy = a.dy * v, px = b.x, py = b.y, n = 0, h = 0, dt = 1 / 60, st = S.towers.concat(S.nests), i, q, d; x.fillStyle = col;
+        for (var t = 0; t < 130 && h < 2; t++) {
+          var kk = Math.exp(-G.K * (G.inRiver(px, py) ? .55 : 1) * dt); vx *= kk; vy *= kk; px += vx * dt; py += vy * dt; if (hyp(vx, vy) < 60) break; if (px < b.r) { px = b.r; vx = -vx * .86; h++; } if (px > W - b.r) { px = W - b.r; vx = -vx * .86; h++; } if (py < b.r || py > H - b.r) { vy = -vy * .86; h++; }
+          for (i = 0; i < st.length; i++) { q = st[i]; if (q.dead || q.team === b.team) continue; d = hyp(q.x - px, q.y - py); if (d < b.r + (q.nest ? 32 : 19)) { h = 9; ring(q.x, q.y, 30, q.team ? '#FFD057' : '#fff'); } }
+          for (i = 0; i < B.length; i++) { q = B[i]; if (q === b || q.dead || (q.hide && q.team)) continue; if (hyp(q.x - px, q.y - py) < b.r + q.r) { h = 9; ring(q.x, q.y, q.r + 7, q.team ? '#FF7A5B' : '#8FE0F5'); break; } }
+          if (h < 9 && t % 4 === 2) { x.globalAlpha = 1 - t / 150; var rd = Math.max(2.4, 6 - t * .03); x.fillStyle = '#4A2412'; x.beginPath(); x.arc(px, py, rd + 1.6, 0, 7); x.fill(); x.fillStyle = full ? '#FFD057' : '#fff'; x.beginPath(); x.arc(px, py, rd, 0, 7); x.fill(); }
+        }
+        x.globalAlpha = 1; tag(b);
+      }
+      function ring(px, py, r, c) { x.strokeStyle = c; x.lineWidth = 3; x.beginPath(); x.arc(px, py, r + Math.sin(now * 12) * 1.6, 0, 7); x.stroke(); }
+      function hint() {   // 第一局：手指示范
+        if (step === 0 && !(grab && grab.on)) {
+          var b = B[0], p = (now * .5) % 1, d = cl((p - .12) / .38, 0, 1), up = cl((p - .62) / .3, 0, 1), fy = b.y + 4 + d * 82, i; d = d * d * (3 - 2 * d);
+          if (p < .62) { x.fillStyle = 'rgba(232,100,44,.8)'; x.beginPath(); x.moveTo(b.x - 16, b.y + b.r - 2); x.lineTo(b.x - 3, fy + 4); x.lineTo(b.x + 3, fy + 4); x.lineTo(b.x + 16, b.y + b.r - 2); x.fill(); }
+          else { x.globalAlpha = 1 - up; x.fillStyle = ME; x.beginPath(); x.arc(b.x, b.y - up * 150, b.r * (1 - up * .3), 0, 7); x.fill(); x.fillStyle = '#fff'; for (i = 1; i < 5; i++) { x.globalAlpha = (1 - up) * (1 - i * .2); x.beginPath(); x.arc(b.x, b.y - up * 150 + i * 16, 7 - i, 0, 7); x.fill(); } x.globalAlpha = 1; fy = b.y + 86; }
+          x.globalAlpha = p > .62 ? 1 - up : 1; x.save(); x.translate(b.x + 2, fy); x.rotate(-.3); x.fillStyle = '#fff'; x.strokeStyle = '#4A2412'; x.lineWidth = 2.2; x.lineJoin = 'round'; x.beginPath(); x.moveTo(-5, 2); x.lineTo(-5, -1); x.arc(0, -1, 5, PI, 0); x.lineTo(5, 13); x.lineTo(15, 16); x.quadraticCurveTo(20, 18, 19, 24); x.lineTo(16, 38); x.lineTo(-3, 38); x.lineTo(-13, 24); x.quadraticCurveTo(-14, 18, -5, 20); x.closePath(); x.fill(); x.stroke(); x.restore(); x.globalAlpha = 1;
+        }
+        if (step === 2 && hintA) { var m = B[hintA]; if (m && !m.dead) ring(m.x, m.y, m.r + 9, '#FFD057'); }
+      }
+      function draw() {
+        var z = cam.z, sx = (Math.random() - .5) * cam.sh, sy = (Math.random() - .5) * cam.sh; x.setTransform(k, 0, 0, k, 0, 0); x.clearRect(0, 0, W, H); x.save(); x.translate(W / 2 + sx, H / 2 + sy); x.scale(z, z); x.translate(-cam.x, -cam.y);
+        if (img.map && img.map.naturalWidth) x.drawImage(img.map, 0, 0, W, H); else { x.fillStyle = '#5F7A48'; x.fillRect(0, 0, W, H); x.lineJoin = x.lineCap = 'round'; x.strokeStyle = '#B79B6C'; x.lineWidth = 30; S.MAP.lane.forEach(function (L) { x.beginPath(); L.forEach(function (p, i) { x[i ? 'lineTo' : 'moveTo'](p[0], p[1]); }); x.stroke(); }); x.strokeStyle = '#5B9AA3'; x.lineWidth = 46; x.beginPath(); x.moveTo(-10, G.riverY(-10)); x.lineTo(W + 10, G.riverY(W + 10)); x.stroke(); x.fillStyle = '#C9B083'; [[200, 664], [200, 56]].forEach(function (p) { x.beginPath(); x.arc(p[0], p[1], 56, 0, 7); x.fill(); }); }
+        // 河上的波光
+        x.strokeStyle = 'rgba(235,252,250,.4)'; x.lineWidth = 1.4; for (var i = 0; i < 13; i++) { var rx = (i * 37 + now * 13) % (W + 40) - 20, y0 = G.riverY(rx) + Math.sin(i * 2.3) * 17; x.globalAlpha = .25 + .3 * Math.sin(now * 2 + i); if (x.globalAlpha > 0) { x.beginPath(); x.moveTo(rx, y0); x.quadraticCurveTo(rx + 8, y0 - 2.6, rx + 17, y0); x.stroke(); } } x.globalAlpha = 1;
+        S.MAP.rock.forEach(function (r) { shadow(r[0], r[1] + 9, 16); if (!pic('rock', r[0], r[1] + 17, 38)) { x.fillStyle = '#8E9384'; x.beginPath(); x.arc(r[0], r[1], 14, 0, 7); x.fill(); } });
+        marks.forEach(function (m) { x.globalAlpha = Math.min(1, 2 - m.t) * .42; x.save(); x.translate(m.x, m.y); x.scale(1, .68); var mg = x.createRadialGradient(0, 0, 0, 0, 0, m.r); mg.addColorStop(0, m.c || '#2E2014'); mg.addColorStop(.45, m.c || '#2E2014'); mg.addColorStop(1, 'rgba(46,32,20,0)'); x.fillStyle = mg; x.beginPath(); x.arc(0, 0, m.r, 0, 7); x.fill(); x.restore(); if (!(m.b > 1)) { x.globalAlpha = 1; return; } x.globalAlpha = Math.min(1, 2 - m.t) * .75; x.strokeStyle = m.c || '#2E2014'; x.lineJoin = 'round'; x.lineWidth = m.b || 3; for (var q = 0; q < 7; q++) { var an = m.a + q * .9, l = m.r * (.6 + (q * 37 % 10) / 20); var ca = Math.cos(an), sa2 = Math.sin(an) * .74, mxx = m.x + Math.cos(an + .2) * l * .55, myy = m.y + Math.sin(an + .2) * l * .4, hw = m.b * .5; x.fillStyle = '#2E2014'; x.beginPath(); x.moveTo(m.x - sa2 * hw, m.y + ca * hw); x.lineTo(mxx - sa2 * hw * .7, myy + ca * hw * .7); x.lineTo(m.x + ca * l, m.y + sa2 * l); x.lineTo(mxx + sa2 * hw * .7, myy - ca * hw * .7); x.lineTo(m.x + sa2 * hw, m.y - ca * hw); x.fill(); } x.globalAlpha = 1; });
+        waves.forEach(function (w) { if (w.t < 0) return; var p = w.t / .42, r = w.inn ? w.r * (1 - p) : w.r * (1 - Math.pow(1 - p, 3)); x.globalAlpha = 1 - p; x.strokeStyle = w.c; x.lineWidth = (w.w || 4) * (1 - p) + .5; x.beginPath(); if (w.flat) x.ellipse(w.x, w.y + 8, r, r * .5, 0, 0, 7); else x.arc(w.x, w.y, r, 0, 7); x.stroke(); }); x.globalAlpha = 1;
+        var L = []; S.towers.forEach(function (w) { L.push([w.y + 12, tower, w]); }); S.nests.forEach(function (w) { L.push([w.y + 20, nest, w]); }); S.camps.forEach(function (c) { L.push([c.y + 12, lamp, c]); }); S.mobs.forEach(function (m) { if (!m.dead) L.push([m.y, mob, m]); }); if (S.koi.on) L.push([S.koi.y + 10, koi, S.koi]);
+        L.sort(function (a, b) { return a[0] - b[0]; }); L.forEach(function (q) { q[1](q[2]); });
+        B.forEach(function (b) { if (!b.dead && b.hide && !b.fly) ball(b); });
+        S.MAP.bush.forEach(function (h) { var hid = B.some(function (b) { return !b.dead && b.team === 0 && b.hide && hyp(b.x - h[0], b.y - h[1]) < 24; }); x.globalAlpha = hid ? .62 : 1; if (!pic('bush', h[0], h[1] + 26, 64)) { x.fillStyle = '#4E6B3A'; x.beginPath(); x.arc(h[0], h[1], 22, 0, 7); x.fill(); } x.globalAlpha = 1; });
+        fires.forEach(fire); parts(true); B.slice(1).sort(function (a, b) { return a.y - b.y; }).forEach(function (b) { if (!b.dead && !(b.hide && !b.fly)) ball(b); }); B.slice(1).forEach(function (b) { if (!b.dead) tag(b); }); if (!B[0].dead) { if (!(B[0].hide && !B[0].fly)) ball(B[0]); tag(B[0]); }
+        S.ghosts.forEach(function (g) { var b = B[g.i]; x.globalAlpha = Math.min(1, g.l * 3) * .9; mini(face[b.p.name], g.x, g.y, g.r, Math.sin(now * 9 + g.vx) * .4, b.me ? ME : b.team ? FOE : US); x.globalAlpha = 1; });
+        zips.forEach(function (z) { var a = Math.min(1, 2 - z.t / .375); x.globalAlpha = a; x.strokeStyle = '#8F2A0E'; x.lineWidth = 17 * a; x.lineCap = 'round'; x.beginPath(); x.moveTo(z.x, z.y); x.lineTo(z.x1, z.y1); x.stroke(); x.strokeStyle = '#F4682B'; x.lineWidth = 12 * a; x.lineCap = 'round'; x.beginPath(); x.moveTo(z.x, z.y); x.lineTo(z.x1, z.y1); x.stroke(); x.strokeStyle = '#FFE9B0'; x.lineWidth = 4 * a; x.stroke(); if (z.t < .3) mini(z.f, (z.x + z.x1) / 2, (z.y + z.y1) / 2, 15, 0, '#fff'); x.globalAlpha = 1; });
+        teas.forEach(tea);
+        S.shots.forEach(function (s) { x.fillStyle = s.team ? '#FFB3A6' : '#BDEBF7'; x.beginPath(); x.arc(s.x, s.y, 5, 0, 7); x.fill(); x.fillStyle = '#fff'; x.beginPath(); x.arc(s.x, s.y, 2.4, 0, 7); x.fill(); });
+        parts(false);
+        dusk();
+        fly.forEach(function (f) { var t = f.t, py = f.y - 420 * t + 160 * t * t, px = f.x + f.vx * t, s = 1 + t * .5; if (t < 1.05) { x.save(); x.translate(px, py); x.rotate(t * 16); x.scale(s, s); ears(16, f.b.team); x.beginPath(); x.arc(0, 0, 16, 0, 7); x.clip(); var q = face[f.b.p.name]; if (q && q.naturalWidth) { var m = Math.min(q.naturalWidth, q.naturalHeight); x.drawImage(q, 0, 0, m, m, -16, -16, 32, 32); } x.restore(); } else { var u = (t - 1.05) / .35, r = 15 * Math.sin(u * PI); x.fillStyle = '#FFF6CF'; x.save(); x.translate(cl(px, 14, W - 14), cl(py, 14, H)); x.rotate(u * 2); for (var j = 0; j < 4; j++) { x.rotate(PI / 2); x.beginPath(); x.moveTo(0, -r); x.lineTo(r * .16, 0); x.lineTo(-r * .16, 0); x.fill(); } x.restore(); } });
+        txt.forEach(function (t) { x.globalAlpha = Math.min(1, t.l * 2.4); if (t.tag) { var tr = 14 * (t.l > .85 ? 1.4 : 1); x.fillStyle = '#E8642C'; x.strokeStyle = '#4A1E08'; x.lineWidth = 2.6; x.beginPath(); x.arc(t.x, t.y, tr, 0, 7); x.fill(); x.stroke(); label(t.v, t.x, t.y + t.s * .36, t.s, t.c, '#8F2A0E', true); return; } label(t.v, t.x, t.y - (.75 - t.l) * 34, t.s * (t.l > .65 ? 1.3 : 1), t.c, null, true); }); x.globalAlpha = 1;
+        pings.forEach(function (p) { for (var i = 0; i < 2; i++) { var q = (p.t - i * .2) / .7; if (q > 0 && q < 1) { x.globalAlpha = 1 - q; ring(p.x, p.y, 8 + q * 34, ME); } } x.globalAlpha = 1; label('来这儿', p.x, p.y - 14, 13, '#FFE3A0'); });
+        if (flash > 0) { x.globalAlpha = flash * .7; x.fillStyle = fcol; x.fillRect(-20, -20, W + 40, H + 40); x.globalAlpha = 1; }
+        aimLine(); hint(); if (step === 0) tag(B[0]); for (var u in bubs) { if (now < hideT) break; var bb = B[u]; if (!bb.dead || bubs[u].t < .8) bubble(bb, bubs[u]); }
+        x.restore();
+      }
+      function parts(low) { P.forEach(function (p) { if ((p.t === 'leaf' || p.t === 'dust' || p.t === 'paper') !== low) return; var a = p.l / p.m; x.globalAlpha = Math.min(1, a * 1.6); if (p.t === 'leaf' && img.leaf && img.leaf.naturalWidth) { x.save(); x.translate(p.x, p.y); x.rotate(p.a); x.drawImage(img.leaf, -p.r, -p.r, p.r * 2, p.r * 2); x.restore(); } else if (p.t === 'paper' || p.t === 'rock') { x.save(); x.translate(p.x, p.y); x.rotate(p.a); x.fillStyle = p.c || '#FFC24B'; x.fillRect(-p.r, -p.r * .6, p.r * 2, p.r * 1.2); x.restore(); } else { x.fillStyle = p.c || '#fff'; x.beginPath(); x.arc(p.x, p.y, p.t === 'dust' ? p.r * (1.6 - a * .7) : p.r * a, 0, 7); x.fill(); } }); x.globalAlpha = 1; }
+      function dusk() {   // 太阳落下去：先变金，再变暗，灯笼和窝亮着
+        var g = cl((S.t - 45) / 45, 0, 1), n = cl((S.t - S.day + 18) / 32, 0, 1); if (g > 0 && n < 1) { x.globalAlpha = g * .2 * (1 - n); x.fillStyle = '#F08A35'; x.fillRect(-20, -20, W + 40, H + 40); x.globalAlpha = 1; } if (n <= 0 || !night) return;
+        var c = night.getContext('2d'); c.setTransform(.5, 0, 0, .5, 0, 0); c.globalCompositeOperation = 'source-over'; c.clearRect(0, 0, W, H); c.fillStyle = 'rgba(20,28,56,' + .68 * n + ')'; c.fillRect(0, 0, W, H); c.globalCompositeOperation = 'destination-out';
+        function lit(px, py, r, a) { var q = c.createRadialGradient(px, py, r * .15, px, py, r); q.addColorStop(0, 'rgba(0,0,0,' + a + ')'); q.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = q; c.fillRect(px - r, py - r, r * 2, r * 2); }
+        S.nests.forEach(function (w) { lit(w.x, w.y, 110, .85); }); S.towers.forEach(function (w) { if (!w.dead) lit(w.x, w.y - 8, 62, .6); }); S.camps.forEach(function (q) { if (q.on) lit(q.x, q.y, 70, .9); }); B.forEach(function (b) { if (!b.dead) lit(b.x, b.y, b.me ? 78 : 50, b.me ? .85 : .7); }); if (S.koi.on) lit(S.koi.x, S.koi.y, 80, .9); x.drawImage(night, 0, 0, W, H);
+      }
+
+      // ── 每一帧 ──
+      var raf = 0, prev = 0, acc = 0;
+      function frame(t) {
+        if (dead) return; raf = win.requestAnimationFrame(frame); if (!box.isConnected || !box.offsetWidth) { prev = 0; return; } t /= 1000; var dt = Math.min(.05, prev ? t - prev : .016); prev = t; tick(dt); draw();
+      }
+      function tick(dt) {
+        now += dt; var w = now < slowT ? slowV : 1; if (grab && grab.on) { var held = now - grab.t2; w = Math.min(w, held < 2.5 ? .2 : .55); } if (step === 2) w = Math.min(w, .35); if (talking) w = Math.min(w, .12); if (S.vote && !S.vote.done) w = .02; if (S.over) w = .3; ts += (w - ts) * Math.min(1, dt * 14);
+        if (stop > 0) stop -= dt; else { acc += dt * ts; var n = 0; while (acc >= 1 / 90 && n++ < 8) { S.step(1 / 90); acc -= 1 / 90; } if (n >= 8) acc = 0; }
+        var E = S.out.splice(0); for (var i = 0; i < E.length; i++) on(E[i]);
+        var d2 = dt * (.35 + ts * .65); for (i = P.length - 1; i >= 0; i--) { var p = P[i]; p.l -= d2; if (p.l <= 0) { P.splice(i, 1); continue; } p.x += p.vx * d2; p.y += p.vy * d2; p.a += p.w * d2; p.vx *= .96; p.vy *= .96; if (p.t === 'drop' || p.t === 'rock' || p.t === 'leaf') p.vy += (p.t === 'leaf' ? 70 : 340) * d2; }
+        age(txt, d2, 'l'); zips = zips.filter(function (q) { return (q.t += d2) < .75; }); fires = fires.filter(function (q) { return (q.t += d2) < .55; }); teas = teas.filter(function (q) { return (q.t += d2) < 1.1; }); marks = marks.filter(function (q) { return (q.t += d2) < 2; }); waves = waves.filter(function (q) { return (q.t += d2) < .42; }); pings = pings.filter(function (q) { return (q.t += dt) < 1; }); fly = fly.filter(function (q) { return (q.t += d2) < 1.4; }); for (var u in bubs) { if (now < hideT || (now < bandT && bubs[u].R && bubs[u].R[1] < H * .29)) continue; bubs[u].t += dt * (.4 + ts * .6); if (bubs[u].t > bubs[u].m) { if (!B[u].dead) feed({ i: +u, x: bubs[u].x }); delete bubs[u]; } }
+        if (wantT) { if (now - wantT.t > 1.1 || wantT.g.b.dead || S.over) wantT = null; else if (S.canGrab(wantT.g.b.i)) { var wq = wantT; wantT = null; send(wq.g, wq.a); } }
+        cam.sh *= Math.exp(-9 * dt); flash = Math.max(0, flash - dt * 2.6); var tz = 1, tx = W / 2, ty = H / 2; if (grab && grab.on && grab.b) { tz = 1.05; tx = W / 2 + (grab.b.x - W / 2) * .05; ty = H / 2 + (grab.b.y - H / 2) * .05; } cam.z += (tz - cam.z) * Math.min(1, dt * 7); cam.x += (tx - cam.x) * Math.min(1, dt * 7); cam.y += (ty - cam.y) * Math.min(1, dt * 7);
+        if (S.vote && !S.vote.done) S.vote.wait -= dt * (1 - ts); teach(); var fd = over.querySelector('.gy-feed'); if (fd) fd.style.opacity = !B[0].dead && B[0].x < 185 && B[0].y > 590 ? .3 : 1; if (o.onTick) o.onTick();
+      }
+      function age(L, dt, f) { for (var i = L.length - 1; i >= 0; i--) { L[i][f] -= dt; if (L[i][f] <= 0) L.splice(i, 1); } }
+      function teach() {
+        if (!first || step === 9) return;
+        if (step === 0) { if (!seen.s0) { seen.s0 = 1; S.paused = true; tip('按住你自己，往下拽，松手', 60000); } return; }
+        if (step === 1 && now - stepT > 6 && !grab) { for (var i = 1; i < 5; i++) if (S.canGrab(i) && hyp(B[i].x - B[0].x, B[i].y - B[0].y) < 150) { hintA = i; step = 2; stepT = now; tip('队友也能甩，拽 ' + esc(B[i].p.name) + ' 试试', 7000); return; } if (now - stepT > 16) { step = 3; stepT = now; } }
+        if (step === 2 && (now - stepT > 8 || B[hintA].dead)) { step = 3; stepT = now; }
+        if (step === 3 && now - stepT > 9 && !grab) { step = 9; tip('点一下空地，喊大家过来<br>点下面的头像，跟他们说句话', 5000); }
+      }
+      S.step(0); if (first) S.paused = true; raf = win.requestAnimationFrame(frame);
+      return { talking: function (v) { talking = v; }, stop: function () { dead = true; win.cancelAnimationFrame(raf); if (ro) ro.disconnect(); }, tip: tip, size: size, tick: tick, draw: draw, state: function () { return { now: now, ts: ts, step: step, grab: !!grab, parts: P.length }; } };
+    }
+    root.GorgeView = View; root.GorgeSound = Sound;
+  })(GY);
+  // 狸猫峡谷 · 几个页面：开始 → 等大家准备 → 打 → 结算 → 群里
+  //   opt：me{name,face}，cast[{name,face,persona}]（能选的人），plans{名字:主意}（先带着的），ask(提示词,边来边给)→Promise<全文>（没有就不能看群里怎么说），
+  //        insert(文字)（点「插入正文」时叫），store{get,set}，foes[{name,form,tem,face}]，story（最近的事），close()
+  (function (root) {
+    'use strict';
+    var win = root.win || (typeof window !== 'undefined' ? window : root), document = win.document;
+    var G = root.Gorge, AI = root.GorgeAI, UIDN = 0;
+    var RANK = ['秃尾狸', '花脸狸', '圆肚狸', '金毛狸', '月下狸', '老狸精', '狸大王'], FORMS = [['mill', '石磨', '又重又硬，撞塔最疼'], ['dart', '飞镖', '飞得快，撞人最疼，自己不禁打'], ['cracker', '鞭炮', '撞上就炸开一片'], ['pot', '茶壶', '撞到队友，给对方回血'], ['spring', '弹簧', '不掉速，越弹越疼']];
+    function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+    function fill(s, me) { return String(s || '').split('{{user}}').join(me); }
+
+    function App(el, opt) {
+      var st = Object.assign({ duos: null, stars: 0, team: opt.cast.slice(0, 4).map(function (c) { return c.name; }), form: 'spring', games: 0, plans: {}, last: '', mute: false }, opt.store && opt.store.get() || {}), A = { img: opt.img, face: {} }, snd = root.GorgeSound(), view = null, sim = null, me = opt.me, res = null, chat = null, gen = 0;
+      st.team = st.team.filter(function (n) { return who(n); }); opt.cast.forEach(function (c) { if (st.team.length < 4 && st.team.indexOf(c.name) < 0) st.team.push(c.name); });
+      function who(n) { return opt.cast.filter(function (c) { return c.name === n; })[0]; }
+      function save() { if (opt.store) opt.store.set({ stars: st.stars, team: st.team, form: st.form, games: st.games, plans: st.plans, last: st.last, mute: st.mute, duos: st.duos, tip2: st.tip2 }); }
+      function face(n, src) { var i = new win.Image(); i.src = src || letter(n); A.face[n] = i; if (src) i.onerror = function () { i.onerror = null; i.src = letter(n); }; return i; }
+      // 没有头像的人：名字的第一个字
+      function letter(n) { var h = 0, c = String(n || '?').slice(0, 1); String(n).split('').forEach(function (q) { h = (h * 31 + q.charCodeAt(0)) % 360; }); return 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128"><rect width="128" height="128" fill="hsl(' + h + ',28%,42%)"/><text x="64" y="88" font-size="68" font-weight="600" text-anchor="middle" fill="#fff" font-family="sans-serif">' + esc(c) + '</text></svg>'); }
+      face(me.name, me.face); opt.cast.forEach(function (c) { face(c.name, c.face); }); opt.foes.forEach(function (f) { face(f.name, f.face); });
+      function pf(n, c) { return '<img class="gy-f ' + (c || '') + '" data-f="' + esc(n) + '" src="' + esc((A.face[n] || {}).src) + '" alt="">'; }
+      el.addEventListener('error', function (e) { var t = e.target; if (t && t.tagName === 'IMG' && t.dataset && t.dataset.f && !t.dataset.l) { t.dataset.l = 1; t.src = letter(t.dataset.f); } }, true);   // 头像链接坏了：换成名字的第一个字
+      function plan(n) { var a = st.plans[n], b = opt.plans[n]; if (a && !a.ult && b) return Object.assign({}, b, a, { ult: b.ult, say: Object.assign({}, b.say, a.say) }); return a || b || null; }
+      snd.set(!st.mute); ['cover', 'map', 'win', 'lose'].forEach(function (k) { var m = opt.img[k]; if (m && m.src) el.style.setProperty('--' + k, 'url("' + m.src + '")'); });
+      function show(h, c) { if (view) { view.stop(); view = null; } el.className = 'gy ' + (c || ''); el.innerHTML = h; }
+      function stars(n) { var l = Math.min(RANK.length - 1, Math.floor(n / 3)), k = l === RANK.length - 1 ? n - l * 3 : n % 3, h = ''; if (l === RANK.length - 1) return RANK[l] + ' <i class="on">★</i>' + k; for (var i = 0; i < 3; i++) h += '<i class="' + (i < k ? 'on' : '') + '">★</i>'; return RANK[l] + ' ' + h; }
+
+      // ── 开始 ──
+      function home() {
+        gen++; var f = FORMS.filter(function (q) { return q[0] === st.form; })[0];
+        show((opt.close ? '<button class="gy-x" data-g="close" aria-label="关上">×</button>' : '') + '<div class="gy-hero"><div class="gy-title"><h1 class="gy-o" data-t="狸猫峡谷">狸猫峡谷</h1><p>' + stars(st.stars) + '</p></div></div>' +
+          '<div class="gy-sheet"><h4>和谁开黑<small>点头像换人</small></h4><div class="gy-team"><div class="me">' + pf(me.name) + '<b>你</b></div>' + st.team.map(function (n, i) { return '<div data-g="swap" data-i="' + i + '">' + pf(n) + '<b>' + esc(n) + '</b></div>'; }).join('') + '</div>' +
+          '<h4>你变成什么去撞</h4><div class="gy-forms">' + FORMS.map(function (q) { return '<button data-g="form" data-f="' + q[0] + '" class="' + (q[0] === st.form ? 'on' : '') + '"><img src="' + esc((A.img['form_' + q[0]] || {}).src) + '" alt=""><b>' + q[1] + '</b></button>'; }).join('') + '</div><p class="gy-fd">' + f[2] + '</p>' +
+          (st.last ? '<p class="gy-mem">上一局的事，他们还记着</p>' : '') + '<button class="gy-go" data-g="go">开打</button></div>', 'home');
+      }
+      function swap(i) {
+        var d = document.createElement('div'); d.className = 'gy-pop'; d.innerHTML = '<div class="gy-card"><h4>换谁来<button data-g="unpop" aria-label="关上">×</button></h4><div class="gy-pick">' + opt.cast.map(function (c) { var k = st.team.indexOf(c.name); return '<div data-g="take" data-i="' + i + '" data-n="' + esc(c.name) + '" class="' + (k === i ? 'on' : k >= 0 ? 'in' : '') + '">' + pf(c.name) + '<b>' + esc(c.name) + '</b><small>' + (k === i ? '现在就是' : k >= 0 ? '点一下互换' : esc(c.tag || '')) + '</small></div>'; }).join('') + '</div></div>'; el.appendChild(d);
+      }
+
+      // ── 等大家准备：没有主意的人这时候问一次 AI ──
+      function ready() {
+        var my = ++gen, need = st.team.filter(function (n) { return !plan(n); });
+        show('<div class="gy-dim"></div><button class="gy-x" data-g="home" aria-label="返回">×</button><div class="gy-ready"><h2>等大家点准备</h2><div class="gy-rl">' +
+          '<div class="r ok">' + pf(me.name) + '<span><b>' + esc(me.name) + '</b><small>变成' + FORMS.filter(function (q) { return q[0] === st.form; })[0][1] + '</small></span><em>好了</em></div>' + st.team.map(function (n) { return '<div class="r" data-n="' + esc(n) + '">' + pf(n) + '<span><b>' + esc(n) + '</b><small>在换衣服</small></span><em>…</em></div>'; }).join('') + '</div><h3>对面，掀了他们的窝就赢</h3><div class="gy-fl">' + opt.foes.map(function (f) { return '<div>' + pf(f.name) + '<b>' + esc(f.name) + '</b></div>'; }).join('') + '</div><p class="gy-rm"></p></div>', 'ready');
+        var done = function (n) { var r = el.querySelector('.gy-rl [data-n="' + n.replace(/["\\]/g, '\\$&') + '"]'), p = plan(n); if (!r || r.classList.contains('ok')) return; r.classList.add('ok'); r.querySelector('b').textContent = p && p.nick ? p.nick : n; r.querySelector('small').textContent = p && p.nick ? n + '，变成' + nameOf(p.form) : n; r.querySelector('em').textContent = '好了'; snd.play('tick'); };
+        function start() { if (my !== gen) return; var i = 0, L = st.team.slice(); (function next() { if (my !== gen) return; if (i < L.length) { done(L[i++]); setTimeout(next, 380 + Math.random() * 420); } else setTimeout(function () { if (my === gen) play(); }, 900); })(); }
+        if (!need.length || !opt.ask) return start();
+        var msg = el.querySelector('.gy-rm'), names = st.team.slice(); msg.textContent = '他们在商量怎么打，大概要一分钟'; setTimeout(function () { if (my === gen && el.contains(msg) && !msg.dataset.ok) msg.innerHTML = '他们还在商量<br><button data-g="play">不等了，先打</button>'; }, 9000);
+        opt.ask(fill(AI.planPrompt({ team: st.team.map(who).map(function (c) { return { name: c.name, persona: c.persona }; }), me: opt.mePersona, story: opt.story, last: st.last }), me.name)).then(function (t) { var by = AI.readPlan(t, names), k, n = 0; for (k in by) { st.plans[k] = by[k]; n++; } keep(t, names); save(); if (my !== gen) return; if (!n) throw new Error('empty'); msg.dataset.ok = 1; msg.textContent = ''; start(); }).then(null, function () { if (my !== gen) return; msg.dataset.ok = 1; msg.innerHTML = '这次没连上<br><button data-g="ready">再问一次</button><button data-g="play">先这样打</button>'; });
+      }
+      function nameOf(f) { return (FORMS.filter(function (q) { return q[0] === f; })[0] || FORMS[4])[1]; }
+
+      // 斗嘴是写给这四个人的：换了人，没有外人的那几段照用
+      function keep(t, names) { var L = AI.readDuos(t, names); if (L.length > 4) st.duos = L; }
+      function duos() { var has = function (d) { return d.L.every(function (l) { return st.team.indexOf(l.n) >= 0; }); }, mine = (st.duos || []).filter(has), old = (opt.duos || []).filter(has); return (mine.length > 9 ? mine : mine.concat(old)).map(function (d) { return { when: d.when, who: d.who, L: d.L.map(function (l) { return { n: l.n, x: fill(l.x, me.name) }; }) }; }); }
+
+      // ── 打 ──
+      var GEN = [['pot', { bao: 8, qiang: 2, mang: 3, lan: 2, jiang: 2 }], ['dart', { bao: 3, qiang: 8, mang: 6, lan: 2, jiang: 5 }], ['mill', { bao: 5, qiang: 4, mang: 8, lan: 1, jiang: 7 }], ['spring', { bao: 4, qiang: 3, mang: 3, lan: 8, jiang: 3 }]];
+      function play() {
+        gen++; var my = gen;
+        show('<div class="gy-hud"><button data-g="quit" aria-label="关上">×</button><div class="gy-sc"><b class="u">0</b><span class="gy-tw u"><i></i><i></i><i></i></span><time>0:00</time><span class="gy-tw f"><i></i><i></i><i></i></span><b class="f">0</b></div><button data-g="mute" class="gy-mu" aria-label="声音">' + ic(st.mute) + '</button></div>' +
+          '<div class="gy-map"><canvas class="gy-cv"></canvas><div class="gy-over"></div></div><div class="gy-bot"><div class="gy-en"><i></i><span></span></div><div class="gy-bt"><div class="gy-mt">' + st.team.map(function (n) { return '<div data-g="talk" data-i="' + (st.team.indexOf(n) + 1) + '">' + pf(n) + '<span><b>' + esc(n) + '</b><small></small></span></div>'; }).join('') + '</div></div></div>', 'play');
+        sim = new G.Sim({ level: Math.min(6, Math.floor(st.stars / 3) + (st.games ? 1 : 0)), me: { name: me.name, form: st.form },
+          team: st.team.map(function (n, i) { var p = plan(n) || {}, g = GEN[i], say = {}, k; for (k in p.say || {}) say[k] = p.say[k].map(function (s) { return fill(s, me.name); }); return { name: n, nick: p.nick || n, ult: p.ult ? { fx: p.ult.fx, n: p.ult.n, say: fill(p.ult.say, me.name) } : null, form: p.form || g[0], tem: p.tem || g[1], rival: st.team.indexOf(p.rival) >= 0 ? p.rival : '', say: say, plan: (p.plan || []).filter(function (q) { return q.act !== 'bump' || !q.to || st.team.indexOf(q.to) >= 0; }).map(function (q) { return { when: q.when, act: q.act, to: q.to, say: fill(q.say, me.name) }; }) }; }),
+          foes: opt.foes, duos: duos() });
+        var $ = function (q) { return el.querySelector(q); }, sc = [$('.gy-sc b.u'), $('.gy-sc b.f')], tm = $('time'), tu = el.querySelectorAll('.gy-tw.u i'), tf = el.querySelectorAll('.gy-tw.f i'), en = $('.gy-en i'), et = $('.gy-en span'), mt = el.querySelectorAll('.gy-mt>div'), n = 0, S = sim;
+        view = root.GorgeView($('.gy-map'), sim, A, { first: !st.games && !opt.noTeach, sound: snd, tipBox: $('.gy-bt'), onTick: function () {
+          if (n++ % 6) return; set(sc[0], S.score[0]); set(sc[1], S.score[1]); var left = Math.max(0, Math.ceil(S.end - S.t)); set(tm, Math.floor(left / 60) + ':' + ('0' + left % 60).slice(-2));
+          S.towers.forEach(function (w) { (w.team ? tf : tu)[w.i].className = w.dead ? 'x' : ''; }); en.style.width = S.energy + '%'; en.className = S.energy >= 100 ? 'full' : ''; set(et, S.balls[0].dead ? Math.ceil(S.balls[0].dead) + ' 秒后回来，先甩甩别人' : S.energy >= 100 ? (S.ultN % 3 === 2 ? '拽你自己，五个人一起飞' : '拽你自己，放大招') : S.ultN % 3 === 2 ? '攒满这次，五个人一起飞' : '大招');
+          for (var i = 1; i < 5; i++) { var b = S.balls[i], d = mt[i - 1]; set(d.querySelector('small'), doing(b)); d.className = b.dead ? 'dead' : S.canGrab(i) ? 'can' : ''; }
+        }, onEnd: function (e) { if (my === gen) end(e); } });
+        if (!st.tip2) { st.tip2 = 1; save(); if (st.games) setTimeout(function () { if (my === gen && view) view.tip('彩条满了，拽你自己放大招<br>点下面的头像，能跟他们说话', 5200); }, 5000); }
+        root.__gorge = { sim: sim, view: view };
+      }
+      function set(e, v) { if (e && e.textContent !== String(v)) e.textContent = v; }
+      var DOING = { follow: '跟着你', guard: '护着你', save: '守灯笼', assist: '递人头', steal: '抢人头', take: '抢灯笼', dive: '独自冲塔', fish: '钓鱼', hide: '躲草丛', bump: '撞自己人', yeet: '来抓你了', avenge: '替你报仇', sleep: '睡觉', home: '送你回窝', ignore: '装没看见', koi: '打锦鲤', push: '推塔', fight: '打狐狸', dance: '跳舞', go: '来了', rest: '回窝养伤' };
+      function doing(b) { return b.dead ? '还要' + Math.ceil(b.dead) + '秒' : b.fly && b.by === 0 ? '被你甩飞' : b.act ? DOING[b.act.k] || '' : b.fly ? '在飞' : '在想'; }
+      function ic(m) { return '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" fill="currentColor"/>' + (m ? '<path d="M16 9.5l5 5M21 9.5l-5 5"/>' : '<path d="M15.5 9a4 4 0 010 6M18 6.5a8 8 0 010 11"/>') + '</svg>'; }
+
+      // ── 打完 ──
+      function honor(b, best) {
+        var s = b.st, L = [[s.steal * 3, '人头小偷'], [s.fish / 4, '河边钓鱼佬'], [s.nap / 4, '窝里睡神'], [s.block * 1.2, '人肉盾牌'], [s.back * 2.2, '反手就是一甩'], [s.bump * 2.4, '专撞自己人'], [s.given * 2.6, '让人头的'], [s.saved * 4, '留灯的人'], [s.tower * 2.6, '拆迁队'], [s.koi * 3, '钓上锦鲤的'], [s.avenge * 3.5, '替你出气的'], [s.kill * .75, '狐狸克星'], [s.die * .7, '回窝专业户'], [s.tossed * 1.1, '好用的炮弹'], [s.deaf * .9, '耳朵塞了毛'], [s.ult * .8, '大招放不停']].sort(function (p, q) { return q[0] - p[0]; });
+        return L[0][0] > 1.5 ? L[0][1] : best ? '最靠得住的' : '来凑数的';
+      }
+      var CN = ['零', '一', '两', '三', '四', '五', '六', '七', '八', '九', '十']; function cn(n) { return CN[n] || n; }
+      function deeds(b) {
+        var s = b.st, L = []; if (s.steal) L.push([s.steal * 3, '抢了你' + cn(s.steal) + '个人头']); if (s.given) L.push([s.given * 3.2, '让了你' + cn(s.given) + '个人头']); if (s.saved) L.push([9, '给你留过灯笼']); if (s.avenge) L.push([8, '替你报过仇']); if (s.block) L.push([s.block * 1.4, '替你挡了' + cn(s.block) + '下']); if (s.back) L.push([s.back * 2.4, '反过来甩了你' + cn(s.back) + '回']); if (s.bump) L.push([s.bump * 2.5, '撞飞自己人' + cn(s.bump) + '回']); if (s.fish > 4) L.push([s.fish / 3, '钓了一会儿鱼']); if (s.nap > 4) L.push([s.nap / 3, '回窝睡了一觉']); if (s.tower) L.push([s.tower * 2.8, '推了' + cn(s.tower) + '座塔']); if (s.koi) L.push([5, '抢下了锦鲤大王']); if (s.tossed > 1) L.push([s.tossed, '被你甩了' + cn(s.tossed) + '回']); if (s.deaf > 1) L.push([s.deaf, '喊了' + cn(s.deaf) + '回没理你']); L.push([1.4, s.kill ? '撞飞' + cn(s.kill) + '只狐狸' : '一只狐狸也没撞到']); if (s.die > 2) L.push([s.die * .6, '被打回窝' + cn(s.die) + '回']);
+        return L.sort(function (p, q) { return q[0] - p[0]; }).slice(0, 2).map(function (q) { return q[1]; }).join('，');
+      }
+      function end(e) {
+        var B = sim.balls, my = B.slice(0, 5), up = e.win ? 1 : st.stars > 0 ? -1 : 0, old = st.stars, sc = function (b) { return b.st.kill * 2 + b.st.tower * 4 + b.st.koi * 3 + b.st.given * 2 + b.st.block; }, mvp = my.slice().sort(function (p, q) { return sc(q) - sc(p); })[0];
+        st.stars = Math.max(0, st.stars + up); st.games++; res = { win: e.win, why: e.why, mvp: mvp.me ? '你' : mvp.p.name, recap: sim.recap(22), short: sim.recap(9), t: sim.t, score: sim.score.slice(), team: my.slice(1).map(function (b) { return { name: b.p.name, nick: b.p.nick, honor: honor(b, b === mvp), deeds: deeds(b) }; }), mine: B[0].st, day: Date.now() }; chat = null;
+        st.last = (e.win ? '赢了。' : '输了。') + sim.recap(7).replace(/【.*?】\n?/g, '').replace(/\n/g, ''); save(); if (opt.done) try { opt.done(res); } catch (q) {} result(old);
+      }
+      function result(old) {
+        show('<div class="gy-endpic ' + (res.win ? 'w' : 'l') + '"><h1 class="gy-o" data-t="' + (res.win ? '赢了' : '输了') + '">' + (res.win ? '赢了' : '输了') + '</h1></div><button class="gy-x" data-g="home" aria-label="关上">×</button><div class="gy-res"><div class="gy-rank"><span>' + stars(st.stars) + '</span><em>' + (st.stars > old ? '升一颗星' : st.stars < old ? '掉一颗星' : '没星可掉') + '</em></div><p class="gy-mine"><b>' + res.score[0] + ' : ' + res.score[1] + '</b>' + (res.mine.kill ? '你撞飞' + cn(res.mine.kill) + '只狐狸，' : '你一只狐狸也没撞到，') + (res.mine.die ? '被打回窝' + cn(res.mine.die) + '回' : '一次没被打回窝') + '。<em>全场最佳：' + esc(res.mvp) + '</em></p>' +
+          res.team.map(function (t) { var p = plan(t.name); return '<div class="gy-man">' + pf(t.name) + '<div><b>' + esc(t.name) + '<i>' + t.honor + '</i></b><p>' + esc(t.deeds) + '</p>' + (p && p.scheme ? '<button data-g="peek" data-n="' + esc(t.name) + '">看看开局打的什么主意</button>' : '') + '</div></div>'; }).join('') +
+          '</div><div class="gy-act">' + (opt.ask ? '<button class="gy-go" data-g="chat">看群里怎么说</button>' : '') + '<button class="gy-2" data-g="ready">再来一局</button></div>', 'end');
+      }
+
+      // ── 群里：打完这一次找 AI，流着来就一条条冒出来 ──
+      function openChat() {
+        if (chat && (chat.done || chat.live)) { paint(true); if (!chat.done) follow(chat, ++gen); return; } var my = ++gen, C = chat = { lines: [], shown: 0, done: false, err: '', name: '狸猫峡谷开黑群', raw: '' }; paint();
+        var names = st.team.slice(), T = st.team.map(function (n) { var c = who(n), p = plan(n); return { name: n, persona: c.persona, scheme: p && p.scheme ? fill(p.scheme, me.name) : '' }; });
+        C.live = true; C.shown = 0; var fine = function (t, fin) { if (chat !== C) return; var r = AI.readChat(t, names, fin); C.lines = r.lines; if (fin) { C.done = true; C.rest = r.rest; if (!C.lines.length) C.err = '这次什么也没说出来'; else { var by = AI.readPlan(r.rest, names), k; for (k in by) if (by[k].plan.length) st.plans[k] = by[k]; keep(r.rest, names); st.last = st.last.split('〔群里〕')[0] + '〔群里〕' + C.lines.slice(-8).map(function (l) { return l.k === 'sys' ? l.x : l.n + (l.k === 'pm' ? '私下说：' : '：') + l.x; }).join(' / '); save(); } } };
+        opt.ask(fill(AI.afterPrompt({ win: res.win, recap: res.recap, extra: res.team.map(function (t) { return t.name + '这局：' + t.deeds + '。'; }).join('\n'), team: T, me: opt.mePersona, story: opt.story, last: '' }), me.name), function (t) { fine(t, false); }).then(function (t) { fine(t, true); }, function () { C.done = true; C.err = '这次没连上'; });
+        follow(C, my);
+      }
+      function follow(C, my) {
+        (function drip() { if (my !== gen) return; if (C.shown < C.lines.length) { var l = C.lines[C.shown++]; add(l); setTimeout(drip, 420 + Math.min(1500, l.x.length * 55)); } else if (C.done) foot(); else setTimeout(drip, 200); })();
+      }
+      function paint(all) {
+        show('<div class="gy-chat"><header><button data-g="result" aria-label="返回">‹</button><b>' + esc(chat.name) + '</b><small>（5）</small></header><div class="gy-log"><p class="sys">' + (res.win ? '赢了，' : '输了，') + '大家回到群里</p></div><footer></footer></div>', 'chatp'); if (all) { chat.lines.forEach(function (l) { add(l, true); }); foot(); } else wait(true);
+      }
+      function wait(on) { var L = el.querySelector('.gy-log'), w = L && L.querySelector('.typing'); if (w) w.remove(); if (on && L) { w = document.createElement('p'); w.className = 'typing'; w.innerHTML = '<i></i><i></i><i></i>'; L.appendChild(w); } }
+      function add(l, quiet) {
+        var L = el.querySelector('.gy-log'); if (!L) return; wait(false); var d = document.createElement('div'); if (l.k === 'sys') { d.className = 'sys'; d.textContent = l.x; var m = l.x.match(/群名(?:改为|改成|修改为|为)?[「“"『](.+?)[」”"』]/); if (m) { chat.name = m[1]; el.querySelector('.gy-chat header b').textContent = m[1]; } }
+        else if (l.k === 'pm') { d.className = 'pm'; d.innerHTML = pf(l.n) + '<div><b>' + esc(l.n) + '<i>私聊你</i></b><p></p></div>'; d.querySelector('p').textContent = l.x; } else { d.className = 'say'; d.innerHTML = pf(l.n) + '<div><b>' + esc(l.n) + '</b><p></p></div>'; d.querySelector('p').textContent = l.x; }
+        L.appendChild(d); if (!quiet) { snd.play(l.k === 'pm' ? 'lamp' : 'tick'); if (!chat.done || chat.shown < chat.lines.length) wait(true); } L.scrollTop = L.scrollHeight;
+      }
+      function foot() { wait(false); var f = el.querySelector('.gy-chat footer'); if (!f) return; f.innerHTML = chat.err ? '<p>' + chat.err + '</p><button class="gy-go" data-g="rechat">再问一次</button><button class="gy-2" data-g="ready">再来一局</button>' : '<button class="gy-2" data-g="insert">' + (chat.put ? '已插入正文' : '插入正文') + '</button><button class="gy-go" data-g="ready">再来一局</button>'; }
+      function facts() { var sw = function (s) { return s.replace(/你们/g, '\u0001').replace(/你/g, me.name).replace(/\u0001/g, '你们').replace(/我们/g, '他们'); }; return res.short.split('\n').filter(function (l) { return l && l[0] !== '【'; }).slice(-6).map(sw); }
+      function story() {
+        var sw = function (s) { return s.replace(/你们/g, '\u0001').replace(/你/g, me.name).replace(/\u0001/g, '你们').replace(/我们/g, '他们'); }, L = res.short.split('\n').filter(function (l) { return l && l[0] !== '【'; }).slice(-6).map(function (l) { return '· ' + sw(l); });
+        return '【狸猫峡谷】' + me.name + '和' + st.team.join('、') + '开黑打了一局，' + (res.win ? '赢了' : '输了') + '。\n' + L.join('\n') + (chat && chat.lines.length ? '\n\n打完在群里：\n' + chat.lines.map(function (l) { return l.k === 'sys' ? '（' + l.x + '）' : l.k === 'pm' ? l.n + '（只发给' + me.name + '）：' + l.x : l.n + '：' + l.x; }).join('\n') : '');
+      }
+
+      el.addEventListener('click', function (e) {
+        var t = e.target.closest('[data-g]'); if (!t || !el.contains(t)) return; snd.up(); var g = t.dataset.g;
+        if (g === 'close') return opt.close && opt.close(); if (g === 'home') return home(); if (g === 'go' || g === 'ready') return ready(); if (g === 'play') return play();
+        if (g === 'quit') { if (sim && !sim.over) { sim.paused = true; ask(); } return; } if (g === 'stay') { el.querySelector('.gy-pop').remove(); sim.paused = false; return; }
+        if (g === 'talk') return menu(+t.dataset.i); if (g === 'said') { var tk = sim && sim.talk(+t.dataset.i, t.dataset.k); if (tk === false) snd.play('no'); return menu(0); } if (g === 'hush') return menu(0);
+        if (g === 'form') { st.form = t.dataset.f; save(); snd.play('tick'); el.querySelectorAll('.gy-forms button').forEach(function (b) { b.className = b === t ? 'on' : ''; }); el.querySelector('.gy-fd').textContent = FORMS.filter(function (q) { return q[0] === st.form; })[0][2]; return; }
+        if (g === 'swap') return swap(+t.dataset.i); if (g === 'unpop') return el.querySelector('.gy-pop').remove();
+        if (g === 'take') { var i = +t.dataset.i, n = t.dataset.n, k = st.team.indexOf(n); if (k >= 0) st.team[k] = st.team[i]; st.team[i] = n; save(); return home(); }
+        if (g === 'mute') { st.mute = !st.mute; snd.set(!st.mute); t.innerHTML = ic(st.mute); return save(); }
+        if (g === 'peek') { var p = plan(t.dataset.n), d = document.createElement('q'); d.textContent = fill(p.scheme, me.name); t.replaceWith(d); return snd.play('tick'); }
+        if (g === 'chat') return openChat(); if (g === 'rechat') { chat = null; return openChat(); } if (g === 'result') { gen++; return result(st.stars); }
+        if (g === 'insert') { var x = story(); if (chat.put) return; if (opt.insert) Promise.resolve(opt.insert(x, { win: res.win, facts: facts(), lines: chat.lines, team: st.team.slice(), title: chat.name })).then(function (r) { if (r === false) return; chat.put = 1; t.textContent = '已插入正文'; }); return; }
+      });
+      // 点队友头像：跟他说句话（四句里挑一句），这时候放慢
+      function menu(i) {
+        var bt = el.querySelector('.gy-bt'), o = bt && bt.querySelector('.gy-talk'); if (o) o.remove(); if (view) view.talking(false); if (!bt || !i || !sim || sim.over) return; view.talking(true);
+        o = document.createElement('div'); o.className = 'gy-talk'; o.innerHTML = '<button data-g="hush" aria-label="不说了">' + pf(st.team[i - 1]) + '</button>' + [['kua', '厉害啊'], ['sun', '你行不行'], ['jiu', '救我'], ['jiao', '拜托啦']].map(function (q) { return '<button data-g="said" data-i="' + i + '" data-k="' + q[0] + '">' + q[1] + '</button>'; }).join(''); bt.appendChild(o); snd.play('tick');
+      }
+      function ask() { var d = document.createElement('div'); d.className = 'gy-pop'; d.innerHTML = '<div class="gy-card sm"><h4>现在走，算输一局</h4><div class="gy-row"><button data-g="flee">走</button><button class="hot" data-g="stay">接着打</button></div></div>'; el.appendChild(d); d.querySelector('[data-g=flee]').addEventListener('click', function (e) { e.stopPropagation(); st.stars = Math.max(0, st.stars - 1); st.games++; save(); home(); }); }
+      home();
+      return { stop: function () { gen++; if (view) { view.stop(); view = null; } }, facts: facts, result: function () { return res; }, home: home, play: play, state: st, story: story, sim: function () { return sim; } };
+    }
+    root.GorgeApp = App;
+  })(GY);
+  var GY_LOCAL = [{"id":"t1","name":"阿福","persona":"看门的老狸猫，峡谷里资格最老，退休三年又回来上班。耳背，别人说东，他接西，一开口就是「当年」。其实谁累了、谁不高兴，他都看得见，看见了就悄悄留一盏灯，问起来说是忘了关。"},{"id":"t2","name":"团子","persona":"圆滚滚的小胖狸猫，早就成年了，胆小，饿，说什么都能拐到吃的上。吓得发抖也要跟在{{user}}后面，因为{{user}}兜里可能有吃的。真急了会闭着眼睛往前撞，撞完自己先哭。"},{"id":"t3","name":"二毛","persona":"自称峡谷第一刺客，每次冲在最前面，每次第一个回家，回家就说网卡。嘴硬，输了能找出二十条理由，赢了要说三天。谁夸他一句，他能当场替谁去死。"},{"id":"t4","name":"阿桃","persona":"峡谷里消息最灵通的母狸猫，谁跟谁有事她第一个知道。专爱看{{user}}和队友的热闹，看出一点苗头就起哄，打狐狸反倒是顺便。嘴快，心软，见谁受了委屈，第一个撸袖子。"}];
+  var GY_FOES = [{"name":"拽哥","form":"dart","tem":{"bao":2,"qiang":7,"mang":6,"lan":1,"jiang":3},"say":{"kill":["就这？","慢死了"],"die":["泡泡糖卡住了","墨镜歪了，不算"]}},{"name":"枕头","form":"pot","tem":{"bao":4,"qiang":1,"mang":2,"lan":8,"jiang":2},"say":{"kill":["我刚睡着","吵醒我了吧"],"die":["那我接着睡","晚安"]}},{"name":"教练","form":"mill","tem":{"bao":6,"qiang":3,"mang":5,"lan":1,"jiang":5},"say":{"kill":["战术执行到位","记一分"],"die":["战术性回家","谁没站好位"]}},{"name":"美美","form":"cracker","tem":{"bao":2,"qiang":7,"mang":4,"lan":4,"jiang":6},"say":{"kill":["离我远点","踩到我尾巴了"],"die":["我妆花了","有没有人管管"]}},{"name":"老五","form":"spring","tem":{"bao":3,"qiang":8,"mang":9,"lan":0,"jiang":8},"say":{"kill":["我最凶","还有谁"],"die":["我没哭","再来！"]}}];
+  var GY_PLANS = {"阿福":{"name":"阿福","ult":{"fx":"heal","n":"当年老火汤","say":"当年都喝这个！"},"nick":"看门老狸","form":"mill","tem":{"bao":8,"qiang":1,"mang":2,"lan":6,"jiang":5},"rival":"","scheme":"看着点这几个小的，谁蔫了就给谁留盏灯。","say":{"toss":["当年我飞得更远","哎哟我的老腰","到站了叫我一声"],"no":["腰不行，改天"],"back":["你也尝尝，坐稳"],"loaf":["我没睡，我在看门","这儿晒得到太阳"],"come":["听见了，吃过了","来了来了，别催"],"deaf":["啊？你说萝卜？","当年也有人这么喊"],"ikill":["哟，碰巧碰上了","这个算你的啊","手还没生嘛"],"bumped":["谁敲门？"],"saved":["灯忘关了，你用吧"],"quit":["行，回家烧水"],"ult":["抓紧我的胡子"],"win":["赢了好，早点收工"],"lose":["没事，我当年更惨"],"t_kua":["利害？谁家利害？","嘿嘿，没退干净"],"t_sun":["耳背，没听见","行不行的，你没掉血吧"],"t_jiu":["别慌，爷爷来了","站着别动，我滚过去"],"t_jiao":["好好好，都依你","你这招，跟谁学的"],"cu":["当年夸我的人也多","那个……我也在呢"]},"plan":[{"when":"start","act":"follow","to":"","say":"走慢点，我认得路"},{"when":"low","act":"guard","to":"","say":"往我身后站"},{"when":"lamp","act":"save","to":"","say":"哎呀，忘了关"},{"when":"dead","act":"avenge","to":"","say":"欺负小孩？过来"},{"when":"idead","act":"sleep","to":"","say":"正好，眯一会儿"},{"when":"lost","act":"follow","to":"","say":"塔嘛，当年丢过仨"},{"when":"koi","act":"fish","to":"","say":"这鱼我认识"}]},"团子":{"name":"团子","ult":{"fx":"roll","n":"吃撑大肉丸","say":"我吃饱啦别拦我！"},"nick":"兜里有糖吗","form":"pot","tem":{"bao":5,"qiang":2,"mang":2,"lan":5,"jiang":1},"rival":"","scheme":"紧跟{{user}}，打完说不定分我半块饼。","say":{"toss":["我刚吃完要吐啦","妈呀好高好高","落地能有包子吗"],"no":["腿软，今天不飞"],"back":["对不起你先飞"],"loaf":["我就啃一小口","草里好像有蘑菇"],"come":["来啦！有吃的吗","等等我腿短"],"deaf":["嚼着呢，听不清","那边狐狸牙好尖"],"ikill":["啊？我打中的？","能换一个鸡腿不","我手还在抖呢"],"bumped":["呜，撞到我肉了"],"saved":["甜不甜不知道，给你"],"quit":["投吧，该开饭了"],"ult":["抱紧我，我软"],"win":["庆功宴！几个菜"],"lose":["输了也管饭吧"],"t_kua":["那奖我个饼嘛","真的？我脸好烫"],"t_sun":["我饿着呢没力气","呜，你凶我"],"t_jiu":["我怕！但我来了","闭眼冲了啊啊啊"],"t_jiao":["那、那分你半块","你一拜托我就腿软"],"cu":["你都没这么夸过我","他有我圆吗"]},"plan":[{"when":"start","act":"follow","to":"","say":"{{user}}你兜里鼓鼓的"},{"when":"weak","act":"ignore","to":"","say":"它瞪我！我没看见"},{"when":"low","act":"guard","to":"","say":"别打她！饼在她那"},{"when":"dead","act":"avenge","to":"","say":"呜呜还我{{user}}"},{"when":"behind","act":"hide","to":"","say":"草丛里有没有果子"},{"when":"lamp","act":"save","to":"","say":"像糖葫芦，给你"},{"when":"koi","act":"koi","to":"","say":"红烧的！好大一条"},{"when":"idead","act":"sleep","to":"","say":"先垫一口再来"}]},"二毛":{"name":"二毛","ult":{"fx":"stomp","n":"天降第一毛","say":"都抬头看爷！"},"nick":"峡谷第一刺丶","form":"dart","tem":{"bao":3,"qiang":9,"mang":10,"lan":0,"jiang":8},"rival":"阿桃","scheme":"今天拿满人头，让{{user}}亲口说一句二毛最强。","say":{"toss":["帅不帅！快看我","我自己想飞的啊啊","落点歪了怪风"],"no":["刺客不当石头"],"back":["谁甩谁还不一定"],"loaf":["我在蹲人，懂吗","手机烫，缓缓"],"come":["第一刺客驾到","求我了是吧"],"deaf":["忙着秀呢别喊","信号不好听不见"],"ikill":["看见没！看见没！","这叫手法，学着点","今天这事我说三天"],"bumped":["谁！故意的吧"],"saved":["我不爱吃灯，给你"],"quit":["我没输，是网输了"],"ult":["跟紧，带你装一波"],"win":["全靠谁？说出来"],"lose":["地图有问题，真的"],"t_kua":["再说一遍，我录上","为你死一次都行"],"t_sun":["刚卡了三秒好吗","太阳晃我眼了"],"t_jiu":["撑住！哥来了","叫声大哥就救"],"t_jiao":["咳，仅此一次啊","行行行命给你"],"cu":["他那也叫操作？","我刚才更帅你没看"]},"plan":[{"when":"start","act":"dive","to":"","say":"你们看着就行"},{"when":"weak","act":"steal","to":"","say":"这个写我名了"},{"when":"ukill","act":"dive","to":"","say":"一个而已，看我的"},{"when":"dead","act":"avenge","to":"","say":"动她？问过我没"},{"when":"rkill","act":"bump","to":"阿桃","say":"手滑，网卡了"},{"when":"idead","act":"ignore","to":"","say":"刚那是战术回城"},{"when":"koi","act":"koi","to":"","say":"最后一下归我"},{"when":"ahead","act":"push","to":"","say":"载入史册的时候到了"}]},"阿桃":{"name":"阿桃","ult":{"fx":"pull","n":"吃瓜大合围","say":"都过来听我说！"},"nick":"前排吃桃","form":"cracker","tem":{"bao":7,"qiang":4,"mang":6,"lan":3,"jiang":6},"rival":"二毛","scheme":"看看今天谁对{{user}}最上心，回去好开讲。","say":{"toss":["我头发！我刚梳的","哇这角度看得全","扔准点，扔帅哥那"],"no":["别动我，看戏呢"],"back":["来，让大家看看你"],"loaf":["我在收集情报","补个口红马上"],"come":["有瓜？我来了","姐妹我到了"],"deaf":["等会儿，听八卦呢","你找二毛呀，他闲"],"ikill":["哎呀顺手的事","二毛你看清没","这下有的吹了"],"bumped":["谁撞我！站出来"],"saved":["给你，别告诉他们"],"quit":["散了散了，回去聊"],"ult":["姐俩一起上天"],"win":["赢啦！谁请客"],"lose":["输就输，瓜吃饱了"],"t_kua":["嘴这么甜，有事吧","那当然，也不看谁"],"t_sun":["好呀你，记下了","行不行？你看好了"],"t_jiu":["别怕，姐来撸它","谁欺负你！指给我"],"t_jiao":["哎哟受不了你","这话跟几个人说过"],"cu":["哟，夸他不夸我","你俩什么时候的事"]},"plan":[{"when":"start","act":"follow","to":"","say":"今天谁护你，我记着"},{"when":"low","act":"guard","to":"","say":"敢碰我姐妹试试"},{"when":"call","act":"follow","to":"","say":"喊我呢？来啦来啦"},{"when":"passed","act":"yeet","to":"","say":"你也该飞一回了"},{"when":"rkill","act":"bump","to":"二毛","say":"让你嘚瑟"},{"when":"dead","act":"avenge","to":"","say":"撸袖子了啊"},{"when":"lamp","act":"take","to":"","say":"先到先得咯"}]}};
+  var GY_DUOS = [{"when":"start","who":"","L":[{"n":"阿桃","x":"{{user}}，今天想让谁护着"},{"n":"二毛","x":"这还用问，当然是我"},{"n":"团子","x":"我挨着她兜就行"},{"n":"阿福","x":"都吃了？吃了好"}]},{"when":"idle","who":"","L":[{"n":"阿桃","x":"二毛，你昨晚几点下的"},{"n":"二毛","x":"早睡了，问这干嘛"},{"n":"阿桃","x":"那{{user}}动态谁秒赞的"},{"n":"二毛","x":"网卡，它自己点的"}]},{"when":"idle","who":"","L":[{"n":"团子","x":"{{user}}，你中午吃啥了"},{"n":"阿福","x":"中午？我中午看门"},{"n":"团子","x":"我问{{user}}呢爷爷"},{"n":"阿福","x":"萝卜干啊，有，在屋里"}]},{"when":"idle","who":"","L":[{"n":"二毛","x":"团子你别老贴着她"},{"n":"团子","x":"她兜里有吃的嘛"},{"n":"二毛","x":"我兜里也……算了"},{"n":"阿桃","x":"哟，你也备零食了？"}]},{"when":"idle","who":"","L":[{"n":"阿福","x":"二毛啊，眼圈咋黑了"},{"n":"二毛","x":"练手法练的"},{"n":"阿福","x":"门口灯给你留到三点"},{"n":"二毛","x":"……您怎么还没睡"}]},{"when":"steal","who":"二毛","L":[{"n":"二毛","x":"看见没！一刀带走"},{"n":"阿桃","x":"人家就剩一丝血"},{"n":"二毛","x":"一丝也是硬仗"},{"n":"团子","x":"一丝够塞牙缝吗"}]},{"when":"idle","who":"","L":[{"n":"阿桃","x":"{{user}}最近是不是换头像了"},{"n":"团子","x":"换成包子就好了"},{"n":"二毛","x":"换了，昨天下午换的"},{"n":"阿桃","x":"记这么清楚呀"}]},{"when":"loaf","who":"阿福","L":[{"n":"二毛","x":"老头又钓鱼去了"},{"n":"阿福","x":"门我看着呢"},{"n":"团子","x":"爷爷钓到分我尾巴"},{"n":"阿福","x":"尾巴？你长着呢"}]},{"when":"idle","who":"","L":[{"n":"团子","x":"阿桃姐，你那桃干呢"},{"n":"阿桃","x":"拿消息来换"},{"n":"团子","x":"二毛偷偷练甩人"},{"n":"二毛","x":"团子！饼白给你了"}]},{"when":"toss","who":"团子","L":[{"n":"团子","x":"我不飞我不飞啊啊"},{"n":"阿桃","x":"飞得还挺圆"},{"n":"二毛","x":"姿势零分"},{"n":"团子","x":"呜，落地我要吃饭"}]},{"when":"idle","who":"","L":[{"n":"阿福","x":"当年这儿有棵大枣树"},{"n":"团子","x":"枣呢？现在还结不"},{"n":"阿福","x":"树下坐过好些人"},{"n":"阿桃","x":"爷爷，坐过您相好没"},{"n":"阿福","x":"啊？风大，听不清"}]},{"when":"ult","who":"阿桃","L":[{"n":"阿桃","x":"都过来，姐讲个事"},{"n":"团子","x":"狐狸也凑过来听了"},{"n":"二毛","x":"讲谁的？别讲我"},{"n":"阿桃","x":"心虚什么呀"}]},{"when":"idle","who":"","L":[{"n":"二毛","x":"{{user}}觉得我刚才咋样"},{"n":"阿桃","x":"人家压根没抬头"},{"n":"二毛","x":"那是被我帅到了"},{"n":"团子","x":"她在剥橘子"}]},{"when":"broke","who":"","L":[{"n":"团子","x":"塌啦！能开饭不"},{"n":"二毛","x":"我那一下是关键"},{"n":"阿福","x":"嗯，你踢的那块砖好"},{"n":"二毛","x":"您夸我？再说一遍"}]},{"when":"idle","who":"","L":[{"n":"阿桃","x":"爷爷退休不是挺好吗"},{"n":"阿福","x":"好，就是门没人看"},{"n":"团子","x":"我能看，管饭就行"},{"n":"阿福","x":"夜里黑，你不怕？"},{"n":"团子","x":"那您陪我看"}]},{"when":"idead","who":"二毛","L":[{"n":"二毛","x":"网卡了，绝对网卡"},{"n":"阿桃","x":"卡得挺会挑时候"},{"n":"阿福","x":"灶上有热汤，喝了去"},{"n":"二毛","x":"……就喝一口"}]},{"when":"idle","who":"","L":[{"n":"阿桃","x":"{{user}}今天话少诶"},{"n":"团子","x":"是不是饿了"},{"n":"阿福","x":"累了。别闹她"},{"n":"二毛","x":"那这把我来打快点"}]},{"when":"lost","who":"","L":[{"n":"团子","x":"塔没了，我好怕"},{"n":"阿桃","x":"怕啥，姐还在呢"},{"n":"二毛","x":"那塔本来就不行"},{"n":"阿福","x":"塔倒了，人没事就成"}]},{"when":"dead","who":"","L":[{"n":"阿桃","x":"谁动我家{{user}}！"},{"n":"二毛","x":"记住那只狐狸了"},{"n":"团子","x":"我、我也去咬它"},{"n":"阿福","x":"汤给你温着，慢慢来"}]},{"when":"idle","who":"","L":[{"n":"二毛","x":"阿桃你嘴能歇会儿不"},{"n":"阿桃","x":"上回谁哭着找我聊"},{"n":"二毛","x":"那是沙子进眼了"},{"n":"团子","x":"下雨天哪来的沙子"}]},{"when":"koi","who":"","L":[{"n":"团子","x":"好大一条！清蒸吧"},{"n":"二毛","x":"都让开，最后一下我的"},{"n":"阿桃","x":"偏不让，气死你"},{"n":"阿福","x":"这鱼当年还没我腿长"}]},{"when":"idle","who":"","L":[{"n":"阿福","x":"团子，手咋还抖"},{"n":"团子","x":"刚那狐狸好凶"},{"n":"阿福","x":"饼在左边兜，拿去"},{"n":"团子","x":"爷爷你耳朵好使啦？"},{"n":"阿福","x":"啊？你说啥？"}]},{"when":"ahead","who":"","L":[{"n":"二毛","x":"历史性时刻，都别抢"},{"n":"阿桃","x":"抢的就是你"},{"n":"团子","x":"赢了吃火锅好不好"},{"n":"阿福","x":"好，我去生火"}]},{"when":"behind","who":"","L":[{"n":"团子","x":"要不躲草里吧"},{"n":"二毛","x":"躲什么，我还能秀"},{"n":"阿桃","x":"输也得撞它一脸"},{"n":"阿福","x":"不急，灯还亮着呢"}]}];
+  var GY_ICON = '<svg class="tk-ic" viewBox="0 0 60 60" aria-hidden="true"><defs><linearGradient id="@b" x1="0" y1="0" x2=".3" y2="1"><stop offset="0" stop-color="#FFC870"/><stop offset=".5" stop-color="#E07B3A"/><stop offset="1" stop-color="#2F5D50"/></linearGradient><radialGradient id="@g" cx=".26" cy=".02" r=".95"><stop offset="0" stop-color="#fff" stop-opacity=".6"/><stop offset=".48" stop-color="#fff" stop-opacity=".08"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient><linearGradient id="@w" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F6D8A4"/><stop offset="1" stop-color="#D2934E"/></linearGradient><radialGradient id="@h" cx=".38" cy=".3" r=".8"><stop offset="0" stop-color="#A66A3E"/><stop offset="1" stop-color="#6A3E22"/></radialGradient></defs><path d="M19 .5h22C53.4.5 59.5 6.6 59.5 19v22c0 12.4-6.1 18.5-18.5 18.5H19C6.6 59.5.5 53.4.5 41V19C.5 6.6 6.6.5 19 .5Z" fill="url(#@b)"/><path d="M19 .5h22C53.4.5 59.5 6.6 59.5 19v22c0 12.4-6.1 18.5-18.5 18.5H19C6.6 59.5.5 53.4.5 41V19C.5 6.6 6.6.5 19 .5Z" fill="url(#@g)"/><path d="M29 15.6 12.5 32" fill="none" stroke="#3E2413" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M29 15.6 12.5 32" fill="none" stroke="#E2452F" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M41 51.5V33M41 33.5C34.5 30 30.6 21 29.4 11M41 33.5C47.5 30 50.6 21 51.4 11" fill="none" stroke="#3E2413" stroke-width="7.7" stroke-linecap="round" stroke-linejoin="round"/><path d="M41 51.5V33M41 33.5C34.5 30 30.6 21 29.4 11M41 33.5C47.5 30 50.6 21 51.4 11" fill="none" stroke="url(#@w)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round"/><path class="d" d="M39.8 38.5v8.6M42.4 36.5v4.4M36 26.5c.9 1.8 1.8 2.9 2.8 3.8" fill="none" stroke="#A86C33" stroke-width=".8" stroke-linecap="round"/><path d="M26.2 16.1 31.9 14.7M48.7 14.7 54.4 16.1" stroke="#3E2413" stroke-width="4.4"/><path d="M26.7 16 31.4 14.8M49.2 14.8 53.9 16" stroke="#E2452F" stroke-width="2.6"/><g stroke="#3E2413" stroke-width="1.2"><circle cx="11.8" cy="28.4" r="4" fill="#6A3E22"/><circle cx="29" cy="28.4" r="4" fill="#6A3E22"/><circle cx="20.4" cy="38.4" r="13" fill="url(#@h)"/></g><circle class="d" cx="29" cy="28.4" r="1.9" fill="#F3D9B4"/><circle class="d" cx="11.8" cy="28.4" r="1.9" fill="#F3D9B4"/><ellipse cx="26.4" cy="36.7" rx="6.4" ry="4.9" fill="#FFF1D8" transform="rotate(24 26.4 36.7)"/><ellipse cx="14.4" cy="36.7" rx="6.4" ry="4.9" fill="#FFF1D8" transform="rotate(-24 14.4 36.7)"/><ellipse cx="26.5" cy="37.9" rx="4.9" ry="3.7" fill="#2E1A0E" transform="rotate(32 26.5 37.9)"/><ellipse cx="14.3" cy="37.9" rx="4.9" ry="3.7" fill="#2E1A0E" transform="rotate(-32 14.3 37.9)"/><ellipse cx="20.4" cy="43" rx="5" ry="4.1" fill="#FFF1D8"/><circle cx="25.6" cy="37.4" r="1.3" fill="#fff"/><circle cx="15.2" cy="37.4" r="1.3" fill="#fff"/><ellipse cx="20.4" cy="41.2" rx="1.9" ry="1.35" fill="#2A170B"/><path class="d" d="M18.1 43.6c.8 1.2 2 1 2.3 0 .3 1 1.5 1.2 2.3 0" fill="none" stroke="#2A170B" stroke-width=".9" stroke-linecap="round"/><path d="M51.6 15.6 33.6 41.5C29.6 50.6 11.4 52.4 7.6 41.4" fill="none" stroke="#3E2413" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M51.6 15.6 33.6 41.5C29.6 50.6 11.4 52.4 7.6 41.4" fill="none" stroke="#E2452F" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M20.4 28 19.7 32.6" stroke="#7E1A10" stroke-width="1.5" stroke-linecap="round"/><path d="M20.9 18.6 22.4 21.9 25 20.4 24.7 23.6 28.2 23.6 25.8 26 27 28.3 20.4 28.9 14 27.6 15.8 25.4 13.4 22.6 16.9 23.1 17.1 19.9 19.5 21.7Z" fill="#E2452F" stroke="#7E1A10" stroke-width=".9" stroke-linejoin="round"/><path class="d" d="M20.8 22 20.4 28.4M16.6 25 20.4 28.4 24.8 25.6" fill="none" stroke="#7E1A10" stroke-width=".6" stroke-linecap="round"/><path d="M19 1.7h22c11.6 0 17.3 5.7 17.3 17.3v22c0 11.6-5.7 17.3-17.3 17.3H19C7.4 58.3 1.7 52.6 1.7 41V19C1.7 7.4 7.4 1.7 19 1.7Z" fill="none" stroke="#fff" stroke-opacity=".4" stroke-width="1.1"/></svg>';
+  APP_CSS.push(
+    P + ' .gy{--pine:#1D2B27;--pine2:#29403A;--sand:#F6E9CF;--sub:#B9C6B8;--per:#E8642C;--gold:#F6BE3B;--us:#3FA7C4;--foe:#D9483B;--disp:"GyTitle","PingFang SC","Microsoft YaHei",sans-serif;position:relative;width:100%;height:100%;overflow:hidden;background:var(--pine);color:var(--sand);font:14px/1.5 -apple-system,"PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;color-scheme:dark;display:flex;flex-direction:column}',
+    P + ' .gy *{box-sizing:border-box;min-width:0}',
+    P + ' .gy h1,' + P + ' .gy h2,' + P + ' .gy h3,' + P + ' .gy h4,' + P + ' .gy p{margin:0;font-weight:inherit}',
+    P + ' .gy button{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;cursor:pointer;touch-action:manipulation}',
+    P + ' .gy button:focus-visible{outline:2px solid var(--gold);outline-offset:2px}',
+    P + ' .gy-f{display:block;width:44px;height:44px;border-radius:50%;object-fit:cover;object-position:50% 20%;background:#3b4b43;flex:none}',
+    P + ' .gy .gy-x{position:absolute;z-index:6;left:8px;top:8px;width:40px;height:40px;border-radius:50%;background:rgba(20,28,25,.5);font-size:24px;line-height:38px;text-align:center}',
+    P + ' .gy .gy-go{display:block;width:100%;min-height:52px;border-radius:14px;background:var(--per);color:#fff;font:italic 22px/52px var(--disp);letter-spacing:.06em;box-shadow:0 4px 0 #A83E12;transition:transform .08s,box-shadow .08s}',
+    P + ' .gy .gy-go:active{transform:translateY(3px);box-shadow:0 1px 0 #A83E12}',
+    P + ' .gy .gy-2{min-height:48px;padding:0 18px;border-radius:14px;background:var(--pine2);color:var(--sand);font-size:15px}',
+    P + ' .gy .gy-o{position:relative;z-index:0}',
+    P + ' .gy .gy-o::before{content:attr(data-t);position:absolute;left:0;top:0;width:100%;z-index:-1;color:var(--ol);-webkit-text-stroke:var(--ow) var(--ol);text-shadow:0 .08em 0 var(--ol)}',
+    P + ' .gy .gy-endpic h1.gy-o{position:absolute;z-index:2}',
+    P + ' .gy .gy-cut h3.gy-o{position:absolute;z-index:6}',
+    P + ' .gy-hero{position:relative;flex:1;min-height:0;background:var(--pine2) 50% calc(100% + 18px)/cover no-repeat;background-image:var(--cover)}',
+    P + ' .gy-hero::after{content:"";position:absolute;left:0;right:0;bottom:0;height:46px;background:linear-gradient(rgba(29,43,39,0),var(--pine))}',
+    P + ' .gy-title{position:relative;z-index:2;text-align:center;padding-top:26px}',
+    P + ' .gy .gy-title h1{font:italic clamp(48px,17vw,68px)/1.05 var(--disp);color:#FFF6E0;--ol:#4A2412;--ow:9px;text-shadow:none;transform:rotate(-3deg);letter-spacing:.02em}',
+    P + ' .gy .gy-title p{display:inline-block;margin-top:12px;padding:3px 14px;border-radius:99px;background:rgba(29,43,39,.72);font-size:14px}',
+    P + ' .gy i{font-style:normal}',
+    P + ' .gy-title i,' + P + ' .gy-rank i{color:rgba(255,255,255,.28);font-size:16px}',
+    P + ' .gy-title i.on,' + P + ' .gy-rank i.on{color:var(--gold)}',
+    P + ' .gy-sheet{position:relative;z-index:2;flex:none;padding:0 16px calc(16px + env(safe-area-inset-bottom,0px) + var(--sb,0px))}',
+    P + ' .gy .gy-sheet h4,' + P + ' .gy .gy-card h4{display:flex;align-items:baseline;gap:8px;font-size:15px;font-weight:600;margin:10px 0 8px}',
+    P + ' .gy-sheet small{font-size:12px;font-weight:400;color:var(--sub)}',
+    P + ' .gy-team{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;text-align:center}',
+    P + ' .gy-team>div{cursor:pointer}',
+    P + ' .gy-team .me{cursor:default}',
+    P + ' .gy-team .gy-f{width:100%;max-width:58px;height:auto;aspect-ratio:1;margin:0 auto;border:2.5px solid var(--us)}',
+    P + ' .gy-team .me .gy-f{border-color:var(--gold)}',
+    P + ' .gy-team b,' + P + ' .gy-fl b{display:block;margin-top:4px;font-size:12px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+    P + ' .gy-forms{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}',
+    P + ' .gy .gy-forms button{padding:5px 2px 6px;border-radius:12px;background:rgba(255,255,255,.07);border:2px solid transparent;text-align:center}',
+    P + ' .gy .gy-forms button.on{border-color:var(--gold);background:rgba(246,190,59,.18)}',
+    P + ' .gy-forms img{display:block;width:38px;height:38px;object-fit:contain;margin:0 auto}',
+    P + ' .gy-forms b{font-size:12px;font-weight:500}',
+    P + ' .gy .gy-fd{margin:7px 0 12px;font-size:13px;color:var(--sub);min-height:20px}',
+    P + ' .gy .gy-mem{margin:-4px 0 10px;font-size:13px;color:var(--gold)}',
+    P + ' .gy-pop{position:absolute;inset:0;z-index:20;background:rgba(10,16,14,.76);display:flex;align-items:flex-end}',
+    P + ' .gy-card{width:100%;max-height:82%;overflow:auto;background:var(--pine2);border-radius:20px 20px 0 0;padding:8px 16px calc(18px + env(safe-area-inset-bottom,0px) + var(--sb,0px));animation:gyup .22s ease both}',
+    P + ' .gy .gy-card h4 button{margin-left:auto;width:40px;height:40px;font-size:24px}',
+    P + ' .gy-card.sm{margin:auto 18px;width:auto;flex:1;border-radius:18px;padding-bottom:16px}',
+    P + ' .gy-pick{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding-bottom:16px}',
+    P + ' .gy-pick>div{display:grid;grid-template-columns:44px 1fr;column-gap:9px;align-items:center;padding:8px;border-radius:12px;background:rgba(0,0,0,.18);border:2px solid transparent;cursor:pointer}',
+    P + ' .gy-pick .gy-f{grid-row:1/3}',
+    P + ' .gy-pick b{align-self:end;font-weight:600}',
+    P + ' .gy-pick small{align-self:start;font-size:12px;line-height:1.3;color:var(--sub)}',
+    P + ' .gy-pick .on{border-color:var(--gold)}',
+    P + ' .gy-pick .in{background:rgba(63,167,196,.18)}',
+    P + ' .gy-row{display:flex;gap:10px;margin-top:12px}',
+    P + ' .gy .gy-row button{flex:1;min-height:46px;border-radius:12px;background:rgba(255,255,255,.12);font-size:16px}',
+    P + ' .gy .gy-row .hot{background:var(--per);color:#fff}',
+    P + ' .gy-dim{position:absolute;inset:-12px;background:var(--pine2) 50% 50%/cover;background-image:var(--map);filter:blur(5px) brightness(.5)}',
+    P + ' .gy-ready{position:relative;z-index:2;margin:auto 0;padding:14px 20px}',
+    P + ' .gy .gy-ready h2{font:italic 28px/1.2 var(--disp);margin-bottom:14px}',
+    P + ' .gy .gy-ready h3{margin:20px 0 8px;font-size:15px;font-weight:600}',
+    P + ' .gy-rl{display:grid;gap:8px}',
+    P + ' .gy-rl .r{display:flex;align-items:center;gap:11px;padding:7px 14px 7px 8px;border-radius:14px;background:rgba(255,255,255,.08);opacity:.62;transition:opacity .2s,background .2s}',
+    P + ' .gy-rl .r.ok{opacity:1;background:rgba(63,167,196,.3)}',
+    P + ' .gy-rl span{flex:1}',
+    P + ' .gy-rl b{display:block;font-weight:600;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    P + ' .gy-rl small{font-size:12px;color:#D6E2DC}',
+    P + ' .gy-rl em{font:italic 16px var(--disp);color:var(--gold)}',
+    P + ' .gy-fl{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;text-align:center}',
+    P + ' .gy-fl .gy-f{width:100%;max-width:50px;height:auto;aspect-ratio:1;margin:0 auto;border:2.5px solid var(--foe)}',
+    P + ' .gy .gy-rm{margin-top:16px;text-align:center;font-size:14px;color:var(--sub);min-height:22px}',
+    P + ' .gy .gy-rm button{margin:10px 5px 0;min-height:44px;padding:0 18px;border-radius:12px;background:var(--pine2);color:var(--sand)}',
+    P + ' .gy.play{background:#16211E}',
+    P + ' .gy-hud{flex:none;height:46px;display:flex;align-items:center;padding:0 4px;position:relative;z-index:3}',
+    P + ' .gy .gy-hud>button{width:44px;height:44px;font-size:24px;display:flex;align-items:center;justify-content:center;color:var(--sub)}',
+    P + ' .gy-sc{flex:1;display:flex;align-items:center;justify-content:center;gap:9px}',
+    P + ' .gy-sc>b{font:italic 27px/1 var(--disp);min-width:26px;text-align:center}',
+    P + ' .gy-sc .u{color:#7FD0E6}',
+    P + ' .gy-sc .f{color:#FF8F80}',
+    P + ' .gy-sc time{font-size:14px;min-width:38px;text-align:center;font-variant-numeric:tabular-nums}',
+    P + ' .gy-tw{display:flex;gap:3px}',
+    P + ' .gy-tw i{width:7px;height:13px;border-radius:3px 3px 1px 1px;background:var(--us)}',
+    P + ' .gy-tw.f i{background:var(--foe)}',
+    P + ' .gy-tw i.x{opacity:.22}',
+    P + ' .gy-map{flex:1;min-height:0;position:relative;display:flex;align-items:center;justify-content:center;overflow:hidden}',
+    P + ' .gy-cv{display:block;touch-action:none;border-radius:10px}',
+    P + ' .gy-over{position:absolute;pointer-events:none;overflow:hidden;border-radius:10px;font-size:13px}',
+    P + ' .gy-bot{position:relative;flex:none;padding:5px 8px calc(7px + env(safe-area-inset-bottom,0px) + var(--sb,0px))}',
+    P + ' .gy-en{position:relative;height:18px;border-radius:9px;background:rgba(255,255,255,.1);overflow:hidden}',
+    P + ' .gy-en i{position:absolute;left:0;top:0;bottom:0;background:linear-gradient(90deg,#C9803A,var(--gold));border-radius:9px;transition:width .2s}',
+    P + ' .gy-en i.full{animation:gyglow .7s infinite alternate}',
+    P + ' .gy-en span{position:relative;display:block;text-align:center;font-size:12px;line-height:18px;font-weight:600;color:#fff;text-shadow:0 0 2px #4A2412,0 0 2px #4A2412,0 1px 3px #4A2412}',
+    P + ' .gy-en i.full+span{color:#4A2412;text-shadow:none}',
+    P + ' .gy-mt{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin-top:6px}',
+    P + ' .gy-mt>div{display:flex;align-items:center;gap:5px;opacity:.75}',
+    P + ' .gy-mt .gy-f{width:28px;height:28px;border:2px solid #5d6f68}',
+    P + ' .gy-mt .can{opacity:1}',
+    P + ' .gy-mt .can .gy-f{border-color:var(--us)}',
+    P + ' .gy-mt .dead .gy-f{filter:grayscale(1)}',
+    P + ' .gy-mt b,' + P + ' .gy-mt small{display:block;font-size:12px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+    P + ' .gy-mt b{font-weight:600}',
+    P + ' .gy-mt small{font-size:11px;color:var(--gold)}',
+    P + ' .gy-bt{position:relative}',
+    P + ' .gy-bt.tipping .gy-mt{visibility:hidden}',
+    P + ' .gy-tip{position:absolute;z-index:4;left:-2px;right:-2px;top:3px;bottom:-3px;display:flex;align-items:center;justify-content:center;text-align:center;border-radius:10px;background:#FFF1C4;color:#4A2412;font-size:15px;line-height:1.2;font-weight:600;white-space:nowrap;opacity:0;visibility:hidden;transition:opacity .15s}',
+    P + ' .gy-tip.on{opacity:1;visibility:visible}',
+    P + ' .gy-ban{position:absolute;left:2%;top:.8%;font-size:.95em;display:flex;align-items:center;gap:8px;padding:4px 10px;border-radius:99px;background:rgba(29,43,39,.88);color:#fff;white-space:nowrap;font-weight:600;animation:gyban 1.5s both;max-width:96%}',
+    P + ' .gy-ban .gy-f{width:2em;height:2em;border:2px solid rgba(255,255,255,.7)}',
+    P + ' .gy-ban .spin{animation:gyspin .5s linear infinite}',
+    P + ' .gy-ban em{font:italic 1.15em var(--disp);margin-right:.4em;padding:0 .4em;border-radius:6px;background:var(--per)}',
+    P + ' .gy-ban.gold{background:rgba(143,92,12,.93)}',
+    P + ' .gy-ban.bad{background:rgba(128,34,26,.93)}',
+    P + ' .gy-ban.odd{background:rgba(74,36,18,.95)}',
+    P + ' .gy-big{position:absolute;left:0;right:0;top:33%;text-align:center;animation:gybig 1.3s both}',
+    P + ' .gy-big b{display:block;font:italic 4em/1.05 var(--disp);color:#FFF1C4;--ol:#5A2A10;--ow:.17em}',
+    P + ' .gy-big i{display:inline-block;margin-top:.3em;padding:.15em .9em;border-radius:99px;background:rgba(29,43,39,.85);font-size:1.05em;font-weight:600}',
+    P + ' .gy-big.bad b{color:#FFD9D0}',
+    P + ' .gy-big.river{top:24%}',
+    P + ' .gy-big.river b{color:#DFF7FA;--ol:#1F4E58}',
+    P + ' .gy-big.dusk b{color:#FFE0AE;--ol:#27304F}',
+    P + ' .gy-big.streak{top:27%;animation-duration:.85s}',
+    P + ' .gy-big.streak b{font-size:3.1em}',
+    P + ' .gy-big.win{top:30%;animation-duration:2.6s}',
+    P + ' .gy-big.win b,' + P + ' .gy-big.bad b{font-size:5.4em}',
+    P + ' .gy-big.bad{animation-duration:2.6s}',
+    P + ' .gy-cut{position:absolute;inset:0;background:rgba(20,14,8,.55);overflow:hidden;transition:opacity .25s,transform .25s}',
+    P + ' .gy-cut.out{opacity:0;transform:scale(1.15)}',
+    P + ' .gy-st{position:absolute;left:-3%;width:106%;height:12.4%;overflow:hidden;transform:rotate(-3deg);border:solid #FFF1C4;border-width:3px 0;background:#2F6E82;display:flex;align-items:center;animation:gyst .26s cubic-bezier(.2,1.4,.4,1) both}',
+    P + ' .gy-st.me{background:#B4761A;border-color:var(--gold)}',
+    P + ' .gy-st:nth-child(even){flex-direction:row-reverse;animation-name:gyst2}',
+    P + ' .gy-st span{flex:none;width:58%;height:100%;overflow:hidden}',
+    P + ' .gy-st img{display:block;width:100%;height:100%;object-fit:cover;object-position:50% 38%}',
+    P + ' .gy .gy-st b{flex:1;text-align:center;font:italic 1.9em/1.1 var(--disp);color:#fff}',
+    P + ' .gy-st b i{display:block;font-size:.8em;color:var(--gold)}',
+    P + ' .gy-st.nap{background:#4b514e}',
+    P + ' .gy-st.nap img{filter:grayscale(1) brightness(.5)}',
+    P + ' .gy-st.wrong{background:#7A3426}',
+    P + ' .gy-st.wrong img{transform:rotate(180deg)}',
+    P + ' .gy .gy-cut h3{position:absolute;left:0;right:0;top:77%;text-align:center;font:italic 4.4em/1.1 var(--disp);color:#FFF1C4;--ol:#A83E12;--ow:.17em;animation:gybig 1.1s both}',
+    P + ' .gy-vote{position:absolute;left:3%;right:3%;bottom:16%;pointer-events:auto;padding:12px 14px 14px;border-radius:18px;background:rgba(29,43,39,.96);box-shadow:0 8px 28px rgba(0,0,0,.45);animation:gyup .2s both;font-size:15px}',
+    P + ' .gy .gy-vote p{display:flex;align-items:center;gap:10px;font-weight:600}',
+    P + ' .gy-vote p .gy-f{width:36px;height:36px}',
+    P + ' .gy-dots{display:flex;justify-content:space-between;margin-top:10px}',
+    P + ' .gy-dots i{text-align:center}',
+    P + ' .gy-dots .gy-f{width:38px;height:38px;border:3px solid #5d6f68}',
+    P + ' .gy-dots small{font-size:12px;color:var(--sub)}',
+    P + ' .gy-dots .y .gy-f{border-color:var(--foe)}',
+    P + ' .gy-dots .n .gy-f{border-color:var(--us)}',
+    P + ' .gy-vote .gy-row b{flex:1;text-align:center;font-size:17px;line-height:46px}',
+    P + ' .gy-skill{position:absolute;left:-4%;width:108%;top:13%;height:12.5%;overflow:hidden;display:flex;align-items:center;border:solid #FFF1C4;border-width:3px 0;background-image:repeating-conic-gradient(from 0deg at 74% 50%,rgba(20,8,2,.26) 0 7deg,rgba(255,240,200,.07) 7deg 15deg);transform:rotate(-3deg);animation:gysk .9s both}',
+    P + ' .gy-skill span{flex:none;width:44%;height:100%;overflow:hidden}',
+    P + ' .gy-skill img{display:block;width:100%;height:100%;object-fit:cover;object-position:50% 38%}',
+    P + ' .gy-skill b{flex:1;text-align:center;line-height:1.05}',
+    P + ' .gy-skill i{display:block;font-size:.95em;line-height:1.2;font-weight:600;color:#FFE9B8;margin-bottom:.35em}',
+    P + ' .gy-skill.me i{margin-bottom:.7em}',
+    P + ' .gy .gy-skill u{display:inline-block;text-decoration:none;font-style:italic;font-family:var(--disp);line-height:1;white-space:nowrap;color:#fff;--ol:#2A1509;--ow:.16em}',
+    P + ' .gy-skill.me{top:30%;height:21%;border-width:4px 0;border-color:var(--gold);animation:gyskm .72s both;box-shadow:0 0 0 100vh rgba(16,10,6,.5)}',
+    P + ' .gy-skill.me span{width:50%}',
+    P + ' .gy-feed{position:absolute;left:1%;bottom:.8%;width:39%;font-size:.88em;line-height:1.3;transition:opacity .2s}',
+    P + ' .gy .gy-feed p{display:flex;gap:5px;align-items:flex-start;margin-top:3px;padding:2px 7px 2px 3px;border-radius:9px;background:rgba(18,26,23,.7);color:#fff;width:fit-content;max-width:100%;animation:gybig2 .15s both}',
+    P + ' .gy-feed img{flex:none;width:1.45em;height:1.45em;border-radius:50%;object-fit:cover;object-position:50% 20%;border:1.5px solid var(--us)}',
+    P + ' .gy-mt>div{cursor:pointer}',
+    P + ' .gy-talk{position:absolute;z-index:5;left:-2px;right:-2px;top:1px;bottom:-4px;display:grid;grid-template-columns:38px repeat(4,1fr);gap:5px;align-items:center;background:#16211E}',
+    P + ' .gy .gy-talk button{height:100%;min-height:34px;border-radius:10px;background:var(--pine2);font-size:14px;font-weight:600;white-space:nowrap}',
+    P + ' .gy .gy-talk button:first-child{background:none}',
+    P + ' .gy-talk .gy-f{width:32px;height:32px;border:2px solid var(--gold);margin:0 auto}',
+    '@keyframes gysk{0%{transform:rotate(-3deg) translateX(-110%)}16%,78%{transform:rotate(-3deg);opacity:1}100%{transform:rotate(-3deg) translateX(110%)}}',
+    '@keyframes gyskm{0%{transform:rotate(-3deg) scale(1.5);opacity:0}12%,80%{transform:rotate(-3deg);opacity:1}100%{transform:rotate(-3deg) scaleY(.1);opacity:0}}',
+    P + ' .gy-endpic{flex:none;height:33%;min-height:170px;background:var(--pine2) 50% 12%/cover;position:relative}',
+    P + ' .gy-endpic.w{background-image:var(--win)}',
+    P + ' .gy-endpic.l{background-image:var(--lose)}',
+    P + ' .gy-endpic::after{content:"";position:absolute;inset:72% 0 0;background:linear-gradient(rgba(29,43,39,0),var(--pine))}',
+    P + ' .gy .gy-endpic h1{position:absolute;left:18px;bottom:2px;z-index:2;font:italic 58px/1 var(--disp);color:#FFF1C4;--ol:#4A2412;--ow:9px;transform:rotate(-3deg)}',
+    P + ' .gy-res{flex:1;min-height:0;overflow-y:auto;padding:8px 16px 12px;-webkit-overflow-scrolling:touch}',
+    P + ' .gy-rank{display:flex;align-items:center;gap:10px;font-size:15px}',
+    P + ' .gy-rank em{font-style:normal;font-size:13px;color:var(--sub)}',
+    P + ' .gy .gy-mine{margin:6px 0 10px;line-height:1.55}',
+    P + ' .gy-mine em{display:block;font-style:normal;font-weight:600;color:var(--gold)}',
+    P + ' .gy-mine b{font:italic 22px var(--disp);margin-right:8px;color:var(--gold)}',
+    P + ' .gy-man{display:flex;gap:11px;padding:10px 0;border-top:1px solid rgba(255,255,255,.1)}',
+    P + ' .gy-man .gy-f{width:48px;height:48px}',
+    P + ' .gy-man>div{flex:1}',
+    P + ' .gy-man b{font-weight:600}',
+    P + ' .gy-man b i{margin-left:8px;padding:1px 8px;border-radius:6px;background:rgba(246,190,59,.2);color:var(--gold);font-size:13px;font-weight:500}',
+    P + ' .gy .gy-man p{color:#DCE3D8;font-size:14px}',
+    P + ' .gy .gy-man button{margin-top:6px;min-height:34px;padding:0 12px;border-radius:10px;background:var(--pine2);font-size:13px;color:#CFE9EF}',
+    P + ' .gy-man q{display:block;quotes:none;margin-top:6px;padding:8px 12px;border-radius:4px 14px 14px 14px;background:var(--sand);color:#2A2017;font-size:14px;line-height:1.5;animation:gybig2 .25s both}',
+    P + ' .gy-act{position:relative;flex:none;display:grid;grid-template-columns:1fr auto;gap:10px;padding:10px 16px calc(16px + env(safe-area-inset-bottom,0px) + var(--sb,0px))}',
+    P + ' .gy-act::before{content:"";position:absolute;left:0;right:0;top:-26px;height:26px;background:linear-gradient(rgba(29,43,39,0),var(--pine));pointer-events:none}',
+    P + ' .gy .gy-act .gy-go{font-size:20px}',
+    P + ' .gy-chat{height:100%;display:flex;flex-direction:column;background:#22312C}',
+    P + ' .gy-chat header{flex:none;height:50px;display:flex;align-items:center;padding:0 12px 0 2px;background:var(--pine)}',
+    P + ' .gy .gy-chat header button{width:44px;height:48px;font-size:30px;line-height:42px}',
+    P + ' .gy-chat header b{font-weight:600;font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    P + ' .gy-chat header small{color:var(--sub)}',
+    P + ' .gy-log{flex:1;min-height:0;overflow-y:auto;padding:12px 12px 16px;-webkit-overflow-scrolling:touch;user-select:text;-webkit-user-select:text}',
+    P + ' .gy-log .sys{margin:10px auto;text-align:center;font-size:12px;color:var(--sub);max-width:86%}',
+    P + ' .gy-log .say,' + P + ' .gy-log .pm{display:flex;gap:9px;margin:10px 0;animation:gybig2 .2s both}',
+    P + ' .gy-log .gy-f{width:38px;height:38px;border-radius:9px}',
+    P + ' .gy-log b{display:block;font-size:12px;font-weight:400;color:var(--sub);margin-bottom:3px}',
+    P + ' .gy-log .say p{display:inline-block;padding:8px 12px;border-radius:4px 14px 14px 14px;background:#F4EBD8;color:#2A2017;font-size:15px;line-height:1.5;overflow-wrap:anywhere}',
+    P + ' .gy-log .pm{margin:14px 0;padding:10px 12px;border-radius:14px;background:rgba(246,190,59,.16);border:1px solid rgba(246,190,59,.45)}',
+    P + ' .gy-log .pm i{margin-left:7px;color:var(--gold)}',
+    P + ' .gy .gy-log .pm p{color:var(--sand);font-size:15px;overflow-wrap:anywhere}',
+    P + ' .gy-log .typing{display:flex;gap:5px;padding:10px 0 0 47px}',
+    P + ' .gy-log .typing i{width:7px;height:7px;border-radius:50%;background:var(--sub);animation:gyglow .5s infinite alternate}',
+    P + ' .gy-log .typing i:nth-child(2){animation-delay:.15s}',
+    P + ' .gy-log .typing i:nth-child(3){animation-delay:.3s}',
+    P + ' .gy-chat footer{flex:none;display:flex;gap:10px;align-items:center;padding:10px 14px calc(14px + env(safe-area-inset-bottom,0px) + var(--sb,0px));background:var(--pine)}',
+    P + ' .gy-chat footer:empty{display:none}',
+    P + ' .gy-chat footer .gy-go{flex:1;width:auto;font-size:20px}',
+    P + ' .gy-chat footer .gy-2{white-space:nowrap}',
+    P + ' .gy-chat footer p{font-size:13px;color:var(--sub)}',
+    '@keyframes gyup{from{transform:translateY(30px);opacity:0}}',
+    '@keyframes gyspin{to{transform:rotate(360deg)}}',
+    '@keyframes gyglow{from{filter:brightness(1);opacity:.75}to{filter:brightness(1.5);opacity:1}}',
+    '@keyframes gyban{0%{transform:translateX(-110%)}10%{transform:translateX(3%)}15%,88%{transform:none;opacity:1}100%{transform:translateY(-40%);opacity:0}}',
+    '@keyframes gybig{0%{transform:scale(2.4);opacity:0}14%{transform:scale(.92);opacity:1}22%,78%{transform:scale(1);opacity:1}100%{transform:scale(1.08);opacity:0}}',
+    '@keyframes gybig2{from{transform:scale(.92);opacity:0}}',
+    '@keyframes gyst{from{transform:rotate(-3deg) translateX(-110%)}}',
+    '@keyframes gyst2{from{transform:rotate(-3deg) translateX(110%)}}',
+    '@media (prefers-reduced-motion:reduce){' + P + ' .gy-ban .spin,' + P + ' .gy-en i.full{animation:none}}',
+    P + ' .gy-host{flex:1;min-height:0;display:flex}',
+    P + ' .gy-load{margin:auto;text-align:center}',
+    P + ' .gy-load h1{font:italic 44px/1.2 var(--disp)}',
+    P + ' .gy-load p{margin-top:10px;color:var(--sub)}',
+    P + ' .tk-screen[data-scr=gorge] .tk-shade{display:none}',
+    P + ' .tk-screen[data-scr=gorge] .tk-rail{background:#16211E;color:#F6E9CF;text-shadow:none}',
+    P + ' .tk-screen[data-scr=gorge] .tk-body{background:#1D2B27}',
+    P + ' .tk-screen[data-scr=gorge] .tk-x{background:rgba(255,255,255,.14)}',
+    P + ' .tk-screen[data-scr=gorge] .tk-home{position:absolute;left:50%;bottom:6px;margin:0 0 0 -48px;background:rgba(246,233,207,.34);opacity:1;box-shadow:none}',
+    P + ' .gy{--sb:12px}');
+  // ─── 接手机：谁能来、图从哪拿、找 AI、写进正文、存档 ───
+  //  ⟦…⟧ 是占位：人设和最近的事要现读世界书，点了开打才去读（gyAsk 里换）
+  var GY_HOSTS = ['testingcf.jsdelivr.net', 'fastly.jsdelivr.net', 'cdn.jsdelivr.net'];   // 和塔罗、狸猫魔爪同一个顺序
+  var GY_IMGS = ['cover', 'map', 'tower_us', 'tower_foe', 'nest_us', 'nest_foe', 'mob_us', 'mob_foe', 'koi', 'lantern_red', 'lantern_blue', 'bush', 'rock', 'leaf', 'form_mill', 'form_dart', 'form_cracker', 'form_pot', 'form_spring', 'win', 'lose'];
+  var GY_FACES = ['fox1', 'fox2', 'fox3', 'fox4', 'fox5', 't1', 't2', 't3', 't4'];
+  var GY_PER_MAX = 20000, GY_CTX = 9000, GY_OLD = 12000;
+  var _gyp = { app: null, el: null, n: 0, artP: null };   // n：换聊天、重新开一次就加一，晚到的不算
+  function gyUrl(h, f) { return 'https://' + GY_HOSTS[h] + '/gh/' + SCRIPT_REPO + '@' + (SCRIPT_REF || 'main') + '/gorge/' + f; }
+  function gyImg(f) {
+    return new Promise(function (done) { var im = new VIEW.Image(), h = 0; im.onload = function () { im.onload = im.onerror = null; done(im); }; im.onerror = function () { if (++h < GY_HOSTS.length) im.src = gyUrl(h, f); else done(null); }; im.src = gyUrl(0, f); });
+  }
+  // 打开 app 才下载，这一页只下一次；一张都拿不到（没网）下次再试。拿不到图也能打：塔、窝、小兵用色块画
+  function gyArt() {
+    if (_gyp.artP) return _gyp.artP;
+    try { var ff = new VIEW.FontFace('GyTitle', GY_HOSTS.map(function (x, h) { return 'url(' + gyUrl(h, 'title.woff2') + ') format("woff2")'; }).join(',')); DOC.fonts.add(ff); ff.load().catch(function () {}); } catch (e) {}
+    var out = {}, L = GY_IMGS.concat(GY_FACES), n = 0;
+    var all = Promise.all(L.map(function (k) { return gyImg(k + '.webp').then(function (im) { if (im) { out[k] = im; n++; } }); }));
+    _gyp.artP = Promise.race([all, new Promise(function (r) { setTimeout(r, 15000); })]).then(function () { if (!n) _gyp.artP = null; return out; });
+    return _gyp.artP;
+  }
+  // 能来开黑的：通讯录里的好友（主角在最前面），后面永远跟着峡谷里的四只本地狸猫——人不够四个时他们来凑
+  function gyCast(art) {
+    var L = [], seen = {};
+    allContacts().forEach(function (c) {
+      if (!c || c.grp || !c.name || seen[c.name] || !isFriend(c)) return; seen[c.name] = 1;
+      var u = catUrl(c.avatar); if (!u && avdWants(c)) u = avdFor(c.name, avdHintOf(c));
+      L.push({ name: c.name, face: u, tag: cleanText(c.relation || '', 16), persona: '\u27E6人|' + c.id + '\u27E7' });
+    });
+    GY_LOCAL.forEach(function (c) { if (!seen[c.name]) L.push({ name: c.name, face: (art[c.id] || {}).src || '', tag: '峡谷里的狸猫', persona: c.persona }); });
+    return L;
+  }
+  async function gyPerson(id) {
+    var c = findContact(id); if (!c) return '';
+    var per = ''; try { per = await personaOf(c); } catch (e) {}
+    per = String(per || '').trim().slice(0, GY_PER_MAX) || '照' + c.name + '在故事里的样子来。';
+    return (c.relation ? '和{{user}}的关系：' + c.relation + '\n' : '') + per;
+  }
+  async function gyAsk(t, onText) {
+    var ids = [], re = /\u27E6人\|([^\u27E7]+)\u27E7/g, m, by = {}, me = '', st = '';
+    while ((m = re.exec(t))) if (ids.indexOf(m[1]) < 0) ids.push(m[1]);
+    for (var i = 0; i < ids.length; i++) by[ids[i]] = await gyPerson(ids[i]);
+    try { me = String(substitudeMacros('{{persona}}') || ''); if (me.indexOf('{{') >= 0) me = ''; } catch (e) {}
+    st = mainContext({ recent: GY_CTX, older: GY_OLD });
+    t = t.replace(re, function (a, id) { return by[id] || ''; }).split('\u27E6我\u27E7').join(me.trim() || '（没写）').split('\u27E6故事\u27E7').join(st || '（还没有）');
+    var after = /刚打完一局/.test(t), raw = await phoneGenerate(t, { raw: true, app: 'gorge', feature: GY_APP + (after ? ' · 打完在群里' : ' · 开局前') });
+    if (!String(raw || '').trim()) throw new Error('empty');
+    if (onText) onText(raw); return raw;
+  }
+  // 写进最新一楼：和手机聊天记录同一种围栏，标题以「狸猫峡谷」开头——fenceScan 看见这个标题就不当成新消息收
+  async function gyInsert(text, d) {
+    var me = userName(), rows = ['#' + hhmm() + ' · ' + GY_APP + ' · ' + (d.win ? '赢了' : '输了'), '\xB7 ' + me + '和' + d.team.join('、') + '在手机上开黑打了一局「' + GY_APP + '」'];
+    d.facts.forEach(function (f) { rows.push('\xB7 ' + f.replace(/。$/, '')); });
+    d.lines.forEach(function (l) { rows.push(l.k === 'say' ? l.n.replace(/:/g, '：') + ': ' + l.x : '\xB7 ' + (l.k === 'pm' ? l.n + '私下发给' + me + '：' + l.x : l.x)); });
+    var body0 = rows.map(fenceSafe).join('\n'), m0 = null;
+    try {
+      var id = getLastMessageId(); if (id != null && id >= 0) m0 = (getChatMessages(String(id)) || [])[0] || null;
+      var ok = m0 && m0.role === 'assistant' ? await safeFloorWrite(m0.message_id, String(m0.message || ''), fenceInsert(String(m0.message || ''), body0), { mode: 'insert', why: GY_APP }) : await safeFloorCreate('```chat\n' + body0 + '\n```', GY_APP);
+      if (!ok) { phoneToast('warning', '没写进去，这一楼正在变，等一下再点', GY_APP); return false; }
+      phoneToast('success', '插入正文了', GY_APP); return true;
+    } catch (e) { console.log('[狸猫机] 狸猫峡谷没写进正文', e); phoneToast('warning', '没写进去，等一下再点', GY_APP); return false; }
+  }
+  // 打完记一行小黑板：之后和这几个人聊天，他们记得这一局
+  function gyDone(r) {
+    var hot = String(r.short || '').split('\n').filter(function (l) { return l && l.charAt(0) !== '【' && r.team.some(function (t) { return l.indexOf(t.name) === 0; }); })[0] || '', names = r.team.map(function (t) { return t.name; });
+    hot = hot.replace(/。$/, '').replace(/你/g, '{{user}}');
+    try { bbAdd('gorge', '{{user}}和' + names.join('、') + '开黑打' + GY_APP + (r.win ? '赢了' : '输了') + (hot ? '，' + hot : ''), { key: 'gorge' }); } catch (e) {}
+  }
+  function gyMake(el, art) {
+    var sv = phoneData().gorge;
+    return GY.GorgeApp(el, {
+      me: { name: userName(), face: meChatAv() }, mePersona: '\u27E6我\u27E7', story: '\u27E6故事\u27E7', cast: gyCast(art), img: art, plans: GY_PLANS, duos: GY_DUOS,
+      foes: GY_FOES.map(function (f, i) { return Object.assign({}, f, { face: (art['fox' + (i + 1)] || {}).src || '' }); }),
+      store: { get: function () { return sv && typeof sv === 'object' ? jclone(sv) : {}; }, set: function (v) { sv = jclone(v); updatePhone(function (p) { p.gorge = jclone(v); }); } },
+      ask: gyAsk, insert: gyInsert, done: gyDone, close: function () { showScreen(homeScreen()); }
+    });
+  }
+  function gyDrop() { _gyp.n++; if (_gyp.app) try { _gyp.app.stop(); } catch (e) {} _gyp.app = null; _gyp.el = null; }
+  // 画这一页：打到一半切走、合上手机都停在那儿，回来接着打
+  function gyRender() {
+    var b = body(), h = DOC.createElement('div'); h.className = 'gy-host'; b.innerHTML = ''; b.appendChild(h);
+    if (_gyp.el) { h.appendChild(_gyp.el); return; }
+    var el = _gyp.el = DOC.createElement('div'), my = ++_gyp.n; el.className = 'gy'; el.innerHTML = '<div class="gy-load"><h1>' + GY_APP + '</h1><p>狸猫们正在集合</p></div>'; h.appendChild(el);
+    gyArt().then(function (art) { if (my !== _gyp.n || _gyp.el !== el) return; try { _gyp.app = gyMake(el, art); } catch (e) { console.log('[狸猫机] 狸猫峡谷没打开', e); el.innerHTML = '<div class="gy-load"><h1>' + GY_APP + '</h1><p>没打开，退出去再点一次</p></div>'; _gyp.el = null; } });
+  }
+  function gyOpen() { if (_gyp.app && _gyp.el && _gyp.el.classList.contains('home')) gyDrop(); showScreen('gorge'); }   // 停在开始页的：重新读一遍通讯录
+  registerApp({ id: 'gorge', name: GY_APP, color: 'linear-gradient(135deg,#E79A3C,#2F5D50)', icon: GY_ICON, note: true, open: gyOpen });
+  registerScreen('gorge', gyRender);
+  try { eventOn(tavern_events.CHAT_CHANGED, function () { gyDrop(); setTimeout(function () { if (isOpen() && currentScreen === 'gorge') gyRender(); }, 700); }); } catch (e) {}
+  try { if (typeof VIEW.__gorgeTestHook === 'function') VIEW.__gorgeTestHook({ st: _gyp, GY: GY, cast: gyCast, ask: gyAsk, insert: gyInsert, show: showScreen }); } catch (e) {}
+  // <<< fragment:gorge
+
   // ══════════════════════════════════════
   //  §5  SVG：悬浮球 = 往左歪 7° 的小手机（设计稿 悬浮球预览-通用版.html，Fan 定稿）
   //  屏幕里放这张卡的封面（和手机壁纸同一个来源 wallSources()）；顶上两只很小的狸猫耳朵；左上角挂一颗小心心。
@@ -33807,6 +35292,7 @@
       await updatePhone(function (p) { delete p.tarot; });   // 塔罗（§4t）的抽牌记录
       await updatePhone(function (p) { delete p.capsule; });   // 时光胶囊（§4cp）
       await updatePhone(function (p) { delete p.pet; });   // 一起养三花（§4pt）
+      await updatePhone(function (p) { delete p.gorge; }); if (typeof gyDrop === 'function') gyDrop();   // 狸猫峡谷（§4gy）的段位和队友的主意
       _walPend = [];
       watchCancelAdopt();
       if (typeof forumDisarm === 'function') forumDisarm();   // 论坛待用帖
@@ -36993,6 +38479,7 @@
       if (inSpans(noise, sp[0]) || out.length >= 40) return;
       var m = s.slice(sp[0], sp[1]).match(/^[ \t]*```chat[ \t]*\n([\s\S]*?)\n[ \t]*```[ \t]*$/); if (!m) return;
       fenceGroupsLoose(m[1]).forEach(function (g) {
+        if (/^狸猫峡谷 · /.test(g.title)) return;   // 手机自己写的一局战况（§4gy「插入正文」）：不是谁发来的消息
         var pm = g.title.match(/与\s*(.+?)\s*的(?:私聊|聊天)/), gm =g.title.match(/群聊?\s*[「『“"]\s*(.+?)\s*[」』”"]/) || g.title.match(/^群聊\s*[·:：]?\s*(.+)$/);
         var ctx = { time: g.time, group: gm ? gm[1].slice(0, 24) : '', to: pm ? pm[1].slice(0, 24) : '' };
         // 小号的那一段（手机写的「蒋默 与 橘子汽水 的私聊」「群聊「X」 · 橘子汽水」，AI 也会照着写）：网名是{{user}}的哪个号，对面是谁
@@ -39742,7 +41229,7 @@
   var EXT_HUB = '__tanukiPhoneExt', EXT_Q = 'TanukiPhoneApps', EXT_PUB = 'TanukiPhone';
   var EXT_ID_RE = /^[a-z][a-z0-9_-]{1,19}$/;
   // 不给作者用的 id：现在自带的 app 和手机自己的几个名字。定死在 v1：以后再加自带的 app 也不会把已经有的卡里的 app 顶掉（手机里本来就隔着 'x_'）
-  var EXT_RESERVED = ['chat', 'weibo', 'xhs', 'ins', 'forum', 'fan', 'swipe', 'food', 'news', 'paw', 'games', 'skins', 'toy', 'tarot', 'skit', 'peek', 'boudoir', 'read', 'live', 'album', 'luxury',
+  var EXT_RESERVED = ['gorge', 'chat', 'weibo', 'xhs', 'ins', 'forum', 'fan', 'swipe', 'food', 'news', 'paw', 'games', 'skins', 'toy', 'tarot', 'skit', 'peek', 'boudoir', 'read', 'live', 'album', 'luxury',
     'settings', 'ball', 'desk', 'home', 'wallet', 'phone', 'tanuki', 'system', 'app', 'apps', 'wechat', 'whatsapp', 'line', 'icons', 'wizard', 'xapp'];
   var EXT_NAME_MAX = 12, EXT_NOTE_MAX = 60, EXT_TITLE_MAX = 24, EXT_ICON_MAX = 60000, EXT_CSS_MAX = 60000;
   var EXT_DATA_MAX = 65536, EXT_LOCAL_MAX = 200000, EXT_TEXT_MAX = 500, EXT_HAPPEN_MAX = 600, EXT_TOAST_MAX = 140, EXT_CONFIRM_MAX = 200;
