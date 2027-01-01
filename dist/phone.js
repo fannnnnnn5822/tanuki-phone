@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.45.0';
+  var VERSION = '1.45.1';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -4240,6 +4240,9 @@
   // 正文里的气泡：卡的作者自己画过图标包、那套图标包配着一套正文气泡（ICON_PACKS 里的 floor）→ 只在他自己的卡上用（12-04 Fan：张伟的房客卡，「正文气泡穿插适配她的美化，不突兀的，只给她这张卡」）
   // 手绘那套用张伟冰箱状态栏自己的字体 Tanugo-R-TTF（12-04 Fan：「不要用我们字体吧，看看她自己状态栏用的什么」）：和冰箱同一个地址，按字切片，页面上有哪些字才下哪些
   var FLOOR_FONT = { sketch: 'https://fontsapi.zeoseven.com/143/main/result.css', puppy: 'https://fontsapi.zeoseven.com/143/main/result.css' };   // 小狗那套也用老师状态栏的字体
+  // 2027-01-01：Tanugo 是日文字体，没有简体字（谈、说、们、过、吗、还、晚……常用字缺三分之一），原来缺的字掉回系统黑体，一句话里两种字混着。
+  //   Fan：「可以先用这套，然后如果失败再用霞鹜漫黑吗，我不想改别个决定的东西」→ 有的字照旧用 Tanugo，缺的（或者整套拿不到时）才轮到霞鹜漫黑（从 Tanugo 改出来的中文版，OFL）；也是按字切片，缺哪些下哪些
+  var FLOOR_FONT_ZH = ['testingcf.jsdelivr.net', 'fastly.jsdelivr.net', 'cdn.jsdelivr.net'].map(function (h) { return 'https://' + h + '/npm/@fontsource/lxgw-marker-gothic@6.0.1/400.css'; });
   // 蜡笔小狗（12-07 张伟老师投稿）：聊天气泡和正文气泡共用——蜡笔描边是一张九宫格边框图（SVG 里噪声抠出颗粒、轻轻抖一下线），
   //   两只小狗头从老师的图标里截（狸猫魔爪那只眯眼笑、爪子搭着；同城那只探头），爪印胶带、蜡笔尾巴、群里分人的小太阳和小心
   var PUP_FX = '<filter id="c" x="-10%" y="-10%" width="120%" height="120%"><feTurbulence type="fractalNoise" baseFrequency="1.15" numOctaves="2" seed="7" result="n"/>' +
@@ -4419,9 +4422,19 @@
     P + '.narrow.full::before,' + P + '.narrow.full::after{display:none}',
     P + '.narrow.full .tk-screen{border-radius:0}', P + '.narrow.full .tk-notch{display:none}'   // 真手机自己有刘海，假的听筒条不画；底下那条横杠能点着合上，留着
   );
+  function floorFontZh(i) {   // 补字的那套；一个域名拿不到换下一个
+    var u = FLOOR_FONT_ZH[i]; if (!u) return;
+    try {
+      if (!i && DOC.querySelector('link[data-tk-floorfont="zh"]')) return;
+      var l = DOC.createElement('link'); l.rel = 'stylesheet'; l.href = u; l.setAttribute('data-tk-floorfont', 'zh');
+      l.onerror = function () { if (!FLOOR_FONT_ZH[i + 1]) return; try { l.remove(); } catch (e) {} floorFontZh(i + 1); };   // 都拿不到就停，不每条消息再试一遍
+      (DOC.head || DOC.documentElement).appendChild(l);
+    } catch (e) {}
+  }
   function floorFontLoad(sk) {
     var u = FLOOR_FONT[sk]; if (!u) return;
     try { if (DOC.querySelector('link[data-tk-floorfont="' + sk + '"]')) return; var l = DOC.createElement('link'); l.rel = 'stylesheet'; l.href = u; l.setAttribute('data-tk-floorfont', sk); (DOC.head || DOC.documentElement).appendChild(l); } catch (e) {}
+    floorFontZh(0);
   }
   function creatorFloor() { try { var id = creatorPack(); if (!id) return ''; var m = ICON_PACKS.filter(function (x) { return x.id === id; })[0]; return m && m.floor && FLOOR_BY[m.floor] ? String(m.floor) : ''; } catch (e) { return ''; } }
   function floorOwned() { try { var v = getVariables({ type: 'global' }) || {}, o = v[PACK_OWN_KEY]; return o && Array.isArray(o.floors) ? o.floors.filter(function (x) { return !!FLOOR_BY[x]; }) : []; } catch (e) { return []; } }
@@ -38690,7 +38703,8 @@
       if (mid == null || mid < 0 || _syncLock[mid]) return;
       var got = getChatMessages(String(mid)), fm = got && got[0];
       if (!fm || (fm.message_id != null && Number(fm.message_id) !== mid) || fm.role !== 'assistant') return;
-      if (pplOf(phoneData()).ask) { var nc = CONTACTS.length; applyPeople(); if (CONTACTS.length !== nc) refreshSyncRule(); }   // 新存档还没选带谁：正文里写到的人算带着
+      if (mid === 0) _open0 = openSig(fm);
+      pplPeek();
       var txt = String(fm.message || ''), hasFence = txt.indexOf('```chat') >= 0;
       if (!/<phone_inbox\b/i.test(txt) && !inlMaybe(txt) && !/\[\s*\{\s*"from"\s*:/.test(txt) && !hasFence) { if (/<!-{2}\s*tk_alt\b/.test(txt)) await npcSync(mid, txt); return; }   // 写成 -{2}：这里要是原样写出注释的开头，离线版整份塞进 <\/script> 标签时页面关不上标签，手机装了没反应（1.34.0～1.36.0，sync_api_doc.py --check 会查）
       try { if (typeof builtin !== 'undefined' && builtin.duringGenerating && builtin.duringGenerating()) return; } catch (e) {}   // 还在流式：等 GENERATION_ENDED
@@ -38749,6 +38763,8 @@
       if (!(typeof n === 'number' && n >= 0)) n = floorId(mid);
       var got = getChatMessages(String(n)), fm = got && got[0];
       if (!fm || Number(fm.message_id) !== n || fm.role !== 'assistant') return;          // 玩家的楼不带手机消息
+      if (n === 0) _open0 = openSig(fm);
+      pplPeek();
       var d = ownPhoneData(fm), txt = String(fm.message || '');
       var gen = false; try { gen = typeof builtin !== 'undefined' && builtin.duringGenerating && builtin.duringGenerating(); } catch (e) {}
       var ns = npcSync(n, gen ? '' : txt); if (ns) await ns;
@@ -38758,6 +38774,25 @@
       if ((inl.length && !d[INLINE_KEY]) || (!gen && !fz && txt.indexOf('```chat') >= 0)) setTimeout(function () { syncFromFloor(n); }, 60);  // 这一页没记过：记一遍（写聊天记录 / 认围栏）
     } catch (e) {}
   }
+  // 开场主页上点按钮换开场白（2027-01-01 Fan：「别个作者在开场白写了一些，但是小手机不会自动收进去」）：
+  //   卡里的按钮用酒馆助手 setChatMessages([{ message_id: 0, swipe_id }])，酒馆只发「这一楼重画了」，不发「翻页」。正文里的气泡会跟着画，消息却没收进手机，要等刷新网页。
+  //   现在第 0 楼重画时看一眼：换了页、或者里面的消息行不一样了，才照翻页那样重收；别的脚本只是刷新状态栏就不动（玩家在手机里删掉的不会跑回来）
+  var _open0 = '', _open0T = 0;
+  function openSig(fm) { var t = String(fm.message || ''), L = []; try { if (inlMaybe(t)) L = inlineScan(t).items; } catch (e) {} return pageTag(fm) + '|' + JSON.stringify(L); }
+  function openRedrawn(mid) {
+    if (Number(mid) !== 0 || !_open0) return;                    // 还没读过第一眼：syncOpening 会读
+    clearTimeout(_open0T); _open0T = setTimeout(async function () {
+      try {
+        if (!_live || !_open0 || cfg.sync === false || phoneOff()) return;
+        if (typeof builtin !== 'undefined' && builtin.duringGenerating && builtin.duringGenerating()) return;   // 正在写的那一页：写完有自己的事件
+        var fm = (getChatMessages('0') || [])[0]; if (!fm || fm.role !== 'assistant' || openSig(fm) === _open0) return;
+        _story.id = -1; tick();
+        await restoreInbox(0); await syncFromFloor(0);           // 先换成这一页的，再把这一页记下（写成数据块的也在这里收）
+      } catch (e) { console.log('[狸猫机] 换开场白后收消息失败', e); }
+    }, 350);
+  }
+  // 新存档还没选带谁：正文里写到的人算带着
+  function pplPeek() { if (!pplOf(phoneData()).ask) return; var n = CONTACTS.length; applyPeople(); if (CONTACTS.length !== n) refreshSyncRule(); }
   // 打开一个聊天（换聊天 / 刚载入）：开场白（第 0 楼，选了别的开场白就是那一页）里写着消息行、这一页还没读过 → 读一遍（读过的记在楼层变量里，不会读第二遍）
   function syncOpening() {
     try { var last = getLastMessageId(); if (last == null || last < 0) return; syncFromFloor(0); } catch (e) {}
@@ -39049,6 +39084,7 @@
       var got = getChatMessages(String(n)), fm = got && got[0];
       if (!fm || Number(fm.message_id) !== n || fm.role !== 'assistant') return;                 // 玩家的楼不带手机消息
       try { if (n === getLastMessageId() && typeof builtin !== 'undefined' && builtin.duringGenerating && builtin.duringGenerating()) return; } catch (e) {}   // 这一楼还在写：写完 syncFromFloor 会读
+      if (n === 0) _open0 = openSig(fm);
       var txt = String(fm.message || ''), d = ownPhoneData(fm), oi = d[INLINE_KEY], fz = d[FENCE_KEY];
       var blk = Array.isArray(d[INBOX_KEY]) ? d[INBOX_KEY] : [], oInl = oi && Array.isArray(oi.items) ? oi.items : [], oFen = fz && Array.isArray(fz.items) ? fz.items : [];
       var nInl = inlMaybe(txt) ? inlineScan(txt).items : [];
@@ -40581,11 +40617,12 @@
     if (tavern_events.GENERATION_STOPPED) onLive(tavern_events.GENERATION_STOPPED, function () { streamTail(); watchOnEnd(); });
     onLive(tavern_events.MESSAGE_SWIPED, function (mid) { _story.id = -1; setTimeout(tick, 300); setTimeout(function () { restoreInbox(mid); }, 300); cardsCheckSoon(1200); });      // 翻页：撤掉上一页带来的，换成这一页的（变量也可能退回去）
     onLive(tavern_events.MESSAGE_DELETED, function () { _story.id = -1; setTimeout(tick, 300); setTimeout(purgeInboxAbove, 300); cardsCheckSoon(1200); });                           // 删楼：那楼带来的消息一起走
+    if (tavern_events.CHARACTER_MESSAGE_RENDERED) onLive(tavern_events.CHARACTER_MESSAGE_RENDERED, openRedrawn);   // 卡里的按钮换了开场白
     if (tavern_events.MESSAGE_EDITED) onLive(tavern_events.MESSAGE_EDITED, function (mid) { _story.id = -1; setTimeout(tick, 300); setTimeout(function () { editFloor(mid); }, 300); });   // 改了一楼：从这一楼收进手机的那几句跟着改
     eventOn(tavern_events.CHAT_CHANGED, function () {
       if (!_live) { setTimeout(function () { if (!INST.retired && !_live) phElect('换了聊天'); }, 700); return; }   // 歇着的那份：等新卡的脚本都起来再看一眼
       // 换聊天 / 换卡：全局脚本会一直活着跨卡，所以这张卡的设置、通讯录、世界书缓存都按新卡重来
-      _story.id = -1; _storyMemo = {}; _wbCache = null; _author = null; _fp = fpFresh(); _wizTrip = null; _fenceRecs = []; _syncRetry = {};
+      _story.id = -1; _storyMemo = {}; _wbCache = null; _author = null; _fp = fpFresh(); _wizTrip = null; _fenceRecs = []; _syncRetry = {}; _open0 = '';
       watchDisarm(); _wAd.gen = null; _wAd.loose = false;      // 采纳的那句是上一个聊天的：马上拿掉，等新聊天的存档读得到了再按它重挂
       setOpen(false); currentChatId = null; rrClose();         // ↻ 重新回的对比小卡是上一个聊天的：留原来的
       clearTimeout(chatTimer);
@@ -40654,21 +40691,21 @@
     '.tk-bubs-fold[open]>summary .bf-c{transform:rotate(-135deg);margin-top:3px}',
     '.tk-bubs-fold>.tk-bubs{margin:6px 0 0}',
     /* 手绘（12-04，张伟的房客卡：跟着他的手绘冰箱状态栏走——奶油纸、深棕墨线、他冰箱的字体 Tanugo、每个气泡微微歪一点、不加阴影） */
-    '.tk-bubs.tk-fl-sketch{--fink:#3a2e2b;--ffaint:#7b6a5e;--fpaper:#fef8e8;--frose:#f7c5d0;--frose-ink:#3a2e2b;--fline:#3a2e2b;--fsky:#3a2e2b;font-family:"Tanugo-R-TTF",-apple-system,"PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif}',
+    '.tk-bubs.tk-fl-sketch{--fink:#3a2e2b;--ffaint:#7b6a5e;--fpaper:#fef8e8;--frose:#f7c5d0;--frose-ink:#3a2e2b;--fline:#3a2e2b;--fsky:#3a2e2b;font-family:"Tanugo-R-TTF","LXGW Marker Gothic",-apple-system,"PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif}',
     '.tk-fl-sketch .bb,.tk-fl-sketch .br.me .bb{border:1.3px solid #3a2e2b}', '.tk-fl-sketch .bb{border-radius:15px 17px 15px 5px}', '.tk-fl-sketch .br.me .bb{border-radius:17px 15px 5px 15px}',
     '.tk-fl-sketch .br:nth-child(3n+1) .bb{transform:rotate(-.6deg)}', '.tk-fl-sketch .br:nth-child(3n+2) .bb{transform:rotate(.5deg)}',
     '.tk-fl-sketch .av,.tk-fl-sketch .br.me .av{border:1.3px solid #3a2e2b;border-radius:50%}',
     '.tk-fl-sketch .bn,.tk-fl-sketch .bd{color:#3a2e2b}',
     '.tk-fl-sketch .bn{font-size:11.5px;margin-bottom:2px}', '.tk-fl-sketch .bd{font-size:11.5px;letter-spacing:.5px}',
     '.tk-fl-sketch .bd::before,.tk-fl-sketch .bd::after{height:0;background:none;border-top:1.3px dashed rgba(58,46,43,.5)}',
-    '.tk-bubs-fold.tk-fl-sketch>summary{border:1.3px solid #3a2e2b;background:#fef8e8;color:#3a2e2b;border-radius:14px;font-family:"Tanugo-R-TTF",-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}',
+    '.tk-bubs-fold.tk-fl-sketch>summary{border:1.3px solid #3a2e2b;background:#fef8e8;color:#3a2e2b;border-radius:14px;font-family:"Tanugo-R-TTF","LXGW Marker Gothic",-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}',
     /* ── 商城里的正文气泡皮肤（12-05，FLOOR_SKINS）：每套在 .tk-fl-<代号> 上换一组颜色变量（.tk-bubs 和折叠条 .tk-bubs-fold 都挂这个 class），再改形状；
        --ft1…5 是群里分色那 5 个底色；.cont = 同一个人接着说，尾巴 / 胶带 / 引号只挂第一条 ── */
     '.tk-bubs-fold[class*=" tk-fl-"]>summary{background:var(--fpaper);color:var(--fink)}',
     /* 蜡笔小狗（12-07 张伟老师投稿）：黑白蜡笔描边（PUP_EDGE 九宫格）；TA=白底，第一条的名字左边趴一只小狗、爪子搭在气泡边上；
        你=铅笔灰排线，第一条右上贴一截爪印胶带、右下一条蜡笔尾巴（接着说的那几条是素的）；群里五个人右端各一样：小太阳、斜纹、圆点、格子、小心 */
     '.tk-fl-puppy{--fink:#232323;--ffaint:#6b6b6b;--fpaper:#fff;--frose:#eaeaea;--frose-ink:#232323;--fline:#2b2b2b;--fsky:#4a4a4a;--ft1:#fff;--ft2:#fff;--ft3:#fff;--ft4:#fff;--ft5:#fff}',
-    '.tk-bubs.tk-fl-puppy{font-family:"Tanugo-R-TTF",-apple-system,"PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif}',
+    '.tk-bubs.tk-fl-puppy{font-family:"Tanugo-R-TTF","LXGW Marker Gothic",-apple-system,"PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif}',
     '.tk-fl-puppy .bb,.tk-fl-puppy .br.me .bb{position:relative;border:2.5px solid transparent;border-radius:19px;background-clip:padding-box;border-image:' + PUP_EDGE + ' 22/22px round;padding:8px 14px}',
     '.tk-fl-puppy .br.me .bb{background:repeating-linear-gradient(115deg,rgba(0,0,0,.05) 0 1px,transparent 1px 3.2px),#eaeaea;background-clip:padding-box}',
     '.tk-fl-puppy .av,.tk-fl-puppy .br.me .av{border:2px solid #2b2b2b;border-radius:50%}',
@@ -40688,7 +40725,7 @@
     '.tk-fl-puppy .br[data-tt="4"] .bb{background:linear-gradient(104deg,#fff calc(100% - 30px),transparent calc(100% - 29px)),repeating-linear-gradient(0deg,rgba(0,0,0,.2) 0 2px,transparent 2px 6px),repeating-linear-gradient(90deg,rgba(0,0,0,.2) 0 2px,transparent 2px 6px),#fff;background-clip:padding-box}',
     '.tk-fl-puppy .bd{color:#4a4a4a;font-size:11.5px;letter-spacing:.5px}',
     '.tk-fl-puppy .bd::before,.tk-fl-puppy .bd::after{height:0;background:none;border-top:1.6px dashed rgba(43,43,43,.5)}',
-    '.tk-bubs-fold.tk-fl-puppy>summary{border:2px solid #2b2b2b;border-radius:16px;background:#fff;color:#232323;font-family:"Tanugo-R-TTF",-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}',
+    '.tk-bubs-fold.tk-fl-puppy>summary{border:2px solid #2b2b2b;border-radius:16px;background:#fff;color:#232323;font-family:"Tanugo-R-TTF","LXGW Marker Gothic",-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}',
     /* 橄榄绿短信（12-08 张伟老师投稿，照老师的 olive_lcd.css）：整块是一小片橄榄绿液晶屏（细格纹、细边框）；TA=浅橄榄底 + 像素描边（OLV_FRAME 九宫格），
        你=墨绿底浅字；第一条带一截小尾巴（群里第 2–5 种底色的人不带）；头像是墨绿圆片（照老师的效果图）。整块自己带底色，酒馆黑白主题都看得清 */
     '.tk-fl-olive_lcd{--fink:#303a17;--ffaint:#3d491d;--fpaper:#bbc485;--frose:#414b20;--frose-ink:#e4e8b8;--fline:#414b20;--fsky:#303a17;--ft1:#bbc485;--ft2:#cbd099;--ft3:#aebc7e;--ft4:#d4d3a0;--ft5:#bccb98}',
