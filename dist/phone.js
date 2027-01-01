@@ -47,7 +47,7 @@
   }
   var console = { log: plogOut('log'), warn: plogOut('warn'), error: plogOut('error'), info: plogOut('info'), debug: function () { try { if (_gcon && _gcon.debug) _gcon.debug.apply(_gcon, arguments); } catch (e) {} } };
 
-  var VERSION = '1.45.1';
+  var VERSION = '1.45.2';
   var NS = 'tanuki-phone';
   var BTN = '\u{1F4F1}手机';
   var CATBOX = 'https://files.catbox.moe/';
@@ -5864,14 +5864,15 @@
   }
   registerScreen('people', renderPeople);
   // ─── 新存档带谁进来（1.44.0）：第一次打开手机时问一次；以后在通讯录「这个存档里有谁」里改（同一张勾选单）───
-  //   一排头像点一下勾 / 去掉；卡里本来就有的先勾好。作者配好的人一直都在，不列。没有要选的（人都是卡里的、或者整本是空的）就不问，直接记下
+  //   一排头像点一下勾 / 去掉；卡里本来就有的先勾好。作者配好的人一直都在，不列。整本里只有作者配好的人、或者是空的，没得选，就不问，直接记下
+  //   2027-01-01 Fan：「我新开存档打开手机不是会弹窗问我要不要把上一轮联系人代入吗 没有问诶」：以前存过的人全都在世界书里写到时也不问，悄悄全带进来；现在照问，先勾好
   function pplAsk() {
     var g0 = _chGen; if (phoneOff() || !pplOf(phoneData()).ask || (VIEW.SillyTavern && chIdNow() == null)) return Promise.resolve();   // 没开着聊天：没有存档可问
     return pplLoad().then(function () {
       if (g0 !== _chGen || !isOpen() || !pplOf(phoneData()).ask) return;
       applyPeople();
       var s = pplSplit(authorCfg(), phoneData());
-      if (s.off.length) return pplSheet(true);
+      if (s.on.concat(s.off).some(function (c) { return !s.au[c.id]; })) return pplSheet(true);
       return pplSave(s.on.map(function (c) { return c.id; }), [], true);
     });
   }
